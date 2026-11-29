@@ -1,0 +1,43 @@
+# 의존성
+node_modules/
+
+# 빌드 산출물
+dist/
+build/
+.svelte-kit/
+src-tauri/target/
+target/
+
+# Tauri 생성 파일
+src-tauri/gen/schemas/
+src-tauri/WixTools/
+
+# 환경 변수 및 비밀 정보
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 로컬 데이터 (메모 DB, 백업)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+backups/
+
+# 로그
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 편집기 및 OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
