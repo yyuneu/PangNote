@@ -1,0 +1,36 @@
+/** 오전/오후와 시:분으로 시각을 표시한다. 예: `오후 3:36` */
+function formatClock(date: Date): string {
+  const hours = date.getHours();
+  const period = hours < 12 ? "오전" : "오후";
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${period} ${hour12}:${minutes}`;
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 메모 목록에 표시할 수정 시각을 만든다. 디자인 시안의 형식을 따른다.
+ *
+ * - 오늘: `오늘 오후 3:36`
+ * - 어제: `어제 오후 9:27`
+ * - 올해: `1월 26일 오후 6:40`
+ * - 그 밖: `2025년 1월 26일`
+ */
+export function formatUpdatedAt(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+
+  // 날짜가 바뀌는 날의 길이가 24시간이 아닐 수 있으므로 반올림한다.
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
+  if (days === 0) return `오늘 ${formatClock(date)}`;
+  if (days === 1) return `어제 ${formatClock(date)}`;
+
+  const monthDay = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+  if (date.getFullYear() === now.getFullYear()) return `${monthDay} ${formatClock(date)}`;
+  return `${date.getFullYear()}년 ${monthDay}`;
+}

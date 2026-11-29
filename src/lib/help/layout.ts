@@ -13,6 +13,8 @@ export interface CoachTarget {
   rect: Box;
   /** 요소와 테두리 사이의 간격이다. 지정하지 않으면 기본값을 쓴다. */
   padding?: number;
+  /** 세로로 긴 요소다. 설명을 위아래가 아니라 옆에 둔다. */
+  beside?: boolean;
   /** 설명 글의 크기다. */
   labelWidth: number;
   labelHeight: number;
@@ -274,8 +276,49 @@ export function layoutCoachMarks(
   let highestAbove = Infinity;
   let outside = false;
 
+  // 옆에 설명을 두는 요소는 층을 쓰지 않고 요소의 가운데 높이에 설명을 놓는다.
+  for (const target of targets.filter((target) => target.beside)) {
+    const padding = target.padding ?? OUTLINE_PADDING;
+    const outline: Box = {
+      left: target.rect.left - padding,
+      top: target.rect.top - padding,
+      width: target.rect.width + padding * 2,
+      height: target.rect.height + padding * 2,
+    };
+    const centerY = target.rect.top + target.rect.height / 2;
+    const right = outline.left + outline.width;
+    // 오른쪽에 자리가 없으면 왼쪽에 둔다.
+    const fitsRight =
+      right + FIRST_ROW_GAP + DOT_GAP + target.labelWidth <= viewport.width - MARGIN;
+    const fromX = fitsRight ? right : outline.left;
+    const dotX = fitsRight ? right + FIRST_ROW_GAP : outline.left - FIRST_ROW_GAP;
+    const labelLeft = fitsRight ? dotX + DOT_GAP : dotX - DOT_GAP - target.labelWidth;
+    const labelTop = centerY - target.nameCenterY;
+
+    marks.push({
+      id: target.id,
+      outline,
+      labelLeft,
+      labelTop,
+      side: fitsRight ? "right" : "left",
+      dotX,
+      dotY: centerY,
+      path: leaderPath(fromX, centerY, dotX, centerY),
+      above: false,
+    });
+    obstacles.push(
+      outline,
+      { left: labelLeft, top: labelTop, width: target.labelWidth, height: target.labelHeight },
+      { left: Math.min(fromX, dotX), top: centerY, width: Math.abs(dotX - fromX), height: 0 },
+    );
+    if (labelTop < MARGIN || labelTop + target.labelHeight > viewport.height - MARGIN) {
+      outside = true;
+    }
+  }
+
   for (const above of [false, true]) {
     const side = targets
+      .filter((target) => !target.beside)
       .filter((target) => target.rect.top + target.rect.height / 2 > viewport.height / 2 === above)
       .sort((a, b) => a.rect.left + a.rect.width / 2 - (b.rect.left + b.rect.width / 2));
     if (side.length === 0) continue;

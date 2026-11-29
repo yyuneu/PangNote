@@ -172,6 +172,21 @@ describe("layoutCoachMarks", () => {
     expect(byId.get("save-status")!.labelTop).toBe(byId.get("lists")!.labelTop);
   });
 
+  it("세로로 긴 요소는 설명을 옆에 두고 가로 선으로 잇는다", () => {
+    const views = { ...target("views", 12, 110, 184, 200), beside: true };
+    const { marks } = layoutCoachMarks([views, ...HEADER], VIEWPORT);
+    const mark = marks.find((entry) => entry.id === "views")!;
+
+    // 테두리의 오른쪽 변, 요소의 가운데 높이에서 가로로 나간다.
+    expect(mark.path).toBe("M200 210L226 210");
+    expect(mark.dotX).toBe(226);
+    expect(mark.labelLeft).toBe(236);
+    expect(mark.labelTop).toBe(210 - LABEL.nameCenterY);
+    // 다른 요소의 설명은 이 요소의 높이에 영향을 받지 않는다.
+    const detach = marks.find((entry) => entry.id === "detach")!;
+    expect(detach.labelTop).toBeLessThan(200);
+  });
+
   it("요소가 없으면 아무것도 표시하지 않는다", () => {
     expect(layoutCoachMarks([], VIEWPORT)).toEqual({ marks: [], obstacles: [], overflow: false });
   });

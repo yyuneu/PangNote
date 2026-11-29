@@ -48,6 +48,49 @@
   background: var(--pn-bg);
 }
 
+/* 메모 색상: 에셋 시트의 여섯 가지다. 독립 메모 창의 머리띠와 바탕, 목록의 색 점에 쓴다. */
+[data-note-color="lavender"] {
+  --note-head: #e9defb;
+  --note-body: #f7f2fe;
+  --note-line: #dccdf5;
+  --note-dot: #c8b6e6;
+}
+
+[data-note-color="rose"] {
+  --note-head: #fbd2dc;
+  --note-body: #fdebef;
+  --note-line: #f4c0cd;
+  --note-dot: #f3b6b4;
+}
+
+[data-note-color="butter"] {
+  --note-head: #fae9b4;
+  --note-body: #fdf6dc;
+  --note-line: #eedb9b;
+  --note-dot: #f6dc8e;
+}
+
+[data-note-color="sage"] {
+  --note-head: #d6eecf;
+  --note-body: #edf7e9;
+  --note-line: #c1e0b9;
+  --note-dot: #b8d7bc;
+}
+
+[data-note-color="sky"] {
+  --note-head: #cee2f9;
+  --note-body: #e9f2fd;
+  --note-line: #b8d3f2;
+  --note-dot: #a8cbef;
+}
+
+[data-note-color="white"] {
+  --note-head: #f3f0f8;
+  --note-body: #ffffff;
+  --note-line: #e7def7;
+  --note-dot: #ffffff;
+}
+
 html,
 body,
 #app {

@@ -1,0 +1,117 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  let {
+    title,
+    message,
+    confirmLabel,
+    onconfirm,
+    oncancel,
+  }: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onconfirm: () => void;
+    oncancel: () => void;
+  } = $props();
+
+  let cancelButton: HTMLButtonElement;
+  let confirmButton: HTMLButtonElement;
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      oncancel();
+    } else if (event.key === "Tab") {
+      // 포커스가 대화 상자 밖으로 나가지 않게 두 버튼 사이에서만 옮긴다.
+      event.preventDefault();
+      (document.activeElement === cancelButton ? confirmButton : cancelButton).focus();
+    }
+  }
+
+  onMount(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // 되돌릴 수 없는 동작이므로 취소 버튼에 먼저 포커스를 둔다.
+    cancelButton.focus();
+    window.addEventListener("keydown", onKeydown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeydown, true);
+      previousFocus?.focus();
+    };
+  });
+</script>
+
+<div class="backdrop">
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <h2 id="confirm-title">{title}</h2>
+    <p id="confirm-message">{message}</p>
+    <div class="actions">
+      <button type="button" class="pn-button" bind:this={cancelButton} onclick={oncancel}>취소</button>
+      <button type="button" class="pn-button danger" bind:this={confirmButton} onclick={onconfirm}>
+        {confirmLabel}
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(38, 30, 56, 0.4);
+    animation: fade 160ms var(--pn-ease-out) both;
+  }
+
+  .dialog {
+    width: min(360px, 100%);
+    padding: 22px 22px 18px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-lg);
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-lg);
+  }
+
+  h2 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  p {
+    margin: 0 0 20px;
+    color: var(--pn-text-subtle);
+    text-wrap: pretty;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .actions .pn-button {
+    height: 36px;
+    padding: 0 16px;
+  }
+
+  .danger {
+    border-color: var(--pn-danger);
+    background: var(--pn-danger);
+    color: #ffffff;
+  }
+
+  .danger:hover:not(:disabled) {
+    background: #933a34;
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

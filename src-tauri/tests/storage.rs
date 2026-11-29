@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use pangnote_lib::storage::{SaveNote, Storage, StorageError, db};
+use pangnote_lib::storage::{NoteView, SaveNote, Storage, StorageError, WindowGeometry, db};
 use tauri::async_runtime::block_on;
 use tempfile::TempDir;
 
@@ -65,20 +65,34 @@ fn 마이그레이션은_여러_번_실행해도_한_번만_적용된다() {
     assert_eq!(count(&conn), applied);
 }
 
+/// 첫 번째 마이그레이션만 적용된 DB를 만든다.
+fn version_1_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = db::open_write_connection(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE schema_migrations (
+            version     INTEGER PRIMARY KEY,
+            applied_at  TEXT    NOT NULL
+        ) STRICT;",
+    )
+    .unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_notes.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (1, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
 #[test]
 fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
     let (_dir, path) = temp_db();
-    let mut conn = db::open_write_connection(&path).unwrap();
-    db::migrate(&mut conn).unwrap();
-
-    // 초기 빌드가 만든 메모와 내용이 있는 메모를 넣고 두 번째 마이그레이션을 다시 적용한다.
+    let mut conn = version_1_db(&path);
     conn.execute_batch(
         r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
             ('old-empty', '', '{"type":"doc","content":[]}', 0, 't', 't'),
-            ('with-text', '', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 't');
-           -- 두 번째 이후의 마이그레이션을 적용 전 상태로 되돌린다.
-           DROP TABLE settings;
-           DELETE FROM schema_migrations WHERE version >= 2;"#,
+            ('with-text', '', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 't');"#,
     )
     .unwrap();
     db::migrate(&mut conn).unwrap();
@@ -95,6 +109,33 @@ fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
     );
     // 내용이 있는 메모는 바뀌지 않는다.
     assert!(doc("with-text").contains("내용"));
+}
+
+#[test]
+fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_1_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('tasks', '장보기', '{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"checked":false,"due":"2026-12-06"},"content":[{"type":"text","text":"우유"}]},
+                {"type":"paragraph","attrs":{"checked":true,"due":"2026-11-01"},"content":[{"type":"text","text":"빵"}]}]}', 2, 't', 't');"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let list = storage.list_notes(NoteView::All, 10, 0).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].preview, "우유 빵");
+    assert_eq!(list[0].open_tasks, 1);
+    assert_eq!(list[0].next_due.as_deref(), Some("2026-12-06"));
+    assert_eq!(list[0].color, "lavender");
+    assert!(!list[0].favorite);
+    // 내용과 리비전은 바뀌지 않는다.
+    assert_eq!(list[0].revision, 2);
+    storage.shutdown();
 }
 
 #[test]
@@ -276,14 +317,14 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
     std::thread::sleep(std::time::Duration::from_millis(5));
     block_on(storage.save_note(save_input(&first.id, 0, "나중에 수정"))).unwrap();
 
-    let list = storage.list_notes(10, 0).unwrap();
+    let list = storage.list_notes(NoteView::All, 10, 0).unwrap();
 
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].id, first.id);
     assert_eq!(list[0].title, "제목 나중에 수정");
     assert_eq!(list[1].id, second.id);
 
-    let limited = storage.list_notes(1, 1).unwrap();
+    let limited = storage.list_notes(NoteView::All, 1, 1).unwrap();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
 
@@ -326,6 +367,246 @@ fn 형식에_맞지_않는_설정_키와_너무_긴_값은_거부한다() {
     let too_long = "v".repeat(4097);
     assert!(block_on(storage.set_setting("help.seen".into(), too_long)).is_err());
     assert_eq!(storage.get_setting("help.seen").unwrap(), None);
+
+    storage.shutdown();
+}
+
+fn task_doc(checked: &str, due: &str, text: &str) -> String {
+    format!(
+        r#"{{"type":"doc","content":[{{"type":"paragraph","attrs":{{"checked":{checked},"due":{due}}},"content":[{{"type":"text","text":"{text}"}}]}}]}}"#
+    )
+}
+
+fn save_doc(storage: &Storage, id: &str, base_revision: i64, doc: String) {
+    block_on(storage.save_note(SaveNote {
+        id: id.to_string(),
+        base_revision,
+        title: String::new(),
+        doc,
+    }))
+    .unwrap();
+}
+
+#[test]
+fn 저장하면_미리보기와_할_일과_마감일이_함께_갱신된다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note()).unwrap();
+
+    save_doc(
+        &storage,
+        &note.id,
+        0,
+        task_doc("false", r#""2026-12-06""#, "포스터 인쇄"),
+    );
+    let summary = &storage.list_notes(NoteView::All, 10, 0).unwrap()[0];
+    assert_eq!(summary.preview, "포스터 인쇄");
+    assert_eq!(summary.open_tasks, 1);
+    assert_eq!(summary.next_due.as_deref(), Some("2026-12-06"));
+
+    // 완료하면 남은 할 일과 예정된 마감일이 사라진다.
+    save_doc(
+        &storage,
+        &note.id,
+        1,
+        task_doc("true", r#""2026-12-06""#, "포스터 인쇄"),
+    );
+    let summary = &storage.list_notes(NoteView::All, 10, 0).unwrap()[0];
+    assert_eq!(summary.open_tasks, 0);
+    assert_eq!(summary.next_due, None);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let plain = block_on(storage.create_note()).unwrap();
+    let task = block_on(storage.create_note()).unwrap();
+    let later = block_on(storage.create_note()).unwrap();
+    let sooner = block_on(storage.create_note()).unwrap();
+    let trashed = block_on(storage.create_note()).unwrap();
+
+    save_doc(&storage, &task.id, 0, task_doc("false", "null", "할 일"));
+    save_doc(
+        &storage,
+        &later.id,
+        0,
+        task_doc("null", r#""2026-12-24""#, "나중"),
+    );
+    save_doc(
+        &storage,
+        &sooner.id,
+        0,
+        task_doc("false", r#""2026-12-01""#, "먼저"),
+    );
+    block_on(storage.set_note_favorite(plain.id.clone(), true)).unwrap();
+    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+
+    let ids = |view: NoteView| -> Vec<String> {
+        storage
+            .list_notes(view, 10, 0)
+            .unwrap()
+            .into_iter()
+            .map(|summary| summary.id)
+            .collect()
+    };
+    assert_eq!(ids(NoteView::All).len(), 4);
+    assert!(!ids(NoteView::All).contains(&trashed.id));
+    let mut tasks = ids(NoteView::Tasks);
+    tasks.sort();
+    let mut expected = vec![task.id.clone(), sooner.id.clone()];
+    expected.sort();
+    assert_eq!(tasks, expected);
+    // 예정된 항목은 마감일이 이른 순서다.
+    assert_eq!(
+        ids(NoteView::Scheduled),
+        vec![sooner.id.clone(), later.id.clone()]
+    );
+    assert_eq!(ids(NoteView::Favorites), vec![plain.id.clone()]);
+    assert_eq!(ids(NoteView::Trash), vec![trashed.id.clone()]);
+
+    let counts = storage.count_notes().unwrap();
+    assert_eq!(
+        (
+            counts.all,
+            counts.tasks,
+            counts.scheduled,
+            counts.favorites,
+            counts.trash
+        ),
+        (4, 2, 2, 1, 1)
+    );
+
+    storage.shutdown();
+}
+
+#[test]
+fn 휴지통으로_옮긴_메모는_내용이_남아_있고_되돌릴_수_있다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note()).unwrap();
+    block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
+
+    block_on(storage.trash_note(note.id.clone())).unwrap();
+
+    // 내용은 그대로 조회되고 휴지통에 있다는 표시가 붙는다.
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert_eq!(loaded.title, "제목 지울 메모");
+    assert!(loaded.deleted_at.is_some());
+    // 휴지통의 메모는 저장하거나 다시 휴지통으로 옮길 수 없다.
+    let saved = block_on(storage.save_note(save_input(&note.id, 1, "덮어쓰기")));
+    assert!(matches!(saved, Err(StorageError::NotFound)));
+    let again = block_on(storage.trash_note(note.id.clone()));
+    assert!(matches!(again, Err(StorageError::NotFound)));
+
+    block_on(storage.restore_note(note.id.clone())).unwrap();
+    let restored = storage.get_note(&note.id).unwrap();
+    assert_eq!(restored.deleted_at, None);
+    assert_eq!(restored.title, "제목 지울 메모");
+    assert_eq!(restored.revision, 1);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 완전히_지우는_것은_휴지통의_메모만_가능하다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note()).unwrap();
+
+    // 휴지통에 없는 메모는 지워지지 않는다.
+    let refused = block_on(storage.purge_note(note.id.clone()));
+    assert!(matches!(refused, Err(StorageError::NotFound)));
+    assert!(storage.get_note(&note.id).is_ok());
+
+    block_on(storage.set_note_window_pinned(note.id.clone(), true)).unwrap();
+    block_on(storage.trash_note(note.id.clone())).unwrap();
+    block_on(storage.purge_note(note.id.clone())).unwrap();
+
+    assert!(matches!(
+        storage.get_note(&note.id),
+        Err(StorageError::NotFound)
+    ));
+    // 메모와 함께 창 상태도 지워진다.
+    assert_eq!(storage.get_note_window(&note.id).unwrap(), None);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 즐겨찾기와_색상은_리비전을_바꾸지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note()).unwrap();
+
+    block_on(storage.set_note_favorite(note.id.clone(), true)).unwrap();
+    block_on(storage.set_note_color(note.id.clone(), "butter".into())).unwrap();
+
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert!(loaded.favorite);
+    assert_eq!(loaded.color, "butter");
+    assert_eq!(loaded.revision, 0);
+    assert_eq!(loaded.updated_at, note.updated_at);
+    // 편집 중인 창의 저장이 충돌하지 않는다.
+    block_on(storage.save_note(save_input(&note.id, 0, "이어서 저장"))).unwrap();
+
+    let invalid = block_on(storage.set_note_color(note.id.clone(), "red".into()));
+    assert!(invalid.is_err());
+    let missing = block_on(storage.set_note_favorite("없는-id".into(), true));
+    assert!(matches!(missing, Err(StorageError::NotFound)));
+
+    storage.shutdown();
+}
+
+#[test]
+fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회한다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let open = block_on(storage.create_note()).unwrap();
+    let closed = block_on(storage.create_note()).unwrap();
+    let trashed = block_on(storage.create_note()).unwrap();
+    let geometry = WindowGeometry {
+        x: -1200,
+        y: 80,
+        width: 420,
+        height: 520,
+    };
+
+    block_on(storage.set_note_window_open(open.id.clone(), true)).unwrap();
+    block_on(storage.set_note_window_pinned(open.id.clone(), true)).unwrap();
+    block_on(storage.set_note_window_geometry(open.id.clone(), geometry)).unwrap();
+    block_on(storage.set_note_window_open(closed.id.clone(), true)).unwrap();
+    block_on(storage.set_note_window_open(closed.id.clone(), false)).unwrap();
+    block_on(storage.set_note_window_open(trashed.id.clone(), true)).unwrap();
+    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+
+    // 항목을 따로 저장해도 다른 항목이 지워지지 않는다.
+    let state = storage.get_note_window(&open.id).unwrap().unwrap();
+    assert!(state.is_open);
+    assert!(state.pinned);
+    assert_eq!(state.geometry, Some(geometry));
+    // 위치를 저장한 적이 없는 창은 위치가 없다.
+    assert_eq!(
+        storage
+            .get_note_window(&closed.id)
+            .unwrap()
+            .unwrap()
+            .geometry,
+        None
+    );
+
+    let reopened: Vec<String> = storage
+        .list_open_note_windows()
+        .unwrap()
+        .into_iter()
+        .map(|state| state.note_id)
+        .collect();
+    assert_eq!(reopened, vec![open.id.clone()]);
+
+    // 없는 메모의 창 상태는 저장하지 않는다.
+    assert!(block_on(storage.set_note_window_open("없는-id".into(), true)).is_err());
 
     storage.shutdown();
 }

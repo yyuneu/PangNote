@@ -68,6 +68,7 @@
       id: string;
       rect: DOMRect;
       padding: number;
+      beside: boolean;
       /** 한 줄 설명, 이름, 단축키의 크기다. 숨긴 단계에서도 크기는 잴 수 있다. */
       description: { width: number; height: number };
       nameWidth: number;
@@ -97,6 +98,7 @@
         id: item.target,
         rect,
         padding,
+        beside: item.side === true,
         description: { width: description.offsetWidth, height: description.offsetHeight },
         nameWidth: nameText.offsetWidth,
         keysWidth: keys ? keys.offsetWidth + NAME_GAP : 0,
@@ -134,6 +136,7 @@
           id: item.id,
           rect: { left, top, width, height },
           padding: item.padding,
+          beside: item.beside,
           labelWidth: step === 0 ? Math.max(item.description.width, rowWidth) : rowWidth,
           labelHeight: descriptionHeight + item.rowHeight,
           nameCenterY: descriptionHeight + item.rowHeight / 2,
@@ -421,7 +424,7 @@
   }
 
   .shortcuts {
-    width: 320px;
+    width: 500px;
     max-width: calc(100vw - 28px);
   }
 
@@ -438,9 +441,11 @@
     font-weight: 600;
   }
 
+  /* 넓은 창에서는 두 열로 놓아 높이를 줄인다. */
   dl {
     display: grid;
-    gap: 7px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 7px 28px;
     margin: 0;
   }
 

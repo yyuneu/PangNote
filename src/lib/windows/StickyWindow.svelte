@@ -1,0 +1,322 @@
+<script lang="ts">
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import LayoutList from "@lucide/svelte/icons/layout-list";
+  import Pin from "@lucide/svelte/icons/pin";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { onMount } from "svelte";
+
+  import NoteEditor from "../NoteEditor.svelte";
+  import {
+    createNote,
+    describeError,
+    markNoteWindowClosed,
+    noteWindowState,
+    openMainWindow,
+    openNoteWindow,
+    saveNoteWindowGeometry,
+    setNoteColor,
+    setNoteWindowPinned,
+    type NoteColor,
+  } from "../ipc/notes";
+  import { resolveAppShortcut } from "../shortcuts";
+  import ColorSwatches from "../ui/ColorSwatches.svelte";
+  import { dragRegion } from "../ui/dragRegion";
+  import PopoverMenu from "../ui/PopoverMenu.svelte";
+
+  let {
+    noteId,
+    helpOpen,
+    onhelp,
+  }: {
+    noteId: string;
+    helpOpen: boolean;
+    onhelp: () => void;
+  } = $props();
+
+  /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. */
+  const GEOMETRY_SAVE_DELAY = 600;
+
+  const appWindow = getCurrentWindow();
+
+  let noteEditor = $state<NoteEditor | null>(null);
+  let color = $state<NoteColor>("lavender");
+  /** 다른 창 위에 항상 표시하는지 여부다. */
+  let pinned = $state(false);
+  let menuOpen = $state(false);
+  let error = $state<string | null>(null);
+  let busy = $state(false);
+  let geometryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  export function focusEditor(): void {
+    noteEditor?.focus();
+  }
+
+  async function togglePin(): Promise<void> {
+    const next = !pinned;
+    try {
+      await setNoteWindowPinned(next);
+      pinned = next;
+      error = null;
+    } catch (cause) {
+      error = describeError(cause);
+    }
+  }
+
+  async function chooseColor(next: NoteColor): Promise<void> {
+    if (next === color) return;
+    const previous = color;
+    color = next;
+    try {
+      await setNoteColor(noteId, next);
+      error = null;
+    } catch (cause) {
+      color = previous;
+      error = describeError(cause);
+    }
+  }
+
+  /** 새 메모를 만들어 새 독립 창으로 연다. */
+  async function newNote(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const note = await createNote();
+      await openNoteWindow(note.id);
+      error = null;
+    } catch (cause) {
+      error = describeError(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function showMain(): Promise<void> {
+    try {
+      await openMainWindow();
+    } catch (cause) {
+      error = describeError(cause);
+    }
+  }
+
+  function scheduleGeometrySave(): void {
+    clearTimeout(geometryTimer);
+    geometryTimer = setTimeout(() => {
+      // 위치 저장의 실패는 메모 내용과 관계가 없으므로 알리지 않는다. 다음 이동 때 다시 저장한다.
+      void saveNoteWindowGeometry().catch(() => {});
+    }, GEOMETRY_SAVE_DELAY);
+  }
+
+  /** 사용자가 창을 닫을 때 마지막 위치를 저장하고 다음 실행 때 다시 열지 않도록 기록한다. */
+  async function beforeClose(): Promise<void> {
+    clearTimeout(geometryTimer);
+    await saveNoteWindowGeometry().catch(() => {});
+    await markNoteWindowClosed();
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    const action = resolveAppShortcut(event);
+    if (action === null || action === "help") return;
+    event.preventDefault();
+    if (event.repeat || helpOpen) return;
+    switch (action) {
+      case "new-note":
+        void newNote();
+        break;
+      case "save":
+        void noteEditor?.flush();
+        break;
+      case "close-window":
+        // 닫기 요청은 저장 확인을 거친다.
+        void appWindow.close();
+        break;
+    }
+  }
+
+  onMount(() => {
+    let disposed = false;
+    const stops: (() => void)[] = [];
+    function keep(registration: Promise<() => void>): void {
+      void registration.then((stop) => {
+        if (disposed) stop();
+        else stops.push(stop);
+      });
+    }
+
+    void noteWindowState()
+      .then((state) => {
+        if (!disposed) pinned = state?.pinned ?? false;
+      })
+      .catch(() => {});
+
+    keep(appWindow.onMoved(scheduleGeometrySave));
+    keep(appWindow.onResized(scheduleGeometrySave));
+    // 메모 관리 창에서 색상을 바꾸면 이 창도 맞춘다.
+    keep(
+      listen<{ id: string; color: NoteColor }>("note-color-changed", (event) => {
+        if (event.payload.id === noteId) color = event.payload.color;
+      }),
+    );
+    window.addEventListener("keydown", onKeydown);
+
+    return () => {
+      disposed = true;
+      clearTimeout(geometryTimer);
+      window.removeEventListener("keydown", onKeydown);
+      for (const stop of stops) stop();
+    };
+  });
+</script>
+
+<!-- 에셋 시트의 메모지 창이다. 머리띠를 끌어 바탕화면의 원하는 곳에 둔다. -->
+<div class="sticky" data-note-color={color}>
+  <header class="strip" use:dragRegion>
+    <button
+      type="button"
+      class="strip-button"
+      data-help="new-sticky"
+      aria-label="새 메모"
+      title="새 메모"
+      disabled={busy}
+      onclick={newNote}
+    >
+      <Plus size={18} />
+    </button>
+    <div class="right">
+      <button
+        type="button"
+        class="strip-button"
+        data-help="pin"
+        aria-label="항상 위에 고정"
+        aria-pressed={pinned}
+        title={pinned ? "고정 해제" : "항상 위에 고정"}
+        onclick={togglePin}
+      >
+        <Pin size={16} fill={pinned ? "currentColor" : "none"} />
+      </button>
+      <button
+        type="button"
+        class="strip-button"
+        aria-label="닫기"
+        title="닫기"
+        onclick={() => void appWindow.close()}
+      >
+        <X size={18} />
+      </button>
+    </div>
+  </header>
+
+  {#if error}
+    <p class="error" role="alert">{error}</p>
+  {/if}
+
+  <NoteEditor
+    bind:this={noteEditor}
+    {noteId}
+    sticky
+    onloaded={(note) => (color = note.color)}
+    onclose={beforeClose}
+    {toolbarEnd}
+  />
+</div>
+
+{#snippet toolbarEnd()}
+  <div class="more">
+    <button
+      type="button"
+      class="pn-icon-button"
+      data-help="more"
+      aria-label="더보기"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      onclick={() => (menuOpen = !menuOpen)}
+    >
+      <Ellipsis size={18} />
+    </button>
+    <PopoverMenu bind:open={menuOpen} placement="above" label="더보기">
+      <div class="menu-label">메모 색상</div>
+      <ColorSwatches value={color} onselect={chooseColor} />
+      <div class="menu-separator"></div>
+      <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
+        <LayoutList size={16} />
+        메모 목록 열기
+      </button>
+      <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
+        <CircleQuestionMark size={16} />
+        사용법
+      </button>
+    </PopoverMenu>
+  </div>
+{/snippet}
+
+<style>
+  .sticky {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--note-body);
+    transition: background-color 200ms var(--pn-ease-out);
+  }
+
+  .strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 36px;
+    padding: 0 6px;
+    border-bottom: 1px solid var(--note-line);
+    background: var(--note-head);
+    user-select: none;
+    transition: background-color 200ms var(--pn-ease-out);
+  }
+
+  .right {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .strip-button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pn-text);
+    cursor: pointer;
+    transition: background-color 120ms var(--pn-ease-out);
+  }
+
+  .strip-button:hover:not(:disabled) {
+    background: rgba(59, 51, 71, 0.1);
+  }
+
+  .strip-button[aria-pressed="true"] {
+    background: rgba(59, 51, 71, 0.12);
+  }
+
+  .strip-button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .more {
+    position: relative;
+    flex: none;
+  }
+
+  .error {
+    margin: 8px 10px 0;
+    padding: 8px 12px;
+    border-radius: var(--pn-radius-sm);
+    background: var(--pn-danger-soft);
+    color: var(--pn-danger);
+    font-size: 13px;
+  }
+</style>

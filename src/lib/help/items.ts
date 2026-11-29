@@ -13,20 +13,48 @@ export interface HelpItem {
   keys?: string;
   /** 버튼 하나가 아니라 여러 버튼의 묶음이면 점선 테두리로 표시한다. */
   group?: boolean;
+  /** 세로로 긴 요소는 설명을 위아래가 아니라 옆에 둔다. */
+  side?: boolean;
 }
 
 export const HELP_ITEMS: HelpItem[] = [
   {
+    // 메모 관리 창의 버튼이다. 바로 아래에 보기 묶음이 있으므로 설명을 옆에 둔다.
     target: "new-note",
     name: "새 메모",
     description: "빈 메모를 새로 만들어요",
     keys: "Ctrl+N",
     group: true,
+    side: true,
   },
   {
-    target: "detach",
-    name: "독립 창",
-    description: "메모를 작은 창으로 따로 띄워요",
+    // 독립 메모 창의 머리띠에 있는 버튼이다.
+    target: "new-sticky",
+    name: "새 메모",
+    description: "메모 창을 하나 더 열어요",
+    keys: "Ctrl+N",
+  },
+  {
+    target: "views",
+    name: "보기",
+    description: "할 일, 예정, 즐겨찾기, 휴지통을 골라 봐요",
+    group: true,
+    side: true,
+  },
+  {
+    target: "pin",
+    name: "항상 위에",
+    description: "다른 창 위에 고정해요",
+  },
+  {
+    target: "favorite",
+    name: "즐겨찾기",
+    description: "자주 보는 메모에 별을 달아요",
+  },
+  {
+    target: "more",
+    name: "더보기",
+    description: "색상, 바탕화면에 띄우기, 휴지통",
   },
   {
     target: "help",
@@ -79,5 +107,6 @@ export const EXTRA_SHORTCUTS: ShortcutItem[] = [
   { name: "취소선", keys: "Ctrl+Shift+X" },
   { name: "실행 취소 / 다시 실행", keys: "Ctrl+Z / Ctrl+Y" },
   { name: "제목 1 · 2 · 3", keys: "Ctrl+Alt+1~3" },
-  { name: "독립 메모 창 닫기", keys: "Ctrl+W" },
+  { name: "메모 창 닫기", keys: "Ctrl+W" },
+  { name: "사용법 다시 보기", keys: "F1" },
 ];

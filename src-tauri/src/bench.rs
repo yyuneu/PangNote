@@ -19,6 +19,8 @@ use crate::storage::Storage;
 
 pub const DATA_DIR_ENV: &str = "PANGNOTE_BENCH_DATA_DIR";
 const OUT_ENV: &str = "PANGNOTE_BENCH_OUT";
+/// 시작 프로그램 등록을 확인할 때만 지정한다. 지정하지 않으면 측정용 빌드는 등록하지 않는다.
+pub const AUTOSTART_ENV: &str = "PANGNOTE_BENCH_AUTOSTART";
 const SAVE_ENV: &str = "PANGNOTE_BENCH_SAVE";
 const WINDOWS_ENV: &str = "PANGNOTE_BENCH_WINDOWS";
 const CYCLES_ENV: &str = "PANGNOTE_BENCH_CYCLES";
@@ -101,7 +103,7 @@ async fn open_windows(handle: &AppHandle, count: usize) -> Result<Vec<String>, S
             .create_note()
             .await
             .map_err(|error| error.to_string())?;
-        open_note_window_for(handle, &note.id).map_err(|error| error.to_string())?;
+        open_note_window_for(handle, &note.id, None).map_err(|error| error.to_string())?;
         labels.push(format!("{NOTE_WINDOW_PREFIX}{}", note.id));
     }
     tokio::time::sleep(WINDOW_SETTLE).await;

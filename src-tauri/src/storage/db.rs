@@ -1,15 +1,43 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, Transaction};
 
 use super::error::StorageError;
+use super::notes;
+
+/// SQL만으로 처리할 수 없는 데이터 변환이다. SQL과 같은 트랜잭션에서 실행한다.
+type AfterMigration = fn(&Transaction<'_>) -> Result<(), StorageError>;
+
+struct Migration {
+    version: i64,
+    sql: &'static str,
+    after: Option<AfterMigration>,
+}
 
 /// 적용 순서대로 나열한 마이그레이션이다. 이미 배포된 항목은 수정하지 않고 새 항목을 추가한다.
-const MIGRATIONS: &[(i64, &str)] = &[
-    (1, include_str!("../../migrations/0001_notes.sql")),
-    (2, include_str!("../../migrations/0002_empty_doc.sql")),
-    (3, include_str!("../../migrations/0003_settings.sql")),
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../../migrations/0001_notes.sql"),
+        after: None,
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../../migrations/0002_empty_doc.sql"),
+        after: None,
+    },
+    Migration {
+        version: 3,
+        sql: include_str!("../../migrations/0003_settings.sql"),
+        after: None,
+    },
+    Migration {
+        version: 4,
+        sql: include_str!("../../migrations/0004_note_index.sql"),
+        // 기존 메모의 미리보기, 남은 할 일의 수, 마감일을 문서로부터 채운다.
+        after: Some(notes::reindex_all),
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -49,13 +77,16 @@ pub fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
         |row| row.get(0),
     )?;
 
-    for (version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version > current) {
+    for migration in MIGRATIONS.iter().filter(|m| m.version > current) {
         let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
+        tx.execute_batch(migration.sql)?;
+        if let Some(after) = migration.after {
+            after(&tx)?;
+        }
         tx.execute(
             "INSERT INTO schema_migrations (version, applied_at)
              VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-            [version],
+            [migration.version],
         )?;
         tx.commit()?;
     }

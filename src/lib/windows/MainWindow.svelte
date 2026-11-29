@@ -1,0 +1,620 @@
+<script lang="ts">
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import Star from "@lucide/svelte/icons/star";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { listen } from "@tauri-apps/api/event";
+  import { onMount } from "svelte";
+
+  import NoteEditor from "../NoteEditor.svelte";
+  import {
+    countNotes,
+    createNote,
+    describeError,
+    getSetting,
+    listNotes,
+    listNoteWindows,
+    openNoteWindow,
+    purgeNote,
+    restoreNote,
+    setNoteColor,
+    setNoteFavorite,
+    setSetting,
+    trashNote,
+    type NoteColor,
+    type NoteCounts,
+    type NoteSummary,
+    type NoteView,
+  } from "../ipc/notes";
+  import { resolveAppShortcut } from "../shortcuts";
+  import ColorSwatches from "../ui/ColorSwatches.svelte";
+  import ConfirmDialog from "../ui/ConfirmDialog.svelte";
+  import EmptyState from "../ui/EmptyState.svelte";
+  import NoteList from "../ui/NoteList.svelte";
+  import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import Sidebar from "../ui/Sidebar.svelte";
+  import TitleBar from "../ui/TitleBar.svelte";
+
+  let {
+    helpOpen,
+    onhelp,
+  }: {
+    helpOpen: boolean;
+    onhelp: () => void;
+  } = $props();
+
+  const UNSAVED_MESSAGE = "저장하지 못한 변경이 있어서 이동하지 않았어요. 저장 상태를 확인해 주세요.";
+  /** 사용법 안내를 한 번이라도 보았는지 기록하는 설정 키다. */
+  const HELP_SEEN_KEY = "help.seen";
+  /** 한 번에 불러오는 메모의 수다. */
+  const LIST_LIMIT = 200;
+  /** 저장이 이어질 때 목록을 다시 읽기까지 기다리는 시간이다. */
+  const REFRESH_DELAY = 300;
+
+  const VIEW_PLACEHOLDER: Record<NoteView, string> = {
+    all: "왼쪽에서 메모를 골라 주세요.",
+    tasks: "체크박스가 남아 있는 메모가 여기에 모여요.",
+    scheduled: "마감일을 정한 메모가 여기에 모여요.",
+    favorites: "별을 단 메모가 여기에 모여요.",
+    trash: "휴지통으로 옮긴 메모가 여기에 모여요. 내용은 지워지지 않고 남아 있어요.",
+  };
+
+  let view = $state<NoteView>("all");
+  let notes = $state<NoteSummary[]>([]);
+  let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0, trash: 0 });
+  let currentId = $state<string | null>(null);
+  /** 처음 내용을 불러왔는지다. 불러오기 전에는 빈 화면을 보여 주지 않는다. */
+  let ready = $state(false);
+  /** 메모를 불러오지 못한 상태다. 메모가 없는 것과 구분하여 빈 화면을 보여 주지 않는다. */
+  let loadFailed = $state(false);
+  /** 독립 창에서 편집 중인 메모다. 같은 메모를 두 창에서 동시에 편집하지 않는다. */
+  let detached = $state<string[]>([]);
+  let error = $state<string | null>(null);
+  let noteEditor = $state<NoteEditor | null>(null);
+  /** 메모 전환이나 삭제가 진행 중이면 같은 동작을 다시 시작하지 않는다. */
+  let busy = $state(false);
+  let menuOpen = $state(false);
+  /** 완전히 지울지 묻고 있는 메모다. */
+  let purgeTarget = $state<NoteSummary | null>(null);
+
+  /** 목록 요청이 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
+  let refreshToken = 0;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const current = $derived(notes.find((note) => note.id === currentId) ?? null);
+  const isDetached = $derived(currentId !== null && detached.includes(currentId));
+  const inTrash = $derived(view === "trash");
+  const noNotesAtAll = $derived(ready && view === "all" && counts.all === 0);
+
+  export function focusEditor(): void {
+    noteEditor?.focus();
+  }
+
+  /** 현재 편집기의 변경이 모두 저장되었는지 확인한다. 편집기가 없으면 저장할 것도 없다. */
+  async function flushCurrent(): Promise<boolean> {
+    return noteEditor ? noteEditor.flush() : true;
+  }
+
+  /**
+   * 목록과 개수를 다시 읽는다.
+   *
+   * 편집 중인 메모가 더는 현재 보기에 해당하지 않아도 목록에서 바로 빼지 않는다.
+   * 마지막 할 일을 완료하는 순간 편집하던 메모가 사라지지 않도록 다른 메모로 옮길 때까지 남겨 둔다.
+   */
+  async function refresh(keepCurrent: boolean): Promise<void> {
+    const token = ++refreshToken;
+    const requestedView = view;
+    const [list, nextCounts] = await Promise.all([
+      listNotes(requestedView, LIST_LIMIT, 0),
+      countNotes(),
+    ]);
+    if (token !== refreshToken || requestedView !== view) return;
+
+    if (keepCurrent && currentId !== null && !list.some((note) => note.id === currentId)) {
+      const index = notes.findIndex((note) => note.id === currentId);
+      if (index !== -1) list.splice(Math.min(index, list.length), 0, notes[index]);
+    }
+    notes = list;
+    counts = nextCounts;
+    if (currentId === null || !list.some((note) => note.id === currentId)) {
+      currentId = list[0]?.id ?? null;
+    }
+  }
+
+  /**
+   * 저장이나 다른 창의 변경에 맞춰 목록과 독립 창 목록을 다시 읽는다. 연속된 요청은 한 번으로 모은다.
+   * 메모 창에서 입력할 때마다 저장이 일어나므로 매번 읽지 않는다.
+   */
+  function scheduleRefresh(): void {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      void (async () => {
+        detached = await listNoteWindows();
+        await refresh(true);
+      })().catch(report);
+    }, REFRESH_DELAY);
+  }
+
+  /**
+   * 목록의 한 항목만 고친다. 현재 보기에서 빠진 메모를 목록에 남겨 둘 때 옛 값이 쓰이지 않도록
+   * 다시 읽기 전에 먼저 반영한다.
+   */
+  function patchSummary(id: string, change: Partial<NoteSummary>): void {
+    notes = notes.map((note) => (note.id === id ? { ...note, ...change } : note));
+  }
+
+  function report(cause: unknown): void {
+    error = describeError(cause);
+  }
+
+  async function start(): Promise<void> {
+    error = null;
+    loadFailed = false;
+    try {
+      // 메모 관리 창이 다시 불러와져도 열려 있는 독립 창의 메모를 여기에서 편집하지 않도록 한다.
+      detached = await listNoteWindows();
+      await refresh(false);
+      ready = true;
+    } catch (cause) {
+      report(cause);
+      loadFailed = true;
+      return;
+    }
+    // 메모가 있을 때만 안내한다. 메모가 없으면 편집 버튼이 화면에 없으므로 첫 메모를 만든 뒤에 안내한다.
+    if (currentId !== null) await showHelpOnFirstRun();
+  }
+
+  /** 처음 실행했을 때 사용법 안내를 한 번 보여 준다. 실패해도 메모 편집에는 영향을 주지 않는다. */
+  async function showHelpOnFirstRun(): Promise<void> {
+    try {
+      if ((await getSetting(HELP_SEEN_KEY)) !== null) return;
+      onhelp();
+      await setSetting(HELP_SEEN_KEY, "1");
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  /** 저장을 마친 뒤에 동작을 수행한다. 저장하지 못했으면 수행하지 않고 알린다. */
+  async function afterFlush(action: () => Promise<void>): Promise<boolean> {
+    if (busy) return false;
+    busy = true;
+    error = null;
+    try {
+      if (!(await flushCurrent())) {
+        error = UNSAVED_MESSAGE;
+        return false;
+      }
+      await action();
+      return true;
+    } catch (cause) {
+      report(cause);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function selectNote(id: string): Promise<void> {
+    if (id === currentId) return;
+    await afterFlush(async () => {
+      currentId = id;
+      // 보기에 해당하지 않아 남겨 두었던 메모를 목록에서 정리한다.
+      await refresh(false);
+    });
+  }
+
+  async function selectView(next: NoteView): Promise<void> {
+    if (next === view) return;
+    await afterFlush(async () => {
+      view = next;
+      currentId = null;
+      notes = [];
+      await refresh(false);
+    });
+  }
+
+  async function newNote(): Promise<void> {
+    const created = await afterFlush(async () => {
+      const note = await createNote();
+      view = "all";
+      currentId = note.id;
+      await refresh(false);
+    });
+    if (created) await showHelpOnFirstRun();
+  }
+
+  async function toggleFavorite(): Promise<void> {
+    if (current === null) return;
+    const { id } = current;
+    const favorite = !current.favorite;
+    try {
+      await setNoteFavorite(id, favorite);
+      patchSummary(id, { favorite });
+      await refresh(true);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function chooseColor(color: NoteColor): Promise<void> {
+    if (current === null || current.color === color) return;
+    const { id } = current;
+    try {
+      await setNoteColor(id, color);
+      patchSummary(id, { color });
+      await refresh(true);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function detach(): Promise<void> {
+    if (currentId === null || isDetached) return;
+    const id = currentId;
+    // 독립 창이 최신 내용을 읽도록 저장을 마친 뒤에 연다.
+    await afterFlush(async () => {
+      await openNoteWindow(id);
+      if (!detached.includes(id)) detached = [...detached, id];
+    });
+  }
+
+  /** 메모를 휴지통으로 옮긴다. 내용은 지워지지 않으며 휴지통에서 되돌릴 수 있다. */
+  async function trashCurrent(): Promise<void> {
+    if (currentId === null) return;
+    const id = currentId;
+    if (detached.includes(id)) {
+      error = "독립 창에서 열려 있는 메모예요. 그 창을 닫은 뒤에 휴지통으로 옮겨 주세요.";
+      return;
+    }
+    await afterFlush(async () => {
+      await trashNote(id);
+      currentId = null;
+      await refresh(false);
+    });
+  }
+
+  async function restoreCurrent(): Promise<void> {
+    if (currentId === null || busy) return;
+    const id = currentId;
+    busy = true;
+    error = null;
+    try {
+      await restoreNote(id);
+      currentId = null;
+      await refresh(false);
+    } catch (cause) {
+      report(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function purgeConfirmed(): Promise<void> {
+    const target = purgeTarget;
+    purgeTarget = null;
+    if (target === null || busy) return;
+    busy = true;
+    error = null;
+    try {
+      await purgeNote(target.id);
+      if (currentId === target.id) currentId = null;
+      await refresh(false);
+    } catch (cause) {
+      report(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    const action = resolveAppShortcut(event);
+    if (action === null || action === "help") return;
+    event.preventDefault();
+    // 키를 누르고 있어도 한 번만 실행한다. 안내나 확인 창이 열려 있는 동안에는 받지 않는다.
+    if (event.repeat || helpOpen || purgeTarget !== null) return;
+    switch (action) {
+      case "new-note":
+        void newNote();
+        break;
+      case "save":
+        void flushCurrent();
+        break;
+      case "close-window":
+        // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
+        break;
+    }
+  }
+
+  onMount(() => {
+    let disposed = false;
+    const stops: (() => void)[] = [];
+    function keep(registration: Promise<() => void>): void {
+      void registration.then((stop) => {
+        if (disposed) stop();
+        else stops.push(stop);
+      });
+    }
+
+    window.addEventListener("keydown", onKeydown);
+    void start();
+
+    keep(
+      listen<string>("note-window-closed", (event) => {
+        detached = detached.filter((id) => id !== event.payload);
+        scheduleRefresh();
+      }),
+    );
+    // 메모 창이 열리면 그 메모를 여기에서 편집하지 않도록 바로 막는다.
+    keep(
+      listen<string>("note-window-opened", (event) => {
+        if (!detached.includes(event.payload)) detached = [...detached, event.payload];
+        scheduleRefresh();
+      }),
+    );
+    // 독립 메모 창에서 메모를 만들거나 저장하면 목록을 맞춘다.
+    keep(listen("notes-changed", scheduleRefresh));
+    // 메모 창에서 색상을 바꾸면 목록의 항목을 바로 고치고 다시 읽는다.
+    keep(
+      listen<{ id: string; color: NoteColor }>("note-color-changed", (event) => {
+        patchSummary(event.payload.id, { color: event.payload.color });
+        scheduleRefresh();
+      }),
+    );
+
+    return () => {
+      disposed = true;
+      clearTimeout(refreshTimer);
+      window.removeEventListener("keydown", onKeydown);
+      for (const stop of stops) stop();
+    };
+  });
+</script>
+
+<div class="window">
+  <TitleBar />
+
+  <div class="panes">
+    <Sidebar {view} {counts} {busy} onselect={selectView} onnew={newNote} {onhelp} />
+
+    {#if loadFailed}
+      <div class="notice">
+        <p>메모를 불러오지 못했어요.</p>
+        {#if error}<p class="detail">{error}</p>{/if}
+        <button type="button" class="pn-button" onclick={() => void start()}>다시 시도</button>
+      </div>
+    {:else if !ready}
+      <p class="notice">메모를 불러오고 있어요.</p>
+    {:else if noNotesAtAll}
+      <div class="blank">
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <EmptyState oncreate={newNote} disabled={busy} />
+      </div>
+    {:else}
+      <NoteList {notes} {view} selectedId={currentId} onselect={selectNote} />
+
+      <section class="editor-pane" data-note-color={current?.color ?? "lavender"}>
+        {#if error}
+          <p class="error" role="alert">{error}</p>
+        {/if}
+
+        {#if current === null}
+          <p class="placeholder">{VIEW_PLACEHOLDER[view]}</p>
+        {:else}
+          <header class="note-head">
+            {#if inTrash}
+              <span class="trash-label">휴지통에 있는 메모예요</span>
+              <div class="head-actions">
+                <button type="button" class="pn-button" disabled={busy} onclick={restoreCurrent}>
+                  <RotateCcw size={15} />
+                  되돌리기
+                </button>
+                <button
+                  type="button"
+                  class="pn-button danger-text"
+                  disabled={busy}
+                  onclick={() => (purgeTarget = current)}
+                >
+                  완전히 삭제
+                </button>
+              </div>
+            {:else}
+              <span class="color-chip" aria-hidden="true"></span>
+              <div class="head-actions">
+                <button
+                  type="button"
+                  class="pn-icon-button star"
+                  data-help="favorite"
+                  aria-label="즐겨찾기"
+                  aria-pressed={current.favorite}
+                  onclick={toggleFavorite}
+                >
+                  <Star size={19} fill={current.favorite ? "currentColor" : "none"} />
+                </button>
+                <div class="more">
+                  <button
+                    type="button"
+                    class="pn-icon-button"
+                    data-help="more"
+                    aria-label="더보기"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onclick={() => (menuOpen = !menuOpen)}
+                  >
+                    <Ellipsis size={19} />
+                  </button>
+                  <PopoverMenu bind:open={menuOpen} label="더보기">
+                    <div class="menu-label">메모 색상</div>
+                    <ColorSwatches value={current.color} onselect={chooseColor} />
+                    <div class="menu-separator"></div>
+                    <button
+                      type="button"
+                      class="menu-item"
+                      role="menuitem"
+                      disabled={busy || isDetached}
+                      onclick={detach}
+                    >
+                      <PictureInPicture2 size={16} />
+                      바탕화면에 띄우기
+                    </button>
+                    <button
+                      type="button"
+                      class="menu-item danger"
+                      role="menuitem"
+                      disabled={busy || isDetached}
+                      onclick={trashCurrent}
+                    >
+                      <Trash2 size={16} />
+                      휴지통으로 이동
+                    </button>
+                  </PopoverMenu>
+                </div>
+              </div>
+            {/if}
+          </header>
+
+          {#if isDetached}
+            <div class="detached">
+              <p>이 메모는 바탕화면의 메모 창에서 편집하고 있어요. 그 창을 닫으면 여기에서 다시 편집할 수 있어요.</p>
+              <button type="button" class="pn-button" onclick={() => void openNoteWindow(current.id).catch(report)}>
+                메모 창 보기
+              </button>
+            </div>
+          {:else}
+            {#key `${current.id}:${inTrash}`}
+              <NoteEditor
+                bind:this={noteEditor}
+                noteId={current.id}
+                readonly={inTrash}
+                onsaved={scheduleRefresh}
+              />
+            {/key}
+          {/if}
+        {/if}
+      </section>
+    {/if}
+  </div>
+</div>
+
+{#if purgeTarget}
+  <ConfirmDialog
+    title="메모를 완전히 삭제할까요?"
+    message={`"${purgeTarget.title || "제목 없음"}" 메모가 완전히 지워져요. 되돌릴 수 없어요.`}
+    confirmLabel="완전히 삭제"
+    onconfirm={purgeConfirmed}
+    oncancel={() => (purgeTarget = null)}
+  />
+{/if}
+
+<style>
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .panes {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .editor-pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    background: #fbf9ff;
+  }
+
+  .blank {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .note-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 14px 20px 0 28px;
+  }
+
+  /* 시안에서 노트북 이름이 놓이는 자리다. 노트북이 생기기 전까지는 메모의 색상만 표시한다. */
+  .color-chip {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--note-line);
+    border-radius: 4px;
+    background: var(--note-dot);
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .star[aria-pressed="true"] {
+    background: transparent;
+    color: #e2b93b;
+  }
+
+  .more {
+    position: relative;
+  }
+
+  .trash-label {
+    color: var(--pn-text-subtle);
+    font-size: 13.5px;
+  }
+
+  .danger-text {
+    color: var(--pn-danger);
+  }
+
+  .placeholder,
+  .notice {
+    margin: 0;
+    padding: 28px;
+    color: var(--pn-text-subtle);
+  }
+
+  .notice {
+    flex: 1;
+  }
+
+  .notice p {
+    margin: 0 0 12px;
+  }
+
+  .notice .detail {
+    font-size: 13px;
+  }
+
+  .detached {
+    padding: 20px 28px;
+    color: var(--pn-text-subtle);
+  }
+
+  .detached p {
+    margin: 0 0 14px;
+    max-width: 44ch;
+    text-wrap: pretty;
+  }
+
+  .error {
+    flex: none;
+    margin: 12px 20px 0;
+    padding: 10px 14px;
+    border-radius: var(--pn-radius-md);
+    background: var(--pn-danger-soft);
+    color: var(--pn-danger);
+    font-size: 13px;
+  }
+</style>

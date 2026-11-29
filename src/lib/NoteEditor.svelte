@@ -1,7 +1,6 @@
 <script lang="ts">
   import Bold from "@lucide/svelte/icons/bold";
   import Calendar from "@lucide/svelte/icons/calendar";
-  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import Italic from "@lucide/svelte/icons/italic";
   import List from "@lucide/svelte/icons/list";
   import ListOrdered from "@lucide/svelte/icons/list-ordered";
@@ -10,20 +9,35 @@
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
 
   import { createNoteEditor } from "./editor/createEditor";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
-  import { describeError, getNote, isRevisionConflict, saveNote } from "./ipc/notes";
+  import { describeError, getNote, isRevisionConflict, saveNote, type Note } from "./ipc/notes";
   import { SaveClient, type SaveState } from "./save/saveClient";
 
   let {
     noteId,
-    onhelp,
+    readonly = false,
+    sticky = false,
+    onsaved,
+    onloaded,
+    onclose,
+    toolbarEnd,
   }: {
     noteId: string;
-    /** 사용법 버튼을 눌렀을 때 호출된다. 지정하지 않으면 버튼을 표시하지 않는다. */
-    onhelp?: () => void;
+    /** 휴지통의 메모처럼 내용을 바꿀 수 없는 메모다. */
+    readonly?: boolean;
+    /** 독립 메모 창의 모양으로 표시한다. */
+    sticky?: boolean;
+    /** 변경이 모두 저장될 때마다 호출된다. */
+    onsaved?: () => void;
+    /** 메모를 불러온 뒤 호출된다. */
+    onloaded?: (note: Note) => void;
+    /** 창을 닫기 직전에, 변경을 모두 저장한 뒤 호출된다. */
+    onclose?: () => Promise<void> | void;
+    /** 도구 모음의 오른쪽 끝에 놓을 버튼이다. */
+    toolbarEnd?: Snippet;
   } = $props();
 
   const SAVE_STATE_LABEL: Record<SaveState, string> = {
@@ -65,8 +79,8 @@
     orderedList: false,
   });
 
-  /** 불러오기가 끝났고 충돌 상태가 아닐 때만 편집할 수 있다. */
-  const editable = $derived(loaded && saveState !== "conflict");
+  /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
+  const editable = $derived(loaded && saveState !== "conflict" && !readonly);
 
   /**
    * 보류 중인 변경을 저장한다. 모든 변경이 저장되었으면 `true`를 반환한다.
@@ -84,7 +98,7 @@
   }
 
   function scheduleSave(): void {
-    if (!editor || !client) return;
+    if (!editor || !client || readonly) return;
     const current = editor;
     // 한글 조합 중의 변경도 저장한다. 조합이 끝나기를 기다리면 공백 없이 이어 쓰는 동안
     // 저장이 계속 미뤄지고, 그 사이에 창을 닫으면 입력한 내용이 사라진다.
@@ -115,6 +129,7 @@
   }
 
   function requestDueDate(pos: number): void {
+    if (!editable) return;
     const node = editor?.state.doc.nodeAt(pos);
     if (!node || node.type.name !== "paragraph" || typeof node.attrs.id !== "string") return;
     // 입력창이 열린 동안 본문이 바뀌면 위치가 달라지므로 식별자로 대상을 기억한다.
@@ -166,7 +181,10 @@
     saveState = state;
     // 충돌 상태에서는 입력해도 저장되지 않으므로 편집을 막는다. 내용은 화면에 남겨 둔다.
     if (state === "conflict") editor?.setEditable(false);
-    if (state === "saved") closeBlocked = false;
+    if (state === "saved") {
+      closeBlocked = false;
+      onsaved?.();
+    }
   }
 
   async function load(): Promise<void> {
@@ -192,6 +210,7 @@
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
     created.on("transaction", refreshActive);
+    if (readonly) created.setEditable(false);
     title = note.title;
     client = new SaveClient({
       noteId,
@@ -204,6 +223,7 @@
     saveState = "saved";
     loaded = true;
     refreshActive();
+    onloaded?.(note);
     await tick();
     if (unmounted || token !== loadToken) return;
     focus();
@@ -231,8 +251,17 @@
     await flush();
   }
 
+  /** 창을 닫기 전의 처리를 수행한다. 실패해도 닫기를 막지 않는다. */
+  async function beforeClose(): Promise<void> {
+    try {
+      await onclose?.();
+    } catch {
+      // 닫기 전 처리의 실패로 창이 닫히지 않으면 안 된다. 메모의 저장과는 관계가 없다.
+    }
+  }
+
   function closeWithoutSaving(): void {
-    void getCurrentWindow().destroy();
+    void beforeClose().then(() => getCurrentWindow().destroy());
   }
 
   onMount(() => {
@@ -266,7 +295,9 @@
         if (!(await flush())) {
           event.preventDefault();
           closeBlocked = true;
+          return;
         }
+        await beforeClose();
       })
       .then((unlisten) => {
         if (unmounted) unlisten();
@@ -291,7 +322,7 @@
   });
 </script>
 
-<section class="note">
+<section class="note" class:sticky>
   {#if loadError}
     <div class="banner" role="alert">
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
@@ -309,7 +340,10 @@
         <button type="button" class="pn-button" onclick={reload} disabled={loading}>
           최신 내용 불러오기
         </button>
-        <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+        <!-- 메모 관리 창에서는 다른 메모로 옮기면 되므로 창 전체를 닫는 버튼을 두지 않는다. -->
+        {#if sticky}
+          <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+        {/if}
       </div>
     </div>
   {:else if closeBlocked}
@@ -462,11 +496,7 @@
           <span class="status-label">{SAVE_STATE_LABEL[saveState]}</span>
         </span>
       {/if}
-      {#if onhelp}
-        <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" onclick={onhelp}>
-          <CircleQuestionMark size={ICON_SIZE} />
-        </button>
-      {/if}
+      {#if toolbarEnd}{@render toolbarEnd()}{/if}
     </div>
   </footer>
 </section>
@@ -510,14 +540,19 @@
 
   .title {
     margin: 0;
-    padding: 20px 24px 6px;
+    padding: 4px 28px 6px;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--pn-text);
-    font-size: 22px;
+    font-size: 26px;
     font-weight: 700;
     letter-spacing: -0.01em;
+  }
+
+  .title:disabled {
+    opacity: 1;
+    -webkit-text-fill-color: var(--pn-text);
   }
 
   .title::placeholder {
@@ -528,7 +563,32 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px 24px 16px;
+    padding: 6px 28px 16px;
+  }
+
+  /* 독립 메모 창: 에셋 시트의 메모지 모양이다. 도구 모음은 아래쪽에 붙은 띠로 표시한다. */
+  .note.sticky .title {
+    padding: 14px 20px 4px;
+    font-size: 20px;
+  }
+
+  .note.sticky .body {
+    padding: 6px 20px 12px;
+  }
+
+  .note.sticky .toolbar {
+    margin: 0;
+    padding: 6px 10px;
+    border-width: 1px 0 0;
+    border-color: var(--note-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .note.sticky .due-popover {
+    bottom: 54px;
+    left: 10px;
   }
 
   .due-popover {
@@ -614,10 +674,6 @@
     min-width: 0;
     margin-left: auto;
     padding-left: 8px;
-  }
-
-  .trailing .pn-icon-button {
-    flex: none;
   }
 
   .status {
