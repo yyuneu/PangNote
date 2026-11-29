@@ -51,6 +51,9 @@
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let restoreTarget = $state<BackupInfo | null>(null);
+  /** 라이선스 문안이다. 길어서 "라이선스 보기"를 누를 때 불러온다. 구분선 단위로 나누어 화면 밖은 그리지 않는다. */
+  let licenseBlocks = $state<string[] | null>(null);
+  let licenseOpen = $state(false);
 
   let dialog: HTMLElement;
   let nav: HTMLElement;
@@ -71,7 +74,29 @@
     return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
   }
 
+  async function toggleLicenses(): Promise<void> {
+    if (licenseOpen) {
+      licenseOpen = false;
+      return;
+    }
+    error = null;
+    try {
+      if (licenseBlocks === null) {
+        const [license, notices] = await Promise.all([
+          import("../../../LICENSE?raw"),
+          import("../../../THIRD-PARTY-NOTICES.txt?raw"),
+        ]);
+        // 고지 파일은 "=" 구분선으로 시작하는 덩어리로 이어진다. 구분선 두 줄(패키지 목록의 위아래) 가운데 위에서만 나눈다.
+        licenseBlocks = [license.default, ...notices.default.split(/\r?\n(?=={78}\r?\n(?!\r?\n))/)];
+      }
+      licenseOpen = true;
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
   function choose(next: SectionId): void {
+    licenseOpen = false;
     section = next;
     message = null;
     error = null;
@@ -314,6 +339,22 @@
                 <span>{info?.backupDir ?? ""}</span>
               </div>
             </div>
+            <div class="row license-row" use:enter={{ index: 3 }}>
+              <div class="label">
+                <strong>라이선스</strong>
+                <span>pangnote는 MIT 라이선스의 무료 오픈소스예요. 함께 쓰는 오픈소스의 라이선스도 볼 수 있어요.</span>
+              </div>
+              <button type="button" class="pn-button" aria-expanded={licenseOpen} onclick={toggleLicenses}>
+                {licenseOpen ? "라이선스 닫기" : "라이선스 보기"}
+              </button>
+            </div>
+            {#if licenseOpen && licenseBlocks}
+              <div class="licenses" in:fadeIn>
+                {#each licenseBlocks as block, index (index)}
+                  <pre>{block}</pre>
+                {/each}
+              </div>
+            {/if}
           {/if}
 
           {#if error}
@@ -622,6 +663,31 @@
     color: var(--pn-text-subtle);
     font-size: 13.5px;
     text-wrap: pretty;
+  }
+
+  .license-row {
+    margin-top: 6px;
+  }
+
+  .licenses {
+    max-height: 220px;
+    margin-top: 12px;
+    padding: 4px 12px;
+    border: 1px solid var(--pn-border);
+    border-radius: 10px;
+    overflow: auto;
+    user-select: text;
+  }
+
+  /* 문안이 길어 화면 밖의 덩어리는 배치와 그리기를 건너뛴다. */
+  .licenses pre {
+    margin: 10px 0;
+    color: var(--pn-text-subtle);
+    font: 11.5px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 300px;
   }
 
   .error,
