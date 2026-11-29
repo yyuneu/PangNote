@@ -3,8 +3,8 @@ use serde::Serialize;
 
 use super::error::StorageError;
 
-/// 새 메모의 본문이다. 내용이 없는 문서를 나타낸다.
-const EMPTY_DOC: &str = r#"{"type":"doc","content":[]}"#;
+/// 새 메모의 본문이다. 편집기의 문서는 블록을 하나 이상 가져야 하므로 빈 문단 하나를 둔다.
+const EMPTY_DOC: &str = r#"{"type":"doc","content":[{"type":"paragraph"}]}"#;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

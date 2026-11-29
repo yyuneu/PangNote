@@ -1,0 +1,169 @@
+/** 저장할 내용이다. `doc`은 Editor JSON 문자열이다. */
+export interface NoteSnapshot {
+  title: string;
+  doc: string;
+}
+
+export interface SaveRequest extends NoteSnapshot {
+  id: string;
+  baseRevision: number;
+}
+
+export interface SaveResponse {
+  revision: number;
+  savedAt: string;
+}
+
+/**
+ * - `saved`: 모든 변경이 COMMIT되었다.
+ * - `saving`: 저장 요청이 진행 중이거나 보류 중인 변경이 있다.
+ * - `error`: 마지막 저장이 실패했다. 내용은 유지하며 재시도한다.
+ * - `conflict`: 다른 곳에서 먼저 저장되어 기준 리비전이 맞지 않는다. 자동으로 덮어쓰지 않는다.
+ */
+export type SaveState = "saved" | "saving" | "error" | "conflict";
+
+export interface SaveClientOptions {
+  noteId: string;
+  revision: number;
+  save: (request: SaveRequest) => Promise<SaveResponse>;
+  /** 저장 실패가 리비전 충돌인지 판별한다. */
+  isConflict: (error: unknown) => boolean;
+  onStateChange: (state: SaveState) => void;
+  /** 저장 실패 후 첫 재시도까지의 대기 시간(ms)이다. 실패가 이어지면 두 배씩 늘어난다. */
+  retryDelayMs?: number;
+  maxRetryDelayMs?: number;
+}
+
+const DEFAULT_RETRY_DELAY_MS = 1_000;
+const DEFAULT_MAX_RETRY_DELAY_MS = 30_000;
+
+/**
+ * 편집 내용을 저장소에 전달한다.
+ *
+ * 진행 중인 저장 요청은 항상 하나이며, 그동안 발생한 변경은 가장 최신의 것 하나만 보류한다.
+ * 요청이 누적되지 않으므로 저장 지연은 커밋 한 번에 걸리는 시간으로 제한된다.
+ */
+export class SaveClient {
+  private revision: number;
+  private state: SaveState = "saved";
+  /** 보류 중인 최신 변경이다. 실제로 보낼 때 직렬화하도록 함수로 보관한다. */
+  private pending: (() => NoteSnapshot) | null = null;
+  private inFlight = false;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryDelay: number;
+  private waiters: (() => void)[] = [];
+  private disposed = false;
+
+  constructor(private readonly options: SaveClientOptions) {
+    this.revision = options.revision;
+    this.retryDelay = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  }
+
+  get currentRevision(): number {
+    return this.revision;
+  }
+
+  get currentState(): SaveState {
+    return this.state;
+  }
+
+  /** 변경이 발생했음을 알린다. 진행 중인 요청이 없으면 즉시 저장한다. */
+  update(getSnapshot: () => NoteSnapshot): void {
+    if (this.disposed || this.state === "conflict") return;
+    this.pending = getSnapshot;
+    this.clearRetryTimer();
+    this.setState("saving");
+    void this.pump();
+  }
+
+  /**
+   * 보류 중인 변경을 즉시 보내고 저장이 끝날 때까지 기다린다. 실패 상태에서는 한 번 재시도한다.
+   *
+   * 모든 변경이 저장되었으면 `true`를 반환한다. `false`이면 저장하지 못한 변경이 남아 있으므로
+   * 호출한 쪽은 창을 닫거나 다른 메모로 넘어가기 전에 사용자에게 알려야 한다.
+   */
+  async flush(): Promise<boolean> {
+    if (this.state === "error" && this.pending) {
+      this.clearRetryTimer();
+      void this.pump();
+    }
+    if (this.inFlight || this.pending) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    return this.state === "saved";
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.clearRetryTimer();
+    this.resolveWaiters();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.inFlight) return;
+    this.inFlight = true;
+    try {
+      while (this.pending && !this.disposed) {
+        const getSnapshot = this.pending;
+        this.pending = null;
+        const snapshot = getSnapshot();
+        try {
+          const response = await this.options.save({
+            id: this.options.noteId,
+            baseRevision: this.revision,
+            ...snapshot,
+          });
+          this.revision = response.revision;
+          this.retryDelay = this.options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+        } catch (error) {
+          if (this.options.isConflict(error)) {
+            this.pending = null;
+            this.setState("conflict");
+          } else {
+            // 실패한 내용을 버리지 않는다. 그동안 더 새로운 변경이 들어왔다면 그것을 보낸다.
+            this.pending ??= () => snapshot;
+            this.setState("error");
+            this.scheduleRetry();
+          }
+          return;
+        }
+      }
+      if (!this.disposed) this.setState("saved");
+    } finally {
+      this.inFlight = false;
+      this.resolveWaiters();
+    }
+  }
+
+  private scheduleRetry(): void {
+    if (this.disposed) return;
+    const delay = this.retryDelay;
+    this.retryDelay = Math.min(
+      delay * 2,
+      this.options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS,
+    );
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.pump();
+    }, delay);
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private setState(state: SaveState): void {
+    if (this.state === state) return;
+    this.state = state;
+    this.options.onStateChange(state);
+  }
+
+  private resolveWaiters(): void {
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const resolve of waiters) resolve();
+  }
+}

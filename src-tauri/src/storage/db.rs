@@ -6,7 +6,10 @@ use rusqlite::{Connection, OpenFlags};
 use super::error::StorageError;
 
 /// 적용 순서대로 나열한 마이그레이션이다. 이미 배포된 항목은 수정하지 않고 새 항목을 추가한다.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../../migrations/0001_notes.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../../migrations/0001_notes.sql")),
+    (2, include_str!("../../migrations/0002_empty_doc.sql")),
+];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 

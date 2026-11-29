@@ -1,28 +1,17 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈에 전달하는 역할만 한다.
 
-use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::storage::{Note, NoteSummary, SaveNote, SaveResult, Storage, StorageError};
 
 /// 한 번에 조회할 수 있는 메모 요약의 최대 개수다.
 const MAX_LIST_LIMIT: u32 = 200;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppInfo {
-    version: &'static str,
-    tauri_version: &'static str,
-}
+/// 독립 메모 창의 라벨 접두어다. 라벨은 `note-{메모 ID}` 형식이다.
+pub const NOTE_WINDOW_PREFIX: &str = "note-";
 
-/// 앱과 Tauri의 버전을 반환한다.
-#[tauri::command]
-pub fn app_info() -> AppInfo {
-    AppInfo {
-        version: env!("CARGO_PKG_VERSION"),
-        tauri_version: tauri::VERSION,
-    }
-}
+const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
+const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (280.0, 200.0);
 
 #[tauri::command]
 pub async fn create_note(storage: State<'_, Storage>) -> Result<Note, StorageError> {
@@ -60,4 +49,42 @@ pub async fn save_note(
             doc,
         })
         .await
+}
+
+/// 메모를 독립 창으로 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
+#[tauri::command]
+pub async fn open_note_window(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다.
+    let note = storage.get_note(&id)?;
+    open_note_window_for(&app, &note.id).map_err(|error| StorageError::Other(error.to_string()))
+}
+
+/// 독립 창으로 열려 있는 메모의 식별자를 반환한다.
+///
+/// 메모 관리 창은 다시 불러와질 때 이 목록으로 "독립 창에서 편집 중" 상태를 복원한다.
+#[tauri::command]
+pub fn list_note_windows(app: AppHandle) -> Vec<String> {
+    app.webview_windows()
+        .keys()
+        .filter_map(|label| label.strip_prefix(NOTE_WINDOW_PREFIX))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn open_note_window_for(app: &AppHandle, note_id: &str) -> tauri::Result<()> {
+    let label = format!("{NOTE_WINDOW_PREFIX}{note_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        return window.set_focus();
+    }
+    let url = WebviewUrl::App(format!("index.html?note={note_id}").into());
+    WebviewWindowBuilder::new(app, label, url)
+        .title("pangnote")
+        .inner_size(NOTE_WINDOW_SIZE.0, NOTE_WINDOW_SIZE.1)
+        .min_inner_size(NOTE_WINDOW_MIN_SIZE.0, NOTE_WINDOW_MIN_SIZE.1)
+        .build()?;
+    Ok(())
 }

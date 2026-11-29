@@ -50,15 +50,49 @@ fn 마이그레이션은_여러_번_실행해도_한_번만_적용된다() {
     let (_dir, path) = temp_db();
     let mut conn = db::open_write_connection(&path).unwrap();
 
-    db::migrate(&mut conn).unwrap();
-    db::migrate(&mut conn).unwrap();
-
-    let applied: i64 = conn
-        .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
+    let count = |conn: &rusqlite::Connection| -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
             row.get(0)
         })
-        .unwrap();
-    assert_eq!(applied, 1);
+        .unwrap()
+    };
+
+    db::migrate(&mut conn).unwrap();
+    let applied = count(&conn);
+    db::migrate(&mut conn).unwrap();
+
+    assert!(applied >= 1);
+    assert_eq!(count(&conn), applied);
+}
+
+#[test]
+fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
+    let (_dir, path) = temp_db();
+    let mut conn = db::open_write_connection(&path).unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    // 초기 빌드가 만든 메모와 내용이 있는 메모를 넣고 두 번째 마이그레이션을 다시 적용한다.
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('old-empty', '', '{"type":"doc","content":[]}', 0, 't', 't'),
+            ('with-text', '', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 't');
+           DELETE FROM schema_migrations WHERE version = 2;"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let doc = |id: &str| -> String {
+        conn.query_row("SELECT doc FROM notes WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        doc("old-empty"),
+        r#"{"type":"doc","content":[{"type":"paragraph"}]}"#
+    );
+    // 내용이 있는 메모는 바뀌지 않는다.
+    assert!(doc("with-text").contains("내용"));
 }
 
 #[test]

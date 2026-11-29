@@ -1,0 +1,34 @@
+import { Editor, type JSONContent } from "@tiptap/core";
+import UniqueID from "@tiptap/extension-unique-id";
+import StarterKit from "@tiptap/starter-kit";
+
+import { BlockMeta } from "./blockMeta";
+
+/** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
+export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
+
+export interface NoteEditorConfig {
+  element: HTMLElement;
+  content: JSONContent;
+  onUpdate: () => void;
+  onRequestDueDate: (pos: number) => void;
+}
+
+export function createNoteEditor(config: NoteEditorConfig): Editor {
+  return new Editor({
+    element: config.element,
+    content: config.content,
+    // 스키마에 맞지 않는 문서는 빈 문서로 대체하지 않고 예외를 던진다.
+    // 대체된 빈 문서가 원본 위에 저장되는 것을 막는다.
+    enableContentCheck: true,
+    extensions: [
+      StarterKit.configure({
+        // 링크를 클릭해도 WebView가 이동하지 않도록 한다.
+        link: { openOnClick: false },
+      }),
+      UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
+      BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
+    ],
+    onUpdate: config.onUpdate,
+  });
+}

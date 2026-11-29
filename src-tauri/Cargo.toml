@@ -9,6 +9,10 @@ publish = false
 [lib]
 name = "pangnote_lib"
 
+[features]
+# 성능 측정용 코드다. 배포용 빌드에는 포함하지 않는다.
+bench = ["tokio/time"]
+
 [build-dependencies]
 tauri-build = { version = "=2.8.0", features = [] }
 

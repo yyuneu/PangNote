@@ -1,0 +1,56 @@
+/** `YYYY-MM-DD` 형식의 로컬 날짜 문자열이다. 마감일은 시각 없이 날짜만 저장한다. */
+export type DateString = string;
+
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MS_PER_DAY = 86_400_000;
+
+/** 달력에 실제로 존재하는 날짜인지 확인한다. */
+export function isValidDateString(value: unknown): value is DateString {
+  if (typeof value !== "string") return false;
+  const match = DATE_PATTERN.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/** 사용자 로컬 시간대 기준의 오늘 날짜를 반환한다. */
+export function todayLocal(now: Date = new Date()): DateString {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function toDayNumber(date: DateString): number {
+  const match = DATE_PATTERN.exec(date);
+  if (!match) throw new Error(`날짜 형식이 올바르지 않다: ${date}`);
+  // 날짜만 비교하므로 일광 절약 시간의 영향을 받지 않도록 UTC 자정을 기준으로 계산한다.
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / MS_PER_DAY;
+}
+
+/** 마감일까지 남은 일수다. 당일은 0, 지난 날짜는 음수다. */
+export function daysUntil(due: DateString, today: DateString): number {
+  return toDayNumber(due) - toDayNumber(today);
+}
+
+/** `D-7`, `D-Day`, `D+2` 형식의 표기를 반환한다. */
+export function formatDday(due: DateString, today: DateString): string {
+  const diff = daysUntil(due, today);
+  if (diff === 0) return "D-Day";
+  return diff > 0 ? `D-${diff}` : `D+${-diff}`;
+}
+
+/** 문단 시작 부분에 표시하는 `12.06 · D-7` 형식의 문자열을 반환한다. */
+export function formatDueLabel(due: DateString, today: DateString): string {
+  const [, month, day] = due.split("-");
+  return `${month}.${day} · ${formatDday(due, today)}`;
+}
+
+/** 다음 로컬 자정까지 남은 시간(ms)이다. 날짜 변경 타이머에 사용한다. */
+export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next.getTime() - now.getTime();
+}

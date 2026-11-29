@@ -7,3 +7,8 @@ if (!target) {
 }
 
 mount(App, { target });
+
+// 측정용 빌드에서만 포함된다. 일반 빌드에서는 조건이 거짓으로 고정되어 번들에서 제거된다.
+if (import.meta.env.MODE === "bench") {
+  void import("./bench").then((bench) => bench.runBenchIfRequested());
+}
