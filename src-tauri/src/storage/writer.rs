@@ -6,6 +6,7 @@ use tokio::sync::oneshot;
 
 use super::error::StorageError;
 use super::notes::{self, Note, SaveNote, SaveResult};
+use super::settings;
 
 type Reply<T> = oneshot::Sender<Result<T, StorageError>>;
 
@@ -16,6 +17,11 @@ enum Request {
     SaveNote {
         input: SaveNote,
         reply: Reply<SaveResult>,
+    },
+    SetSetting {
+        key: String,
+        value: String,
+        reply: Reply<()>,
     },
     Shutdown {
         reply: oneshot::Sender<()>,
@@ -53,6 +59,12 @@ impl Writer {
         response.await.map_err(|_| StorageError::WriterStopped)?
     }
 
+    pub async fn set_setting(&self, key: String, value: String) -> Result<(), StorageError> {
+        let (reply, response) = oneshot::channel();
+        self.send(Request::SetSetting { key, value, reply })?;
+        response.await.map_err(|_| StorageError::WriterStopped)?
+    }
+
     /// 대기 중인 요청을 모두 처리하고 WAL 체크포인트를 수행한 뒤 스레드를 종료한다.
     pub fn shutdown(&self) {
         let (reply, response) = oneshot::channel();
@@ -82,6 +94,9 @@ fn run(mut conn: Connection, receiver: mpsc::Receiver<Request>) {
             }
             Request::SaveNote { input, reply } => {
                 let _ = reply.send(notes::save(&mut conn, &input));
+            }
+            Request::SetSetting { key, value, reply } => {
+                let _ = reply.send(settings::set(&conn, &key, &value));
             }
             Request::Shutdown { reply } => {
                 checkpoint(&conn);

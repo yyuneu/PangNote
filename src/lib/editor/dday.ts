@@ -43,10 +43,28 @@ export function formatDday(due: DateString, today: DateString): string {
   return diff > 0 ? `D-${diff}` : `D+${-diff}`;
 }
 
-/** 문단 시작 부분에 표시하는 `12.06 · D-7` 형식의 문자열을 반환한다. */
-export function formatDueLabel(due: DateString, today: DateString): string {
-  const [, month, day] = due.split("-");
-  return `${month}.${day} · ${formatDday(due, today)}`;
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+/**
+ * 마감일 칩에 표시하는 날짜다. 디자인 시안의 표기를 따른다.
+ * 올해의 날짜는 `12월 6일 (일)`, 다른 해의 날짜는 `2027년 1월 3일 (일)`로 표시한다.
+ */
+export function formatDueDate(due: DateString, today: DateString): string {
+  const match = DATE_PATTERN.exec(due);
+  if (!match) throw new Error(`날짜 형식이 올바르지 않다: ${due}`);
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  const text = `${month}월 ${day}일 (${weekday})`;
+  return year === Number(today.slice(0, 4)) ? text : `${year}년 ${text}`;
+}
+
+/** 마감일이 지났는지, 오늘인지, 남았는지를 나타낸다. 칩의 색상을 정하는 데 사용한다. */
+export type DueState = "overdue" | "today" | "upcoming";
+
+export function dueState(due: DateString, today: DateString): DueState {
+  const diff = daysUntil(due, today);
+  if (diff === 0) return "today";
+  return diff < 0 ? "overdue" : "upcoming";
 }
 
 /** 다음 로컬 자정까지 남은 시간(ms)이다. 날짜 변경 타이머에 사용한다. */

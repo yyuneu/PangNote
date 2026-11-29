@@ -393,7 +393,9 @@ describe("화면 표시", () => {
     const gutter = block(0).querySelector<HTMLElement>(".pn-gutter");
     expect(gutter?.contentEditable).toBe("false");
     expect(gutter?.querySelector(".pn-check")?.getAttribute("aria-checked")).toBe("false");
-    expect(gutter?.querySelector(".pn-due")?.textContent).toBe("12.06 · D-7");
+    expect(gutter?.querySelector(".pn-due-date")?.textContent).toBe("12월 6일 (일)");
+    expect(gutter?.querySelector(".pn-dday")?.textContent).toBe("D-7");
+    expect(gutter?.querySelector<HTMLElement>(".pn-due")?.dataset.state).toBe("upcoming");
     // 본문에는 입력한 글자만 있다.
     expect(block(0).querySelector(".pn-content")?.textContent).toBe("할 일");
   });
@@ -422,11 +424,14 @@ describe("화면 표시", () => {
 
     vi.setSystemTime(new Date(2026, 11, 6, 0, 0, 1));
     editor.commands.refreshDueLabels();
-    expect(block(0).querySelector(".pn-due")?.textContent).toBe("12.06 · D-Day");
+    expect(block(0).querySelector(".pn-dday")?.textContent).toBe("D-Day");
+    expect(block(0).querySelector<HTMLElement>(".pn-due")?.dataset.state).toBe("today");
 
     vi.setSystemTime(new Date(2026, 11, 8, 9, 0, 0));
     editor.commands.refreshDueLabels();
-    expect(block(0).querySelector(".pn-due")?.textContent).toBe("12.06 · D+2");
+    expect(block(0).querySelector(".pn-dday")?.textContent).toBe("D+2");
+    expect(block(0).querySelector<HTMLElement>(".pn-due")?.dataset.state).toBe("overdue");
+    expect(block(0).querySelector(".pn-due-date")?.textContent).toBe("12월 6일 (일)");
 
     expect(editor.getJSON()).toEqual(before);
   });
@@ -649,6 +654,20 @@ describe("문서 불러오기", () => {
         ],
       }),
     ).toThrow();
+  });
+});
+
+describe("서식 단축키", () => {
+  it("Ctrl+Shift+X로 선택한 글자에 취소선을 긋는다", () => {
+    setup([paragraph("취소할 내용")]);
+    editor.commands.setTextSelection({ from: 1, to: 4 });
+
+    press("Mod-Shift-x");
+
+    const content = editor.getJSON().content?.[0].content;
+    expect(content?.[0]).toMatchObject({ text: "취소할", marks: [{ type: "strike" }] });
+    expect(content?.[1]).toMatchObject({ text: " 내용" });
+    expect(content?.[1].marks).toBeUndefined();
   });
 });
 

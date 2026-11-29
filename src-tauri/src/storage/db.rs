@@ -9,6 +9,7 @@ use super::error::StorageError;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("../../migrations/0001_notes.sql")),
     (2, include_str!("../../migrations/0002_empty_doc.sql")),
+    (3, include_str!("../../migrations/0003_settings.sql")),
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);

@@ -1,0 +1,210 @@
+/* 디자인 시안의 색상 토큰과 서체다. 화면의 모든 색상과 모서리 값은 이 변수를 사용한다. */
+@import "pretendard/dist/web/variable/pretendardvariable.css";
+
+:root {
+  /* 시안의 Color Tokens */
+  --pn-bg: #f8f5fe;
+  --pn-surface: #ffffff;
+  --pn-border: #e7def7;
+  --pn-text: #3b3347;
+  --pn-text-secondary: #8a7fa6;
+  --pn-accent: #9b7edb;
+
+  /* 시안의 Brand Colors (Theme Variants) */
+  --pn-lavender: #c8b6e6;
+  --pn-sage: #b8d7bc;
+  --pn-butter: #f6dc8e;
+  --pn-rose: #f3b6b4;
+
+  /* 위 토큰에서 파생한 값 */
+  /* 작은 글자에 쓰는 보조 글자색이다. 시안의 보조색은 작은 크기에서 대비가 부족하다. */
+  --pn-text-subtle: #6f6590;
+  --pn-text-done: #a79fbb;
+  --pn-accent-strong: #8767cf;
+  /* 옅은 배경 위의 작은 글자에 쓰는 강조색이다. 배지의 글자가 읽히도록 대비를 확보한다. */
+  --pn-accent-text: #6b4fc0;
+  --pn-accent-soft: #ede6fb;
+  --pn-hover: #f1ebfc;
+  --pn-danger: #a8443d;
+  --pn-danger-soft: #fbecea;
+
+  --pn-radius-sm: 8px;
+  --pn-radius-md: 12px;
+  --pn-radius-lg: 20px;
+
+  --pn-shadow-sm: 0 1px 2px rgba(74, 52, 120, 0.1);
+  --pn-shadow-md: 0 8px 24px rgba(74, 52, 120, 0.14);
+  --pn-shadow-lg: 0 24px 64px rgba(46, 38, 64, 0.3);
+
+  --pn-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  font-family:
+    "Pretendard Variable",
+    Pretendard,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  color: var(--pn-text);
+  background: var(--pn-bg);
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+/* 스크롤 막대 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--pn-lavender);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--pn-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pn-accent);
+  outline-offset: 2px;
+}
+
+/* 주 버튼: 시안의 "+ 새 메모" */
+.pn-button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--pn-radius-sm);
+  background: linear-gradient(180deg, var(--pn-accent), var(--pn-accent-strong));
+  box-shadow: var(--pn-shadow-sm);
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    filter 140ms var(--pn-ease-out),
+    transform 140ms var(--pn-ease-out);
+}
+
+.pn-button-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.pn-button-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.pn-button-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 보조 버튼: 시안의 "저장" */
+.pn-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--pn-border);
+  border-radius: var(--pn-radius-sm);
+  background: var(--pn-surface);
+  color: var(--pn-text);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--pn-ease-out);
+}
+
+.pn-button:hover:not(:disabled) {
+  background: var(--pn-hover);
+}
+
+.pn-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 아이콘 버튼: 도구 모음과 머리글 */
+.pn-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pn-radius-sm);
+  background: transparent;
+  color: var(--pn-text);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--pn-ease-out),
+    color 140ms var(--pn-ease-out);
+}
+
+.pn-icon-button:hover:not(:disabled) {
+  background: var(--pn-hover);
+}
+
+.pn-icon-button[aria-pressed="true"] {
+  background: var(--pn-accent-soft);
+  color: var(--pn-accent-strong);
+}
+
+.pn-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pn-kbd {
+  display: inline-block;
+  font-family: inherit;
+  min-width: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--pn-border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--pn-surface);
+  color: var(--pn-text-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

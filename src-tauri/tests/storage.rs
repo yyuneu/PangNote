@@ -76,7 +76,9 @@ fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
         r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
             ('old-empty', '', '{"type":"doc","content":[]}', 0, 't', 't'),
             ('with-text', '', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 't');
-           DELETE FROM schema_migrations WHERE version = 2;"#,
+           -- 두 번째 이후의 마이그레이션을 적용 전 상태로 되돌린다.
+           DROP TABLE settings;
+           DELETE FROM schema_migrations WHERE version >= 2;"#,
     )
     .unwrap();
     db::migrate(&mut conn).unwrap();
@@ -284,6 +286,46 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
     let limited = storage.list_notes(1, 1).unwrap();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 설정을_저장하고_조회하며_다시_열어도_남아_있다() {
+    let (_dir, path) = temp_db();
+    {
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.get_setting("help.seen").unwrap(), None);
+
+        block_on(storage.set_setting("help.seen".into(), "1".into())).unwrap();
+        block_on(storage.set_setting("help.seen".into(), "2".into())).unwrap();
+        assert_eq!(
+            storage.get_setting("help.seen").unwrap().as_deref(),
+            Some("2")
+        );
+        storage.shutdown();
+    }
+
+    let reopened = Storage::open(&path).unwrap();
+    assert_eq!(
+        reopened.get_setting("help.seen").unwrap().as_deref(),
+        Some("2")
+    );
+    reopened.shutdown();
+}
+
+#[test]
+fn 형식에_맞지_않는_설정_키와_너무_긴_값은_거부한다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+
+    for key in ["", "Help.Seen", "help seen", "설정", &"k".repeat(65)] {
+        assert!(storage.get_setting(key).is_err(), "키 {key:?}");
+        assert!(block_on(storage.set_setting(key.to_string(), "1".into())).is_err());
+    }
+    let too_long = "v".repeat(4097);
+    assert!(block_on(storage.set_setting("help.seen".into(), too_long)).is_err());
+    assert_eq!(storage.get_setting("help.seen").unwrap(), None);
 
     storage.shutdown();
 }

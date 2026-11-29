@@ -32,6 +32,8 @@ pub fn run() {
         commands::save_note,
         commands::open_note_window,
         commands::list_note_windows,
+        commands::get_setting,
+        commands::set_setting,
     ]);
     #[cfg(feature = "bench")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -41,6 +43,8 @@ pub fn run() {
         commands::save_note,
         commands::open_note_window,
         commands::list_note_windows,
+        commands::get_setting,
+        commands::set_setting,
         bench::bench_config,
         bench::bench_report,
     ]);

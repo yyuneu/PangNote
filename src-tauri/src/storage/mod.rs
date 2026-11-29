@@ -5,6 +5,7 @@
 pub mod db;
 mod error;
 mod notes;
+mod settings;
 mod writer;
 
 use std::path::Path;
@@ -50,6 +51,17 @@ impl Storage {
     pub fn list_notes(&self, limit: u32, offset: u32) -> Result<Vec<NoteSummary>, StorageError> {
         let reader = self.lock_reader()?;
         notes::list(&reader, limit, offset)
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
+        settings::validate(key, None)?;
+        let reader = self.lock_reader()?;
+        settings::get(&reader, key)
+    }
+
+    pub async fn set_setting(&self, key: String, value: String) -> Result<(), StorageError> {
+        settings::validate(&key, Some(&value))?;
+        self.writer.set_setting(key, value).await
     }
 
     /// 대기 중인 쓰기를 모두 처리하고 저장소를 닫는다. 이후의 쓰기 요청은 실패한다.

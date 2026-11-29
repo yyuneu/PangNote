@@ -51,6 +51,24 @@ pub async fn save_note(
         .await
 }
 
+/// 설정 값을 조회한다. 저장된 값이 없으면 `null`을 반환한다.
+#[tauri::command]
+pub async fn get_setting(
+    storage: State<'_, Storage>,
+    key: String,
+) -> Result<Option<String>, StorageError> {
+    storage.get_setting(&key)
+}
+
+#[tauri::command]
+pub async fn set_setting(
+    storage: State<'_, Storage>,
+    key: String,
+    value: String,
+) -> Result<(), StorageError> {
+    storage.set_setting(key, value).await
+}
+
 /// 메모를 독립 창으로 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
 #[tauri::command]
 pub async fn open_note_window(

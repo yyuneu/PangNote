@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   daysUntil,
+  dueState,
   formatDday,
-  formatDueLabel,
+  formatDueDate,
   isValidDateString,
   msUntilNextLocalMidnight,
   todayLocal,
@@ -59,10 +60,25 @@ describe("표시 형식", () => {
     expect(formatDday("2026-11-27", "2026-11-29")).toBe("D+2");
   });
 
-  it("날짜와 D-Day를 함께 표시한다", () => {
-    expect(formatDueLabel("2026-12-06", "2026-11-29")).toBe("12.06 · D-7");
-    expect(formatDueLabel("2026-11-29", "2026-11-29")).toBe("11.29 · D-Day");
-    expect(formatDueLabel("2026-11-27", "2026-11-29")).toBe("11.27 · D+2");
+  it("올해의 날짜는 월, 일, 요일로 표시한다", () => {
+    expect(formatDueDate("2026-12-06", "2026-11-29")).toBe("12월 6일 (일)");
+    expect(formatDueDate("2026-11-30", "2026-11-29")).toBe("11월 30일 (월)");
+    expect(formatDueDate("2026-01-01", "2026-11-29")).toBe("1월 1일 (목)");
+  });
+
+  it("다른 해의 날짜는 연도를 함께 표시한다", () => {
+    expect(formatDueDate("2027-01-03", "2026-11-29")).toBe("2027년 1월 3일 (일)");
+    expect(formatDueDate("2025-02-26", "2026-11-29")).toBe("2025년 2월 26일 (수)");
+  });
+
+  it("형식이 잘못된 날짜는 오류를 던진다", () => {
+    expect(() => formatDueDate("12/06", "2026-11-29")).toThrow();
+  });
+
+  it("마감일이 지났는지, 오늘인지, 남았는지를 구분한다", () => {
+    expect(dueState("2026-12-06", "2026-11-29")).toBe("upcoming");
+    expect(dueState("2026-11-29", "2026-11-29")).toBe("today");
+    expect(dueState("2026-11-28", "2026-11-29")).toBe("overdue");
   });
 });
 

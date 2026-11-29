@@ -3,7 +3,14 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 
-import { formatDueLabel, isValidDateString, todayLocal, type DateString } from "./dday";
+import {
+  dueState,
+  formatDday,
+  formatDueDate,
+  isValidDateString,
+  todayLocal,
+  type DateString,
+} from "./dday";
 
 /** 체크박스와 마감일을 가질 수 있는 노드 유형이다. */
 const META_NODE = "paragraph";
@@ -70,6 +77,8 @@ class MetaParagraphView implements NodeView {
   private readonly gutter: HTMLElement | null = null;
   private checkbox: HTMLButtonElement | null = null;
   private dueChip: HTMLButtonElement | null = null;
+  private dueDate: HTMLElement | null = null;
+  private dueDday: HTMLElement | null = null;
   private readonly withMeta: boolean;
 
   constructor(
@@ -147,15 +156,25 @@ class MetaParagraphView implements NodeView {
     if (due === null) {
       this.dueChip?.remove();
       this.dueChip = null;
+      this.dueDate = null;
+      this.dueDday = null;
     } else {
-      if (!this.dueChip) {
+      if (!this.dueChip || !this.dueDate || !this.dueDday) {
         this.dueChip = this.createButton("pn-due", () => {
           const pos = this.getPos();
           if (pos !== undefined) this.options.onRequestDueDate?.(pos);
         });
+        this.dueDate = document.createElement("span");
+        this.dueDate.className = "pn-due-date";
+        this.dueDday = document.createElement("span");
+        this.dueDday.className = "pn-dday";
+        this.dueChip.append(this.dueDate, this.dueDday);
         this.gutter.append(this.dueChip);
       }
-      this.dueChip.textContent = formatDueLabel(due, todayLocal());
+      const today = todayLocal();
+      this.dueDate.textContent = formatDueDate(due, today);
+      this.dueDday.textContent = formatDday(due, today);
+      this.dueChip.dataset.state = dueState(due, today);
       this.dueChip.setAttribute("aria-label", `마감일 ${due}`);
     }
   }

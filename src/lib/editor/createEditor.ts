@@ -1,4 +1,4 @@
-import { Editor, type JSONContent } from "@tiptap/core";
+import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -6,6 +6,16 @@ import { BlockMeta } from "./blockMeta";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
+
+/** 기본 확장에 없는 단축키를 추가한다. 취소선의 기본 단축키는 Ctrl+Shift+S다. */
+const ExtraShortcuts = Extension.create({
+  name: "extraShortcuts",
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+    };
+  },
+});
 
 export interface NoteEditorConfig {
   element: HTMLElement;
@@ -28,6 +38,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       }),
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
+      ExtraShortcuts,
     ],
     onUpdate: config.onUpdate,
   });

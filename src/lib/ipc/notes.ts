@@ -62,6 +62,15 @@ export function saveNote(request: SaveRequest): Promise<SaveResponse> {
   return invoke<SaveResponse>("save_note", { ...request });
 }
 
+/** 설정 값을 조회한다. 저장된 값이 없으면 `null`이다. */
+export function getSetting(key: string): Promise<string | null> {
+  return invoke<string | null>("get_setting", { key });
+}
+
+export function setSetting(key: string, value: string): Promise<void> {
+  return invoke<void>("set_setting", { key, value });
+}
+
 /** 독립 창으로 열려 있는 메모의 식별자를 조회한다. */
 export function listNoteWindows(): Promise<string[]> {
   return invoke<string[]>("list_note_windows");
