@@ -88,6 +88,8 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchInput = $state<HTMLInputElement | null>(null);
   let notes = $state<NoteSummary[]>([]);
+  /** 목록을 읽은 조건이다. 조건이 바뀌면 목록을 항목별 애니메이션 없이 통째로 바꾼다. */
+  let listKey = $state("");
   let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0, trash: 0 });
   let currentId = $state<string | null>(null);
   /** 처음 내용을 불러왔는지다. 불러오기 전에는 빈 화면을 보여 주지 않는다. */
@@ -112,6 +114,8 @@
   /** 버전으로 되돌린 뒤 편집기를 새로 불러오기 위한 번호다. */
   let editorEpoch = $state(0);
 
+  /** 현재 보기에 해당하지 않는 메모를 목록에 남겨 두었는지 여부다. 다른 메모로 옮길 때만 목록을 다시 읽는 데 쓴다. */
+  let keptStale = false;
   /** 목록 요청이 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
   let refreshToken = 0;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -155,10 +159,16 @@
     folders = nextFolders;
     if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId) return;
 
+    keptStale = false;
     if (keepCurrent && currentId !== null && !list.some((note) => note.id === currentId)) {
       const index = notes.findIndex((note) => note.id === currentId);
-      if (index !== -1) list.splice(Math.min(index, list.length), 0, notes[index]);
+      if (index !== -1) {
+        list.splice(Math.min(index, list.length), 0, notes[index]);
+        keptStale = true;
+      }
     }
+    // 조건이 바뀐 목록은 항목별로 사라지게 하지 않고 한 번에 바꾼다. 같은 조건의 갱신은 항목별로 움직인다.
+    listKey = `${filter.view}|${filter.folderId ?? ""}|${filter.query ?? ""}`;
     notes = list;
     counts = nextCounts;
     if (currentId === null || !list.some((note) => note.id === currentId)) {
@@ -249,8 +259,9 @@
     const moved = await afterFlush(async () => {
       currentId = id;
     });
-    // 보기에 해당하지 않아 남겨 두었던 메모를 목록에서 정리한다.
-    if (moved) refresh(false).catch(report);
+    // 보기에 해당하지 않아 남겨 두었던 메모가 있을 때만 목록을 다시 읽어 정리한다.
+    // 고를 때마다 다시 읽으면 200개 항목의 자리를 매번 다시 재어 저사양 PC에서 전환이 느려진다.
+    if (moved && keptStale) refresh(false).catch(report);
   }
 
   /** 보기나 폴더를 고른다. 폴더는 `folder:{id}` 형식이다. */
@@ -260,8 +271,8 @@
     const moved = await afterFlush(async () => {
       view = nextFolder === null ? (key as NoteView) : "all";
       folderId = nextFolder;
+      // 목록은 새 목록이 올 때까지 그대로 둔다. 비우면 "메모가 없어요"가 잠깐 비치고 항목이 모두 사라지는 애니메이션이 돈다.
       currentId = null;
-      notes = [];
     });
     if (moved) refresh(false).catch(report);
   }
@@ -584,6 +595,7 @@
         {view}
         selectedId={currentId}
         inFolder={folderId !== null}
+        {listKey}
         limit={LIST_LIMIT}
         bind:query
         bind:searchInput

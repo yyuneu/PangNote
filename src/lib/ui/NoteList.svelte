@@ -17,6 +17,7 @@
     view,
     selectedId,
     inFolder,
+    listKey,
     limit,
     query = $bindable(""),
     searchInput = $bindable(null),
@@ -27,6 +28,11 @@
     selectedId: string | null;
     /** 폴더 안의 메모를 보고 있는지 여부다. */
     inFolder: boolean;
+    /**
+     * 목록의 조건(보기, 폴더, 검색어)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
+     * 항목마다 사라지는 애니메이션을 주면 200개가 한꺼번에 움직여 저사양 PC에서 느려진다.
+     */
+    listKey: string;
     /** 한 번에 불러오는 메모의 수다. 이만큼 불러오면 더 있을 수 있다고 알린다. */
     limit: number;
     /** 검색어다. 입력을 멈추면 부모가 목록을 다시 읽는다. */
@@ -71,10 +77,38 @@
     };
   });
 
+  /** 목록이 바뀌었을 때 먼저 그리는 항목 수다. 화면에 보이는 항목보다 조금 많다. */
+  const FIRST_ROWS = 24;
+  /** 그 뒤로 한 화면마다 더 그리는 항목 수다. 한 번에 200개를 그리면 저사양 PC에서 수백 ms 동안 멈춘다. */
+  const MORE_ROWS = 20;
+  /** 이 순번부터는 화면에 보일 때까지 배치와 그리기를 미룬다(content-visibility). 등장 애니메이션이 없는 항목이다. */
+  const LAZY_FROM = 12;
+
+  let grownKey = $state("");
+  let grown = $state(0);
+  /** 지금 그리는 항목 수다. 조건이 바뀐 직후에는 FIRST_ROWS개만 그리고 다음 화면부터 늘린다. */
+  const rowLimit = $derived(grownKey === listKey ? grown : FIRST_ROWS);
+  const rows = $derived(notes.length > rowLimit ? notes.slice(0, rowLimit) : notes);
+
+  // 조건이 바뀌면 처음부터 나누어 그린다. 같은 조건의 갱신(저장 뒤 순서 변경 등)은 다 그린 상태를 유지한다.
+  $effect(() => {
+    const key = listKey;
+    let frame = 0;
+    grownKey = key;
+    grown = FIRST_ROWS;
+    const grow = (): void => {
+      grown += MORE_ROWS;
+      if (grown < notes.length) frame = requestAnimationFrame(grow);
+      else grown = Number.POSITIVE_INFINITY;
+    };
+    frame = requestAnimationFrame(grow);
+    return () => cancelAnimationFrame(frame);
+  });
+
   // 선택 변경은 애니메이션으로, 목록 내용의 변경(저장 뒤의 순서 변경 등)은 즉시 반영한다.
   $effect(() => {
     const current = selectedId;
-    void notes;
+    void rows;
     const changed = placedId !== undefined && placedId !== current;
     placedId = current;
     // 선택이 같고 목록만 바뀌었으면 항목의 자리 이동(listFlip)을 따라간다.
@@ -124,14 +158,15 @@
   <!-- 스크롤 영역이 선택 표시의 기준이다. 표시가 목록과 함께 스크롤된다. -->
   <div class="scroller" bind:this={scroller}>
     <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
+    {#key listKey}
     {#if notes.length === 0}
       <p class="empty">
         {needle !== "" ? "찾는 메모가 없어요" : inFolder && view === "all" ? "이 폴더에 메모가 없어요" : EMPTY_LABEL[view]}
       </p>
     {:else}
       <ul class="items">
-        {#each notes as note, index (note.id)}
-          <li animate:listFlip out:popOut={{ y: 0, scale: 0.94 }}>
+        {#each rows as note, index (note.id)}
+          <li class:lazy={index >= LAZY_FROM} animate:listFlip out:popOut={{ y: 0, scale: 0.94 }}>
             <button
               type="button"
               class="note"
@@ -165,6 +200,7 @@
         <p class="more">최근 {limit}개까지 보여요. 검색으로 더 찾아 주세요.</p>
       {/if}
     {/if}
+    {/key}
   </div>
 </section>
 
@@ -274,6 +310,15 @@
 
   li + li {
     margin-top: 2px;
+  }
+
+  /* 화면 밖의 항목은 보일 때까지 배치와 그리기를 건너뛴다. 크기는 처음 그린 뒤 기억한다. */
+  li.lazy {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 90px;
+    /* content-visibility는 항목 밖으로 그리지 못하게 자른다. 올렸을 때 커지는 내용이 잘리지 않게 그리는 영역만 양옆으로 넓힌다. */
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 
   .note {

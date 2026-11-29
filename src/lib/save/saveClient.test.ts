@@ -124,6 +124,71 @@ describe("SaveClient", () => {
     expect(serialize).toHaveBeenCalledTimes(1);
   });
 
+  describe("보내는 시점을 미루는 경우", () => {
+    function createDeferred(backend: ReturnType<typeof createBackend>) {
+      const runs: (() => void)[] = [];
+      states = [];
+      const client = new SaveClient({
+        noteId: "note-1",
+        revision: 0,
+        save: backend.save,
+        isConflict: (error) => error instanceof Conflict,
+        onStateChange: (state) => states.push(state),
+        schedule: (run) => runs.push(run),
+      });
+      return { client, runs };
+    }
+
+    it("정해진 시점에 최신 변경 하나를 보낸다", async () => {
+      const backend = createBackend();
+      const { client, runs } = createDeferred(backend);
+
+      client.update(snapshot("가"));
+      client.update(snapshot("가나"));
+      // 미루는 동안에는 보내지 않고 상태는 저장 중이다
+      expect(backend.calls).toHaveLength(0);
+      expect(runs).toHaveLength(1);
+      expect(client.currentState).toBe("saving");
+
+      runs[0]();
+      expect(backend.calls).toHaveLength(1);
+      expect(backend.calls[0].request.title).toBe("가나");
+      backend.succeed(0);
+      await settle();
+      expect(client.currentState).toBe("saved");
+    });
+
+    it("flush는 미뤄 둔 시점을 기다리지 않고 바로 보낸다", async () => {
+      const backend = createBackend();
+      const { client, runs } = createDeferred(backend);
+
+      client.update(snapshot("가"));
+      const flushed = client.flush();
+      expect(backend.calls).toHaveLength(1);
+      backend.succeed(0);
+      expect(await flushed).toBe(true);
+
+      // 늦게 도착한 시점에는 보낼 것이 없다
+      runs[0]();
+      expect(backend.calls).toHaveLength(1);
+      expect(client.currentState).toBe("saved");
+    });
+
+    it("저장 중에 생긴 변경은 미루지 않고 앞 요청이 끝나면 이어서 보낸다", async () => {
+      const backend = createBackend();
+      const { client, runs } = createDeferred(backend);
+
+      client.update(snapshot("가"));
+      runs[0]();
+      client.update(snapshot("가나"));
+      expect(runs).toHaveLength(1);
+      backend.succeed(0);
+      await settle();
+      expect(backend.calls).toHaveLength(2);
+      expect(backend.calls[1].request.title).toBe("가나");
+    });
+  });
+
   it("저장에 실패하면 내용을 유지하고 간격을 늘려 가며 재시도한다", async () => {
     const backend = createBackend();
     const client = createClient(backend);

@@ -54,6 +54,14 @@
   };
 
   const ICON_SIZE = 18;
+  /**
+   * 이 블록 수를 넘는 메모는 아주 긴 메모로 다룬다. 화면 밖 블록의 배치와 그리기를 미루고(content-visibility),
+   * 저장 요청은 입력한 글자를 화면에 그린 뒤에 보낸다. 짧은 메모는 그대로 둔다.
+   */
+  const LONG_DOC_BLOCKS = 150;
+  /** 화면을 그리지 않는 창(최소화 등)에서도 저장이 이만큼 넘게 밀리지 않게 한다. */
+  const LONG_SAVE_FALLBACK_MS = 50;
+
   /** 달력의 대략적인 높이다. 아래에 이만큼 자리가 없으면 위로 연다. */
   const DUE_POPOVER_HEIGHT = 330;
 
@@ -64,6 +72,23 @@
   }
 
   let noteElement: HTMLElement;
+  let longDoc = $state(false);
+
+  /**
+   * 다음 화면을 그린 뒤에 실행한다. 창이 가려져 화면을 그리지 않으면 잠시 뒤에 실행한다.
+   * 긴 메모의 저장 직렬화가 입력한 글자의 표시를 늦추지 않게 한다. 의도적으로 모아 두는 지연은 없다.
+   */
+  function afterPaint(run: () => void): void {
+    let done = false;
+    const go = (): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(fallback);
+      run();
+    };
+    const fallback = setTimeout(go, LONG_SAVE_FALLBACK_MS);
+    requestAnimationFrame(() => setTimeout(go, 0));
+  }
   let dueAnchor = $state<DueAnchor | null>(null);
 
   /** 글자 크기 메뉴의 항목이다. 0은 본문이다. 단축키는 편집기의 기본 단축키와 같다. */
@@ -138,6 +163,7 @@
 
   function refreshActive(): void {
     if (!editor) return;
+    longDoc = editor.state.doc.childCount > LONG_DOC_BLOCKS;
     active = {
       checkbox: editor.state.selection.$from.parent.attrs.checked != null,
       bold: editor.isActive("bold"),
@@ -290,7 +316,9 @@
       save: saveNote,
       isConflict: isRevisionConflict,
       onStateChange: onSaveStateChange,
+      schedule: (run) => (longDoc ? afterPaint(run) : run()),
     });
+    longDoc = created.state.doc.childCount > LONG_DOC_BLOCKS;
     editor = created;
     saveState = "saved";
     loaded = true;
@@ -439,7 +467,7 @@
     oninput={scheduleSave}
   />
 
-  <div class="body" bind:this={editorElement}></div>
+  <div class="body" class:long={longDoc} bind:this={editorElement}></div>
 
   {#if dueTargetId !== null}
     <!-- 대상 문단이 바뀌면 달력을 다시 만들어 그 문단의 마감일에 포커스를 둔다. -->
@@ -900,6 +928,12 @@
     color: var(--pn-text);
     font-size: 15px;
     line-height: 1.7;
+  }
+
+  /* 아주 긴 메모: 화면 밖의 블록은 보일 때까지 배치와 그리기를 건너뛴다. 크기는 처음 그린 뒤 기억한다. */
+  .body.long :global(.ProseMirror > *) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 1.7em;
   }
 
   .body :global(.ProseMirror p) {

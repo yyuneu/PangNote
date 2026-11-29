@@ -32,6 +32,12 @@ export interface SaveClientOptions {
   /** 저장 실패 후 첫 재시도까지의 대기 시간(ms)이다. 실패가 이어지면 두 배씩 늘어난다. */
   retryDelayMs?: number;
   maxRetryDelayMs?: number;
+  /**
+   * 저장 요청을 보내는 시점을 정한다. 지정하지 않으면 변경이 생긴 즉시 보낸다.
+   * 아주 긴 문서는 직렬화가 수 ms~수십 ms 걸려 입력한 글자가 늦게 그려지므로, 화면을 먼저 그린 뒤 보내도록 미룬다.
+   * `flush`는 이 시점을 기다리지 않고 바로 보낸다.
+   */
+  schedule?: (run: () => void) => void;
 }
 
 const DEFAULT_RETRY_DELAY_MS = 1_000;
@@ -53,6 +59,8 @@ export class SaveClient {
   private retryDelay: number;
   private waiters: (() => void)[] = [];
   private disposed = false;
+  /** schedule로 보내기를 미뤄 둔 상태인지 여부다. */
+  private scheduled = false;
 
   constructor(private readonly options: SaveClientOptions) {
     this.revision = options.revision;
@@ -73,7 +81,19 @@ export class SaveClient {
     this.pending = getSnapshot;
     this.clearRetryTimer();
     this.setState("saving");
-    void this.pump();
+    const { schedule } = this.options;
+    if (!schedule || this.inFlight) {
+      void this.pump();
+      return;
+    }
+    // 진행 중인 요청이 끝나면 pump가 보류분을 이어서 보내므로, 미루는 것은 쉬고 있을 때만이다.
+    if (this.scheduled) return;
+    this.scheduled = true;
+    schedule(() => {
+      this.scheduled = false;
+      // 그사이 flush가 보냈거나 실패하여 재시도를 기다리는 중이면 아무것도 하지 않는다.
+      if (this.pending && this.state === "saving") void this.pump();
+    });
   }
 
   /**
@@ -85,6 +105,9 @@ export class SaveClient {
   async flush(): Promise<boolean> {
     if (this.state === "error" && this.pending) {
       this.clearRetryTimer();
+      void this.pump();
+    } else if (this.pending && !this.inFlight) {
+      // 미뤄 둔 보내기를 기다리지 않는다.
       void this.pump();
     }
     if (this.inFlight || this.pending) {
