@@ -3,69 +3,175 @@
   import { onMount } from "svelte";
 
   import { EXTRA_SHORTCUTS, HELP_ITEMS, type HelpItem } from "../help/items";
+  import {
+    findFreeSpot,
+    layoutCoachMarks,
+    type CoachLayout,
+    type CoachTarget,
+  } from "../help/layout";
 
   let { onclose }: { onclose: () => void } = $props();
 
-  interface Marker {
-    item: HelpItem;
-    number: number;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-    /** 번호 표시를 버튼의 위쪽에 둘지 아래쪽에 둘지다. */
-    badgeAbove: boolean;
-  }
+  /** 묶음과 큰 버튼을 두르는 테두리의 간격이다. 아이콘 버튼은 붙어 있으므로 버튼에 꼭 맞게 두른다. */
+  const GROUP_PADDING = 4;
+  /** 이름과 단축키 사이의 간격이다. 스타일의 값과 같다. */
+  const NAME_GAP = 8;
+  /**
+   * 설명 글을 줄이는 단계다. 창이 작아 설명 글이 서로 만나면 다음 단계로 넘어간다.
+   * 0은 전부, 1은 이름과 단축키, 2는 이름만 표시한다.
+   */
+  const DENSITIES = [0, 1, 2] as const;
+  type Density = (typeof DENSITIES)[number];
+  /** 모서리가 둥글지 않은 요소를 두르는 테두리의 둥글기다. */
+  const DEFAULT_RADIUS = 6;
+  /** 단축키 목록과 닫기 버튼 사이의 간격이다. */
+  const PANEL_GAP = 18;
 
-  const SPOTLIGHT_PADDING = 4;
-  /** 번호 표시가 차지하는 높이다. 카드가 버튼과 번호를 가리지 않도록 이만큼 띄운다. */
-  const BADGE_SPACE = 36;
-  const MIN_EDGE_SPACE = 24;
+  let shortcutsElement: HTMLElement;
+  let closeButton: HTMLButtonElement;
+  /** 설명 글의 크기를 재기 위한 요소다. 항목의 `target`으로 찾는다. */
+  const labelElements: Record<string, HTMLElement | null> = {};
 
-  let dialog: HTMLElement;
-  let confirmButton: HTMLButtonElement;
-  let markers = $state<Marker[]>([]);
   let viewport = $state({ width: 0, height: 0 });
-  /** 버튼이 모여 있는 위아래 영역이다. 카드는 이 영역을 피해 그 사이에 놓인다. */
-  let reserved = $state({ top: MIN_EDGE_SPACE, bottom: MIN_EDGE_SPACE });
-  /** 목록에서 가리킨 항목이다. 해당 버튼의 강조 표시를 키운다. */
-  let activeTarget = $state<string | null>(null);
+  /** 현재 창에 보이는 항목이다. */
+  let visibleItems = $state<HelpItem[]>([]);
+  let layout = $state<CoachLayout>({ marks: [], obstacles: [], overflow: false });
+  let density = $state<Density>(0);
+  /** 요소마다 테두리에 적용할 둥글기다. */
+  let radii = $state<Record<string, number>>({});
+  /** 단축키 목록과 닫기 버튼을 놓는 자리다. 계산하기 전에는 보이지 않게 둔다. */
+  let panel = $state<{ left: number; top: number; width: number; compact: boolean } | null>(null);
+  /** 위치 계산에 사용한 값이다. 달라졌을 때만 화면을 갱신한다. */
+  let signature = "";
 
-  /** 현재 창에 보이는 버튼만 찾아 위치를 계산한다. */
+  /** 닫기 버튼으로 포커스를 옮겼는지 여부다. */
+  let focused = false;
+
+  // 닫기 버튼은 자리가 정해진 뒤에 보이므로 그때 포커스를 옮긴다. 보이지 않는 요소는 포커스를 받지 못한다.
+  $effect(() => {
+    if (panel !== null && !focused) {
+      focused = true;
+      closeButton.focus();
+    }
+  });
+
+  const marksById = $derived(new Map(layout.marks.map((mark) => [mark.id, mark])));
+
+  /**
+   * 버튼의 현재 위치를 읽어 테두리, 연결선, 설명 글의 위치를 다시 계산한다.
+   * 화면이 그려질 때마다 호출되므로 값이 달라졌을 때만 상태를 바꾼다.
+   */
   function measure(): void {
-    viewport = { width: window.innerWidth, height: window.innerHeight };
-    const found: Marker[] = [];
+    const size = { width: window.innerWidth, height: window.innerHeight };
+    const found: HelpItem[] = [];
+    const measured: {
+      id: string;
+      rect: DOMRect;
+      padding: number;
+      /** 한 줄 설명, 이름, 단축키의 크기다. 숨긴 단계에서도 크기는 잴 수 있다. */
+      description: { width: number; height: number };
+      nameWidth: number;
+      keysWidth: number;
+      rowHeight: number;
+    }[] = [];
+    const nextRadii: Record<string, number> = {};
+
     for (const item of HELP_ITEMS) {
       const element = document.querySelector<HTMLElement>(`[data-help="${item.target}"]`);
       if (!element) continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
-      found.push({
-        item,
-        number: found.length + 1,
-        left: rect.left - SPOTLIGHT_PADDING,
-        top: rect.top - SPOTLIGHT_PADDING,
-        width: rect.width + SPOTLIGHT_PADDING * 2,
-        height: rect.height + SPOTLIGHT_PADDING * 2,
-        badgeAbove: rect.top > window.innerHeight / 2,
+      found.push(item);
+      const padding = item.group ? GROUP_PADDING : 0;
+      const ownRadius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+      nextRadii[item.target] = (ownRadius || DEFAULT_RADIUS) + padding;
+
+      const label = labelElements[item.target];
+      const description = label?.querySelector<HTMLElement>(".description");
+      const name = label?.querySelector<HTMLElement>(".name");
+      const nameText = label?.querySelector<HTMLElement>(".name-text");
+      // 설명 글이 아직 그려지지 않은 항목은 다음 호출에서 계산한다.
+      if (!description || !name || !nameText) continue;
+      const keys = label?.querySelector<HTMLElement>("kbd");
+      measured.push({
+        id: item.target,
+        rect,
+        padding,
+        description: { width: description.offsetWidth, height: description.offsetHeight },
+        nameWidth: nameText.offsetWidth,
+        keysWidth: keys ? keys.offsetWidth + NAME_GAP : 0,
+        rowHeight: name.offsetHeight,
       });
     }
-    markers = found;
 
-    let top = MIN_EDGE_SPACE;
-    let bottom = MIN_EDGE_SPACE;
-    for (const marker of found) {
-      if (marker.badgeAbove) {
-        bottom = Math.max(bottom, window.innerHeight - marker.top + BADGE_SPACE);
-      } else {
-        top = Math.max(top, marker.top + marker.height + BADGE_SPACE);
-      }
+    const shortcutsSize = { width: shortcutsElement.offsetWidth, height: shortcutsElement.offsetHeight };
+    const closeSize = { width: closeButton.offsetWidth, height: closeButton.offsetHeight };
+
+    const next = JSON.stringify([
+      size,
+      found.map((item) => item.target),
+      measured,
+      nextRadii,
+      shortcutsSize,
+      closeSize,
+    ]);
+    if (next === signature) return;
+    signature = next;
+
+    viewport = size;
+    visibleItems = found;
+    radii = nextRadii;
+    // 설명 글의 크기를 모두 잰 뒤에 배치한다. 일부만 놓으면 나중에 자리가 바뀐다.
+    if (measured.length !== found.length) return;
+
+    // 설명 글이 서로 만나지 않는 가장 자세한 단계를 고른다.
+    for (const step of DENSITIES) {
+      const targets: CoachTarget[] = measured.map((item) => {
+        const { left, top, width, height } = item.rect;
+        const rowWidth = item.nameWidth + (step === 2 ? 0 : item.keysWidth);
+        const descriptionHeight = step === 0 ? item.description.height : 0;
+        return {
+          id: item.id,
+          rect: { left, top, width, height },
+          padding: item.padding,
+          labelWidth: step === 0 ? Math.max(item.description.width, rowWidth) : rowWidth,
+          labelHeight: descriptionHeight + item.rowHeight,
+          nameCenterY: descriptionHeight + item.rowHeight / 2,
+        };
+      });
+      layout = layoutCoachMarks(targets, size);
+      density = step;
+      if (!layout.overflow) break;
     }
-    reserved = { top, bottom };
+    panel = placePanel(layout, size, shortcutsSize, closeSize);
   }
 
-  function focusableElements(): HTMLElement[] {
-    return Array.from(dialog.querySelectorAll<HTMLElement>("button, [href], [tabindex]:not([tabindex='-1'])"));
+  /**
+   * 단축키 목록과 닫기 버튼을 설명 글과 겹치지 않는 자리에 놓는다.
+   * 목록까지 놓을 자리가 없으면 닫기 버튼만 놓는다.
+   */
+  function placePanel(
+    current: CoachLayout,
+    size: { width: number; height: number },
+    shortcutsSize: { width: number; height: number },
+    closeSize: { width: number; height: number },
+  ): { left: number; top: number; width: number; compact: boolean } {
+    const full = {
+      width: Math.max(shortcutsSize.width, closeSize.width),
+      height: shortcutsSize.height + PANEL_GAP + closeSize.height,
+    };
+    const fullSpot = findFreeSpot(current.obstacles, full, size);
+    if (fullSpot) return { ...fullSpot, width: full.width, compact: false };
+
+    const closeSpot = findFreeSpot(current.obstacles, closeSize, size, 10);
+    if (closeSpot) return { ...closeSpot, width: closeSize.width, compact: true };
+    // 어디에도 자리가 없으면 가운데에 둔다. 닫기 버튼은 항상 보여야 한다.
+    return {
+      left: Math.max(0, (size.width - closeSize.width) / 2),
+      top: Math.max(0, (size.height - closeSize.height) / 2),
+      width: closeSize.width,
+      compact: true,
+    };
   }
 
   // 포커스가 어디에 있든 동작하도록 창에서 키 입력을 받는다.
@@ -74,138 +180,116 @@
       event.preventDefault();
       event.stopPropagation();
       onclose();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    // 포커스가 안내 밖으로 나가지 않도록 처음과 끝을 잇는다.
-    const focusable = focusableElements();
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const current = document.activeElement;
-    const inside = current instanceof HTMLElement && focusable.includes(current);
-    if (event.shiftKey && (!inside || current === first)) {
+    } else if (event.key === "Tab") {
+      // 안내에서 포커스를 받을 수 있는 것은 닫기 버튼 하나다.
       event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (!inside || current === last)) {
-      event.preventDefault();
-      first.focus();
+      closeButton.focus();
     }
   }
 
   onMount(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    measure();
-    confirmButton.focus();
     window.addEventListener("keydown", onKeydown, true);
-    // 창 크기, 서체 적용, 화면 구성의 변화로 버튼의 위치가 달라지면 다시 계산한다.
-    const observer = new ResizeObserver(measure);
-    observer.observe(document.body);
-    for (const target of document.querySelectorAll("[data-help]")) observer.observe(target);
-    void document.fonts.ready.then(measure);
-    // 안내가 열린 뒤에 화면에 나타나는 버튼도 표시한다. 안내 자신의 변화에는 반응하지 않도록 앱 화면만 본다.
-    const appRoot = document.querySelector("main");
-    const mutations = new MutationObserver(measure);
-    if (appRoot) mutations.observe(appRoot, { childList: true, subtree: true });
+
+    // 창 크기 변경, 서체 적용, 메모 불러오기로 버튼이 움직여도 가리키는 위치가 어긋나지 않도록
+    // 안내가 열려 있는 동안에는 화면이 그려질 때마다 위치를 확인한다. 안내를 닫으면 멈춘다.
+    let frame = requestAnimationFrame(function track() {
+      measure();
+      frame = requestAnimationFrame(track);
+    });
+
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeydown, true);
-      observer.disconnect();
-      mutations.disconnect();
       previousFocus?.focus();
     };
   });
 </script>
 
-<div
-  class="overlay"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="help-title"
-  tabindex="-1"
-  style:padding-top="{reserved.top}px"
-  style:padding-bottom="{reserved.bottom}px"
-  bind:this={dialog}
->
-  <!-- 버튼이 있는 자리만 뚫어 둔 반투명 막이다. 막을 누르면 닫힌다. -->
-  <svg class="scrim" width={viewport.width} height={viewport.height} aria-hidden="true" onclick={onclose}>
+<div class="overlay" role="dialog" aria-modal="true" aria-label="사용법">
+  <!-- 버튼이 있는 자리만 뚫어 둔 반투명 막과 테두리, 연결선이다. 막을 누르면 닫힌다. -->
+  <svg class="canvas" width={viewport.width} height={viewport.height} aria-hidden="true" onclick={onclose}>
     <defs>
       <mask id="help-spotlight">
         <rect width="100%" height="100%" fill="#fff" />
-        {#each markers as marker (marker.item.target)}
-          <rect x={marker.left} y={marker.top} width={marker.width} height={marker.height} rx="10" fill="#000" />
+        {#each layout.marks as mark (mark.id)}
+          <rect
+            x={mark.outline.left}
+            y={mark.outline.top}
+            width={mark.outline.width}
+            height={mark.outline.height}
+            rx={radii[mark.id] ?? DEFAULT_RADIUS}
+            fill="#000"
+          />
         {/each}
       </mask>
     </defs>
-    <rect width="100%" height="100%" mask="url(#help-spotlight)" />
+    <rect class="scrim" width="100%" height="100%" mask="url(#help-spotlight)" />
+
+    {#each visibleItems as item, index (item.target)}
+      {@const mark = marksById.get(item.target)}
+      {#if mark}
+        <g style:--delay="{index * 45}ms">
+          <rect
+            class="outline"
+            class:dashed={item.group}
+            x={mark.outline.left}
+            y={mark.outline.top}
+            width={mark.outline.width}
+            height={mark.outline.height}
+            rx={radii[item.target] ?? DEFAULT_RADIUS}
+          />
+          <path class="leader" d={mark.path} pathLength="1" />
+          <circle class="dot" cx={mark.dotX} cy={mark.dotY} r="3.5" />
+        </g>
+      {/if}
+    {/each}
   </svg>
 
-  {#each markers as marker, index (marker.item.target)}
+  {#each visibleItems as item, index (item.target)}
+    {@const mark = marksById.get(item.target)}
     <div
-      class="ring"
-      class:active={activeTarget === marker.item.target}
-      style:left="{marker.left}px"
-      style:top="{marker.top}px"
-      style:width="{marker.width}px"
-      style:height="{marker.height}px"
-      style:--delay="{index * 28}ms"
-      aria-hidden="true"
+      class="label"
+      class:placed={mark !== undefined}
+      data-side={mark?.side ?? "right"}
+      data-density={density}
+      style:left="{mark?.labelLeft ?? 0}px"
+      style:top="{mark?.labelTop ?? 0}px"
+      style:--delay="{index * 45}ms"
+      bind:this={labelElements[item.target]}
     >
-      <span class="badge" class:above={marker.badgeAbove}>{marker.number}</span>
+      <span class="description">{item.description}</span>
+      <span class="name">
+        <span class="name-text">{item.name}</span>
+        {#if item.keys}<kbd>{item.keys}</kbd>{/if}
+      </span>
     </div>
   {/each}
 
-  <section class="card">
-    <header>
-      <h2 id="help-title">사용법</h2>
-      <button type="button" class="pn-icon-button" aria-label="닫기" onclick={onclose}>
-        <X size={18} />
-      </button>
-    </header>
-
-    <div class="content">
-      {#if markers.length > 0}
-        <p class="lead">화면의 번호가 가리키는 버튼이에요.</p>
-        <ol class="items">
-          {#each markers as marker (marker.item.target)}
-            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-            <li
-              onmouseenter={() => (activeTarget = marker.item.target)}
-              onmouseleave={() => (activeTarget = null)}
-            >
-              <span class="number">{marker.number}</span>
-              <div class="text">
-                <strong>{marker.item.name}</strong>
-                <span>{marker.item.description}</span>
-              </div>
-              {#if marker.item.keys}
-                <span class="keys">
-                  {#each marker.item.keys as keyName (keyName)}<kbd class="pn-kbd">{keyName}</kbd>{/each}
-                </span>
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {/if}
-
-      <h3>그 밖의 단축키</h3>
-      <dl class="shortcuts">
+  <div
+    class="panel"
+    class:placed={panel !== null}
+    class:compact={panel?.compact ?? false}
+    style:left="{panel?.left ?? 0}px"
+    style:top="{panel?.top ?? 0}px"
+    style:width={panel ? `${panel.width}px` : null}
+  >
+    <section class="shortcuts" bind:this={shortcutsElement}>
+      <h2>그 밖의 단축키</h2>
+      <dl>
         {#each EXTRA_SHORTCUTS as shortcut (shortcut.name)}
           <div>
             <dt>{shortcut.name}</dt>
-            <dd>
-              {#each shortcut.keys as keyName (keyName)}<kbd class="pn-kbd">{keyName}</kbd>{/each}
-            </dd>
+            <dd><kbd>{shortcut.keys}</kbd></dd>
           </div>
         {/each}
       </dl>
-    </div>
-
-    <footer>
-      <span class="hint">물음표 버튼이나 <kbd class="pn-kbd">F1</kbd>로 언제든 다시 볼 수 있어요.</span>
-      <button type="button" class="pn-button-primary" bind:this={confirmButton} onclick={onclose}>
-        알겠어요
-      </button>
-    </footer>
-  </section>
+    </section>
+    <button type="button" class="close" bind:this={closeButton} onclick={onclose}>
+      <X size={16} />
+      닫기
+    </button>
+  </div>
 </div>
 
 <style>
@@ -213,196 +297,205 @@
     position: fixed;
     inset: 0;
     z-index: 100;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    padding: 24px 16px;
-    outline: 0;
+    overflow: hidden;
+    color: #ffffff;
+  }
+
+  .canvas {
+    position: absolute;
+    inset: 0;
   }
 
   .scrim {
-    position: absolute;
-    inset: 0;
-    fill: rgba(46, 38, 64, 0.62);
-    animation: fade 180ms var(--pn-ease-out) both;
+    fill: rgba(38, 30, 56, 0.84);
+    animation: fade 200ms var(--pn-ease-out) both;
   }
 
-  .ring {
-    position: absolute;
-    border: 2px solid #ffffff;
-    border-radius: 10px;
-    box-shadow: 0 0 0 0 rgba(155, 126, 219, 0);
-    pointer-events: none;
-    animation: ring-in 320ms var(--pn-ease-out) both;
+  /* 테두리, 연결선, 점은 시안의 라벤더 색을 쓴다. */
+  .outline {
+    fill: none;
+    stroke: var(--pn-lavender);
+    stroke-width: 1.5;
+    animation: fade 260ms var(--pn-ease-out) both;
     animation-delay: var(--delay);
-    transition: box-shadow 160ms var(--pn-ease-out);
   }
 
-  .ring.active {
-    box-shadow: 0 0 0 5px rgba(200, 182, 230, 0.75);
+  .outline.dashed {
+    stroke-dasharray: 5 4;
   }
 
-  .badge {
+  .leader {
+    fill: none;
+    stroke: var(--pn-lavender);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    animation: draw 420ms var(--pn-ease-out) both;
+    animation-delay: calc(var(--delay) + 80ms);
+  }
+
+  .dot {
+    fill: var(--pn-lavender);
+    animation: fade 200ms var(--pn-ease-out) both;
+    animation-delay: calc(var(--delay) + 380ms);
+  }
+
+  .label {
     position: absolute;
-    left: 50%;
-    top: calc(100% + 6px);
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    margin-left: -10px;
-    border-radius: 50%;
-    background: var(--pn-accent-strong);
-    box-shadow: 0 2px 6px rgba(46, 38, 64, 0.35);
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 1;
-  }
-
-  .badge.above {
-    top: auto;
-    bottom: calc(100% + 6px);
-  }
-
-  .card {
-    position: relative;
     display: flex;
     flex-direction: column;
-    width: min(520px, 100%);
-    max-height: 100%;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-lg);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-lg);
-    animation: card-in 260ms var(--pn-ease-out) both;
+    align-items: flex-start;
+    width: max-content;
+    /* 위치가 계산되기 전에는 크기만 재고 보이지 않게 둔다. */
+    visibility: hidden;
+    pointer-events: none;
   }
 
-  header {
+  .label[data-side="left"] {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .label[data-side="center"] {
+    align-items: center;
+    text-align: center;
+  }
+
+  /* 창이 작으면 한 줄 설명을, 더 작으면 단축키도 숨긴다. 크기는 계속 잴 수 있게 흐름에서만 뺀다. */
+  .label:not([data-density="0"]) .description,
+  .label[data-density="2"] kbd {
+    position: absolute;
+    visibility: hidden;
+  }
+
+  .label.placed {
+    visibility: visible;
+    animation: label-in 320ms var(--pn-ease-out) both;
+    animation-delay: calc(var(--delay) + 300ms);
+  }
+
+  .description {
+    color: rgba(255, 255, 255, 0.84);
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  .name {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 16px 16px 8px 24px;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 18px;
+    gap: 8px;
+    font-size: 16px;
     font-weight: 700;
+    line-height: 1.45;
+    white-space: nowrap;
   }
 
-  .content {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 0 24px 8px;
+  kbd {
+    padding: 1px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.36);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.94);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
   }
 
-  .lead {
-    margin: 0 0 8px;
-    color: var(--pn-text-subtle);
-    font-size: 13px;
-  }
-
-  .items {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .items li {
+  /* 설명 글과 겹치지 않는 빈자리에 단축키 목록과 닫기 버튼을 둔다. */
+  .panel {
+    position: absolute;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0 -8px;
-    padding: 6px 8px;
-    border-radius: var(--pn-radius-sm);
-    transition: background-color 140ms var(--pn-ease-out);
-  }
-
-  .items li:hover {
-    background: var(--pn-hover);
-  }
-
-  .number {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--pn-accent-soft);
-    color: var(--pn-accent-text);
-    font-size: 12px;
-    font-weight: 700;
-  }
-
-  .text {
-    display: flex;
-    flex: 1;
     flex-direction: column;
-    min-width: 0;
+    align-items: center;
+    gap: 18px;
+    visibility: hidden;
+    pointer-events: none;
   }
 
-  .text strong {
-    font-weight: 600;
-  }
-
-  .text span {
-    color: var(--pn-text-subtle);
-    font-size: 13px;
-    text-wrap: pretty;
-  }
-
-  .keys,
-  dd {
-    display: inline-flex;
-    flex: none;
-    gap: 4px;
-  }
-
-  h3 {
-    margin: 20px 0 8px;
-    color: var(--pn-text-subtle);
-    font-size: 13px;
-    font-weight: 600;
+  .panel.placed {
+    visibility: visible;
+    animation: fade 320ms var(--pn-ease-out) 260ms both;
   }
 
   .shortcuts {
+    width: 320px;
+    max-width: calc(100vw - 28px);
+  }
+
+  /* 목록을 놓을 자리가 없으면 크기만 잴 수 있게 두고 닫기 버튼만 보여 준다. */
+  .panel.compact .shortcuts {
+    position: absolute;
+    visibility: hidden;
+  }
+
+  h2 {
+    margin: 0 0 10px;
+    color: var(--pn-lavender);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  dl {
     display: grid;
-    gap: 6px;
+    gap: 7px;
     margin: 0;
   }
 
-  .shortcuts div {
+  dl div {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 16px;
   }
 
   dt {
-    font-size: 13px;
+    font-size: 13.5px;
   }
 
   dd {
     margin: 0;
   }
 
-  footer {
-    display: flex;
-    flex-wrap: wrap;
+  .close {
+    display: inline-flex;
+    flex: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 24px 20px;
-    border-top: 1px solid var(--pn-border);
+    gap: 6px;
+    height: 36px;
+    padding: 0 18px 0 14px;
+    border: 1.5px solid rgba(255, 255, 255, 0.72);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: background-color 140ms var(--pn-ease-out);
   }
 
-  .hint {
-    color: var(--pn-text-subtle);
-    font-size: 12px;
+  .close:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  .close:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+
+  /* 움직임을 줄이는 설정에서는 차례로 나타나는 지연도 없앤다. */
+  @media (prefers-reduced-motion: reduce) {
+    .outline,
+    .leader,
+    .dot,
+    .label.placed,
+    .panel.placed {
+      animation-delay: 0s;
+    }
   }
 
   @keyframes fade {
@@ -411,17 +504,16 @@
     }
   }
 
-  @keyframes card-in {
+  @keyframes draw {
     from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.98);
+      stroke-dashoffset: 1;
     }
   }
 
-  @keyframes ring-in {
+  @keyframes label-in {
     from {
       opacity: 0;
-      transform: scale(1.25);
+      transform: translateY(4px);
     }
   }
 </style>

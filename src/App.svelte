@@ -201,6 +201,7 @@
       <button
         type="button"
         class="pn-icon-button help"
+        data-help="help"
         aria-label="사용법"
         aria-expanded={helpOpen}
         onclick={() => (helpOpen = true)}

@@ -384,11 +384,10 @@
       </button>
     </div>
 
-    <div class="group format">
+    <div class="group format" data-help="format">
       <button
         type="button"
         class="pn-icon-button"
-        data-help="bold"
         aria-label="굵게"
         aria-pressed={active.bold}
         disabled={!editable}
@@ -399,7 +398,6 @@
       <button
         type="button"
         class="pn-icon-button"
-        data-help="italic"
         aria-label="기울임"
         aria-pressed={active.italic}
         disabled={!editable}
@@ -410,7 +408,6 @@
       <button
         type="button"
         class="pn-icon-button"
-        data-help="underline"
         aria-label="밑줄"
         aria-pressed={active.underline}
         disabled={!editable}
@@ -421,7 +418,6 @@
       <button
         type="button"
         class="pn-icon-button"
-        data-help="strike"
         aria-label="취소선"
         aria-pressed={active.strike}
         disabled={!editable}
@@ -431,11 +427,10 @@
       </button>
     </div>
 
-    <div class="group lists">
+    <div class="group lists" data-help="lists">
       <button
         type="button"
         class="pn-icon-button"
-        data-help="bullet-list"
         aria-label="글머리 기호 목록"
         aria-pressed={active.bulletList}
         disabled={!editable}
@@ -446,7 +441,6 @@
       <button
         type="button"
         class="pn-icon-button"
-        data-help="ordered-list"
         aria-label="번호 목록"
         aria-pressed={active.orderedList}
         disabled={!editable}
@@ -469,7 +463,7 @@
         </span>
       {/if}
       {#if onhelp}
-        <button type="button" class="pn-icon-button" aria-label="사용법" onclick={onhelp}>
+        <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" onclick={onhelp}>
           <CircleQuestionMark size={ICON_SIZE} />
         </button>
       {/if}
@@ -597,10 +591,20 @@
     gap: 2px;
   }
 
+  /* 구분선은 묶음의 바깥에 그린다. 사용법 안내가 묶음의 영역을 버튼에 꼭 맞게 두르기 때문이다. */
   .group + .group {
-    margin-left: 4px;
-    padding-left: 8px;
-    border-left: 1px solid var(--pn-border);
+    position: relative;
+    margin-left: 13px;
+  }
+
+  .group + .group::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -9px;
+    width: 1px;
+    background: var(--pn-border);
+    content: "";
   }
 
   .trailing {
