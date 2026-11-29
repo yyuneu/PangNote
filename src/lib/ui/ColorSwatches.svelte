@@ -2,6 +2,7 @@
   import Check from "@lucide/svelte/icons/check";
 
   import { NOTE_COLOR_NAMES, NOTE_COLORS, type NoteColor } from "../ipc/notes";
+  import { popIn } from "../motion/transitions";
 
   let {
     value,
@@ -28,7 +29,9 @@
       {disabled}
       onclick={() => onselect(color)}
     >
-      {#if value === color}<Check size={14} strokeWidth={3} />{/if}
+      {#if value === color}
+        <span class="tick" in:popIn={{ y: 0, scale: 0.3, duration: 360 }}><Check size={14} strokeWidth={3} /></span>
+      {/if}
     </button>
   {/each}
 </div>
@@ -51,11 +54,22 @@
     background: var(--note-head);
     color: var(--pn-text);
     cursor: pointer;
-    transition: transform 120ms var(--pn-ease-out);
+    transition:
+      scale 300ms var(--pn-ease-spring),
+      border-color 200ms var(--pn-ease-soft);
   }
 
   .swatch:hover:not(:disabled) {
-    transform: scale(1.1);
+    scale: 1.12;
+  }
+
+  .swatch:active:not(:disabled) {
+    scale: 0.9;
+  }
+
+  .tick {
+    display: grid;
+    place-items: center;
   }
 
   .swatch[aria-pressed="true"] {

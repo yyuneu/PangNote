@@ -47,6 +47,11 @@ export const HELP_ITEMS: HelpItem[] = [
     description: "다른 창 위에 고정해요",
   },
   {
+    target: "detach",
+    name: "바탕화면에 띄우기",
+    description: "메모를 바탕화면에 붙여 둬요",
+  },
+  {
     target: "favorite",
     name: "즐겨찾기",
     description: "자주 보는 메모에 별을 달아요",
@@ -54,7 +59,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "more",
     name: "더보기",
-    description: "색상, 바탕화면에 띄우기, 휴지통",
+    description: "메모 색상, 휴지통으로 이동",
   },
   {
     target: "help",

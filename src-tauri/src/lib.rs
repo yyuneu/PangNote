@@ -62,11 +62,21 @@ pub fn run() {
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
+            let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()
                 .filter(|state| {
-                    commands::open_note_window_for(app.handle(), &state.note_id, Some(state))
-                        .is_ok()
+                    let color = storage
+                        .get_note(&state.note_id)
+                        .map(|note| note.color)
+                        .unwrap_or_default();
+                    commands::open_note_window_for(
+                        app.handle(),
+                        &state.note_id,
+                        &color,
+                        Some(state),
+                    )
+                    .is_ok()
                 })
                 .count();
 

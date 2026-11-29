@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
 
   import { EXTRA_SHORTCUTS, HELP_ITEMS, type HelpItem } from "../help/items";
+  import { fadeSoft } from "../motion/transitions";
   import {
     findFreeSpot,
     layoutCoachMarks,
@@ -14,6 +15,8 @@
 
   /** 묶음과 큰 버튼을 두르는 테두리의 간격이다. 아이콘 버튼은 붙어 있으므로 버튼에 꼭 맞게 두른다. */
   const GROUP_PADDING = 4;
+  /** 열린 뒤 매 프레임 위치를 확인하는 시간이다. 등장 애니메이션이 끝나기에 충분하다. */
+  const SETTLE_MILLISECONDS = 1200;
   /** 이름과 단축키 사이의 간격이다. 스타일의 값과 같다. */
   const NAME_GAP = 8;
   /**
@@ -194,22 +197,46 @@
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     window.addEventListener("keydown", onKeydown, true);
 
-    // 창 크기 변경, 서체 적용, 메모 불러오기로 버튼이 움직여도 가리키는 위치가 어긋나지 않도록
-    // 안내가 열려 있는 동안에는 화면이 그려질 때마다 위치를 확인한다. 안내를 닫으면 멈춘다.
-    let frame = requestAnimationFrame(function track() {
+    // 열린 직후에는 등장 애니메이션과 글꼴 적용으로 버튼이 움직이므로 매 프레임 위치를 확인한다.
+    // 그 뒤에는 창 크기 변경, 요소 크기 변화, 애니메이션 끝, 글꼴 로드가 있을 때만 확인한다.
+    // 저사양 PC에서 안내를 열어 둔 동안 계속 위치를 다시 재지 않기 위함이다.
+    const openedAt = performance.now();
+    let frame = 0;
+    const track = () => {
       measure();
-      frame = requestAnimationFrame(track);
-    });
+      frame = performance.now() - openedAt < SETTLE_MILLISECONDS ? requestAnimationFrame(track) : 0;
+    };
+    frame = requestAnimationFrame(track);
+
+    const schedule = () => {
+      if (frame === 0) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measure();
+        });
+      }
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(document.documentElement);
+    for (const target of document.querySelectorAll("[data-help]")) observer.observe(target);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("transitionend", schedule, true);
+    document.addEventListener("animationend", schedule, true);
+    void document.fonts.ready.then(schedule);
 
     return () => {
       cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("transitionend", schedule, true);
+      document.removeEventListener("animationend", schedule, true);
       window.removeEventListener("keydown", onKeydown, true);
       previousFocus?.focus();
     };
   });
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" aria-label="사용법">
+<div class="overlay" role="dialog" aria-modal="true" aria-label="사용법" out:fadeSoft={{ duration: 200 }}>
   <!-- 버튼이 있는 자리만 뚫어 둔 반투명 막과 테두리, 연결선이다. 막을 누르면 닫힌다. -->
   <svg class="canvas" width={viewport.width} height={viewport.height} aria-hidden="true" onclick={onclose}>
     <defs>

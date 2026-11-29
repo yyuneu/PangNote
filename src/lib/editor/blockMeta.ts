@@ -11,6 +11,7 @@ import {
   todayLocal,
   type DateString,
 } from "./dday";
+import { slideFrom, springPop } from "../motion/transitions";
 
 /** 체크박스와 마감일을 가질 수 있는 노드 유형이다. */
 const META_NODE = "paragraph";
@@ -40,6 +41,26 @@ declare module "@tiptap/core" {
     };
   }
 }
+
+/**
+ * 본문 애니메이션의 상태다. 편집기 하나에 하나씩 있다.
+ *
+ * 체크박스가 처음 생기거나 모두 사라지면 문단의 화면이 새로 만들어진다. 새 화면은 이전 화면을 모르므로
+ * 사라지는 화면이 문단 식별자별로 본문의 왼쪽 위치를 남기고, 새 화면이 그 차이만큼 글자를 미끄러지게 한다.
+ */
+interface MotionState {
+  /** 편집기가 처음 문서를 그린 뒤인지 여부다. 처음 열 때와 닫을 때는 애니메이션을 만들지 않는다. */
+  ready: boolean;
+  /** 이번 변경에서 사라진 문단 화면의 본문 위치다. 문단 식별자별로 둔다. 변경이 끝나면 비운다. */
+  replaced: Map<string, number>;
+  /** 이번 변경에서 만든 애니메이션 수다. 체크박스 문단 여러 개를 붙여 넣을 때 한꺼번에 만들지 않는다. */
+  burst: number;
+}
+
+/** 한 번의 변경에서 애니메이션을 주는 최대 문단 수다. */
+const MOTION_BURST_LIMIT = 12;
+/** 체크박스 하나와 본문 사이의 폭이다. 화면을 잴 수 없을 때 쓴다. CSS의 18px 체크박스와 10px 간격이다. */
+const CHECKBOX_SHIFT = 28;
 
 interface MetaParagraph {
   node: ProseMirrorNode;
@@ -87,12 +108,14 @@ class MetaParagraphView implements NodeView {
     private readonly getPos: () => number | undefined,
     private readonly options: BlockMetaOptions,
     private readonly registry: Set<MetaParagraphView>,
+    private readonly motion: MotionState,
   ) {
     this.withMeta = hasMeta(node);
     this.contentDOM = document.createElement("p");
 
     if (!this.withMeta) {
       this.dom = this.contentDOM;
+      this.animateReplacement();
       return;
     }
 
@@ -105,6 +128,7 @@ class MetaParagraphView implements NodeView {
     this.dom.append(this.gutter, this.contentDOM);
     this.render();
     this.registry.add(this);
+    this.animateReplacement();
   }
 
   update(node: ProseMirrorNode): boolean {
@@ -131,12 +155,64 @@ class MetaParagraphView implements NodeView {
 
   destroy(): void {
     this.registry.delete(this);
+    // 같은 문단의 새 화면이 글자를 이전 자리에서 미끄러지게 할 수 있도록 본문 위치를 남긴다.
+    const id = this.node.attrs.id;
+    // 문단을 한꺼번에 많이 지울 때 화면을 문단마다 재지 않도록 애니메이션 한도까지만 남긴다.
+    if (this.motion.ready && typeof id === "string" && this.motion.replaced.size < MOTION_BURST_LIMIT) {
+      this.motion.replaced.set(id, this.withMeta ? this.measureShift(true) : 0);
+    }
   }
+
+  /**
+   * 본문이 문단의 왼쪽 끝에서 떨어진 거리다. 체크박스와 마감일 칩의 폭이다.
+   * 화면에서 떨어져 나가 잴 수 없으면 체크박스만 있는 경우의 폭을 쓴다.
+   */
+  private measureShift(allowEstimate: boolean): number {
+    if (!this.gutter) return 0;
+    if (this.dom.isConnected) {
+      return this.contentDOM.getBoundingClientRect().left - this.dom.getBoundingClientRect().left;
+    }
+    return allowEstimate && this.checkbox && !this.dueChip ? CHECKBOX_SHIFT : Number.NaN;
+  }
+
+  /**
+   * 편집 중에 새로 만들어진 문단 화면의 등장이다. 체크박스와 칩은 튀어나오고, 같은 문단이 다시 만들어진
+   * 경우에는 본문이 이전 자리에서 미끄러진다. 문서를 처음 열 때는 아무것도 하지 않는다.
+   * 화면의 크기를 읽는 일은 변경이 끝난 뒤 한 번만 한다.
+   */
+  private animateReplacement(): void {
+    const { motion } = this;
+    if (!motion.ready || motion.burst >= MOTION_BURST_LIMIT) return;
+    motion.burst += 1;
+    queueMicrotask(() => {
+      motion.burst = 0;
+      const id = this.node.attrs.id;
+      const previous = typeof id === "string" ? motion.replaced.get(id) : undefined;
+      // 같은 변경의 다른 문단이 읽을 수 있도록 다음 작업에서 비운다
+      setTimeout(() => motion.replaced.clear(), 0);
+      if (!this.dom.isConnected) return;
+      if (this.checkbox) springPop(this.checkbox, 0.4);
+      if (this.dueChip) springPop(this.dueChip, 0.6);
+      if (previous !== undefined && Number.isFinite(previous)) {
+        slideFrom(this.contentDOM, previous - this.measureShift(false));
+      }
+    });
+  }
+
+  /** 처음 그린 뒤인지 여부다. 처음 그릴 때는 애니메이션을 주지 않는다. 문서를 열 때 모든 체크박스가 튀지 않게 한다. */
+  private rendered = false;
 
   private render(): void {
     if (!this.gutter) return;
     const checked = this.node.attrs.checked as CheckedState;
     const due = this.node.attrs.due as DateString | null;
+    const wasChecked = this.checkbox?.getAttribute("aria-checked") === "true";
+    const hadCheckbox = this.checkbox !== null;
+    const hadDue = this.dueChip !== null;
+    // 체크박스나 칩이 생기거나 사라지면 본문이 옆으로 밀린다. 그때만 이전 위치를 잰다.
+    const structureChanges =
+      this.rendered && this.motion.ready && ((checked === null) === hadCheckbox || (due === null) === hadDue);
+    const shiftBefore = structureChanges ? this.measureShift(false) : Number.NaN;
 
     if (checked === null) {
       this.dom.removeAttribute("data-checked");
@@ -177,6 +253,16 @@ class MetaParagraphView implements NodeView {
       this.dueChip.dataset.state = dueState(due, today);
       this.dueChip.setAttribute("aria-label", `마감일 ${due}`);
     }
+
+    if (this.rendered) {
+      // 체크박스가 새로 생기거나 완료로 바뀌면 통통 튄다. 마감일이 새로 붙으면 튀어나온다.
+      if (this.checkbox && (!hadCheckbox || (checked === true && !wasChecked))) {
+        springPop(this.checkbox, hadCheckbox ? 0.7 : 0.4);
+      }
+      if (this.dueChip && !hadDue) springPop(this.dueChip, 0.6);
+      if (Number.isFinite(shiftBefore)) slideFrom(this.contentDOM, shiftBefore - this.measureShift(false));
+    }
+    this.rendered = true;
   }
 
   private createButton(className: string, onActivate: () => void): HTMLButtonElement {
@@ -209,7 +295,10 @@ const blockMetaKey = new PluginKey("blockMeta");
  * 체크박스로 전환해도 노드 유형이 바뀌지 않으므로 본문, 서식, 문단 ID, 마감일이 그대로 유지된다.
  * 완료 표시는 속성에 따라 CSS로 적용하며 본문의 서식을 변경하지 않는다.
  */
-export const BlockMeta = Extension.create<BlockMetaOptions, { views: Set<MetaParagraphView> }>({
+export const BlockMeta = Extension.create<
+  BlockMetaOptions,
+  { views: Set<MetaParagraphView>; motion: MotionState }
+>({
   name: "blockMeta",
 
   // 기본 Enter, Backspace, Mod-Enter 키맵보다 먼저 실행되어야 한다.
@@ -220,7 +309,19 @@ export const BlockMeta = Extension.create<BlockMetaOptions, { views: Set<MetaPar
   },
 
   addStorage() {
-    return { views: new Set<MetaParagraphView>() };
+    return {
+      views: new Set<MetaParagraphView>(),
+      motion: { ready: false, replaced: new Map<string, number>(), burst: 0 },
+    };
+  },
+
+  // 문서를 처음 그린 뒤부터 본문 애니메이션을 만든다. 닫을 때는 다시 멈춘다.
+  onCreate() {
+    this.storage.motion.ready = true;
+  },
+
+  onDestroy() {
+    this.storage.motion.ready = false;
   },
 
   addGlobalAttributes() {
@@ -399,7 +500,7 @@ export const BlockMeta = Extension.create<BlockMetaOptions, { views: Set<MetaPar
         props: {
           nodeViews: {
             [META_NODE]: (node, view, getPos) =>
-              new MetaParagraphView(node, view, getPos, options, storage.views),
+              new MetaParagraphView(node, view, getPos, options, storage.views, storage.motion),
           },
         },
       }),

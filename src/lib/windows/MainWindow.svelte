@@ -27,7 +27,9 @@
     type NoteSummary,
     type NoteView,
   } from "../ipc/notes";
+  import { fadeIn, fadeSoft, popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
+  import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import EmptyState from "../ui/EmptyState.svelte";
@@ -75,6 +77,7 @@
   /** 메모 전환이나 삭제가 진행 중이면 같은 동작을 다시 시작하지 않는다. */
   let busy = $state(false);
   let menuOpen = $state(false);
+  let starButton = $state<HTMLButtonElement | null>(null);
   /** 완전히 지울지 묻고 있는 메모다. */
   let purgeTarget = $state<NoteSummary | null>(null);
 
@@ -196,23 +199,27 @@
     }
   }
 
+  /**
+   * 저장을 마친 뒤 선택을 바꾸고 목록은 뒤에서 다시 읽는다.
+   * 목록 읽기를 기다리지 않아 빠르게 연달아 고른 선택이 무시되지 않는다. 늦게 도착한 목록은 refresh가 버린다.
+   */
   async function selectNote(id: string): Promise<void> {
     if (id === currentId) return;
-    await afterFlush(async () => {
+    const moved = await afterFlush(async () => {
       currentId = id;
-      // 보기에 해당하지 않아 남겨 두었던 메모를 목록에서 정리한다.
-      await refresh(false);
     });
+    // 보기에 해당하지 않아 남겨 두었던 메모를 목록에서 정리한다.
+    if (moved) refresh(false).catch(report);
   }
 
   async function selectView(next: NoteView): Promise<void> {
     if (next === view) return;
-    await afterFlush(async () => {
+    const moved = await afterFlush(async () => {
       view = next;
       currentId = null;
       notes = [];
-      await refresh(false);
     });
+    if (moved) refresh(false).catch(report);
   }
 
   async function newNote(): Promise<void> {
@@ -232,6 +239,8 @@
     try {
       await setNoteFavorite(id, favorite);
       patchSummary(id, { favorite });
+      // 별을 달면 통통 튄다.
+      if (favorite) springPop(starButton?.querySelector("svg"), 0.4);
       await refresh(true);
     } catch (cause) {
       report(cause);
@@ -338,7 +347,8 @@
     }
 
     window.addEventListener("keydown", onKeydown);
-    void start();
+    // 첫 목록을 그린 뒤 창을 보인다. 불러오기에 실패해도 안내를 보여야 하므로 결과와 관계없이 보인다.
+    void revealWhenReady(start());
 
     keep(
       listen<string>("note-window-closed", (event) => {
@@ -385,10 +395,10 @@
         <button type="button" class="pn-button" onclick={() => void start()}>다시 시도</button>
       </div>
     {:else if !ready}
-      <p class="notice">메모를 불러오고 있어요.</p>
+      <p class="notice" in:fadeSoft={{ duration: 300 }}>메모를 불러오고 있어요.</p>
     {:else if noNotesAtAll}
       <div class="blank">
-        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}
         <EmptyState oncreate={newNote} disabled={busy} />
       </div>
     {:else}
@@ -396,11 +406,11 @@
 
       <section class="editor-pane" data-note-color={current?.color ?? "lavender"}>
         {#if error}
-          <p class="error" role="alert">{error}</p>
+          <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
         {/if}
 
         {#if current === null}
-          <p class="placeholder">{VIEW_PLACEHOLDER[view]}</p>
+          <p class="placeholder" in:fadeIn>{VIEW_PLACEHOLDER[view]}</p>
         {:else}
           <header class="note-head">
             {#if inTrash}
@@ -424,7 +434,19 @@
               <div class="head-actions">
                 <button
                   type="button"
+                  class="pn-icon-button"
+                  data-help="detach"
+                  aria-label="바탕화면에 띄우기"
+                  title={isDetached ? "바탕화면에 띄워 둔 메모예요" : "바탕화면에 띄우기"}
+                  disabled={busy || isDetached}
+                  onclick={detach}
+                >
+                  <PictureInPicture2 size={19} />
+                </button>
+                <button
+                  type="button"
                   class="pn-icon-button star"
+                  bind:this={starButton}
                   data-help="favorite"
                   aria-label="즐겨찾기"
                   aria-pressed={current.favorite}
@@ -450,16 +472,6 @@
                     <div class="menu-separator"></div>
                     <button
                       type="button"
-                      class="menu-item"
-                      role="menuitem"
-                      disabled={busy || isDetached}
-                      onclick={detach}
-                    >
-                      <PictureInPicture2 size={16} />
-                      바탕화면에 띄우기
-                    </button>
-                    <button
-                      type="button"
                       class="menu-item danger"
                       role="menuitem"
                       disabled={busy || isDetached}
@@ -475,7 +487,7 @@
           </header>
 
           {#if isDetached}
-            <div class="detached">
+            <div class="detached" in:fadeIn>
               <p>이 메모는 바탕화면의 메모 창에서 편집하고 있어요. 그 창을 닫으면 여기에서 다시 편집할 수 있어요.</p>
               <button type="button" class="pn-button" onclick={() => void openNoteWindow(current.id).catch(report)}>
                 메모 창 보기
@@ -483,12 +495,15 @@
             </div>
           {:else}
             {#key `${current.id}:${inTrash}`}
-              <NoteEditor
-                bind:this={noteEditor}
-                noteId={current.id}
-                readonly={inTrash}
-                onsaved={scheduleRefresh}
-              />
+              <!-- 다른 메모를 고르면 새 내용이 제자리에서 짧게 나타난다. 글씨가 움직이지 않는다. -->
+              <div class="editor-swap" in:fadeIn>
+                <NoteEditor
+                  bind:this={noteEditor}
+                  noteId={current.id}
+                  readonly={inTrash}
+                  onsaved={scheduleRefresh}
+                />
+              </div>
             {/key}
           {/if}
         {/if}
@@ -526,7 +541,24 @@
     flex-direction: column;
     min-width: 0;
     background: #fbf9ff;
+    animation: rise-soft 0.6s var(--pn-ease-soft) 200ms backwards;
   }
+
+  .editor-swap {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* 메모의 색이 바뀌면 색 점이 부드럽게 바뀐다. */
+  .color-chip {
+    transition:
+      background-color 300ms var(--pn-ease-soft),
+      border-color 300ms var(--pn-ease-soft);
+  }
+
+
 
   .blank {
     display: flex;

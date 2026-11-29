@@ -14,6 +14,9 @@
   import { createNoteEditor } from "./editor/createEditor";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { describeError, getNote, isRevisionConflict, saveNote, type Note } from "./ipc/notes";
+  import { pressPop } from "./motion/pressPop";
+  import DatePicker from "./ui/DatePicker.svelte";
+  import { popIn, popOut } from "./motion/transitions";
   import { SaveClient, type SaveState } from "./save/saveClient";
 
   let {
@@ -157,24 +160,6 @@
       editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, "due", value));
     }
     closeDueInput();
-  }
-
-  /** 입력창이 열리면 바로 날짜를 입력할 수 있도록 포커스를 옮긴다. */
-  function focusOnOpen(node: HTMLElement): void {
-    node.focus();
-  }
-
-  function onDueKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeDueInput();
-    }
-  }
-
-  /** 입력란에서 Enter를 누르거나 적용 버튼을 누르면 호출된다. */
-  function onDueSubmit(event: SubmitEvent): void {
-    event.preventDefault();
-    applyDueDate(dueValue);
   }
 
   function onSaveStateChange(state: SaveState): void {
@@ -324,14 +309,14 @@
 
 <section class="note" class:sticky>
   {#if loadError}
-    <div class="banner" role="alert">
+    <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
       <p class="detail">{loadError}</p>
     </div>
   {/if}
 
   {#if saveState === "conflict"}
-    <div class="banner" role="alert">
+    <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>
         다른 창에서 이 메모가 먼저 저장돼서 이 창의 변경은 저장할 수 없어요. 필요한 내용을 복사한 뒤 최신 내용을
         불러와 주세요.
@@ -347,7 +332,7 @@
       </div>
     </div>
   {:else if closeBlocked}
-    <div class="banner" role="alert">
+    <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>저장하지 못한 변경이 있어서 창을 닫지 않았어요.</p>
       <div class="banner-actions">
         <button type="button" class="pn-button" onclick={retrySave}>다시 저장</button>
@@ -370,26 +355,24 @@
   <div class="body" bind:this={editorElement}></div>
 
   {#if dueTargetId !== null}
-    <!-- 대상 문단이 바뀌면 입력창을 다시 만들어 포커스를 입력란으로 옮긴다. -->
+    <!-- 대상 문단이 바뀌면 달력을 다시 만들어 그 문단의 마감일에 포커스를 둔다. -->
     {#key dueTargetId}
-      <!-- Esc로 입력창을 닫기 위해 키 입력을 받는다. -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <form class="due-popover" onkeydown={onDueKeydown} onsubmit={onDueSubmit}>
-        <label for="due-date">마감일</label>
-        <input
-          id="due-date"
-          type="date"
-          min="1900-01-01"
-          max="9999-12-31"
-          bind:value={dueValue}
-          use:focusOnOpen
+      <div
+        class="due-popover"
+        role="dialog"
+        aria-label="마감일"
+        in:popIn={{ y: 8, scale: 0.92, origin: "bottom left" }}
+        out:popOut={{ y: 6, scale: 0.95, origin: "bottom left" }}
+      >
+        <!-- 날짜를 누르면 바로 정해진다. 키보드는 방향키로 옮기고 Enter로 고른다. -->
+        <DatePicker
+          value={isValidDateString(dueValue) ? dueValue : null}
+          today={todayLocal()}
+          onpick={(date) => applyDueDate(date)}
+          onclear={() => applyDueDate(null)}
+          oncancel={closeDueInput}
         />
-        <div class="due-actions">
-          <button type="button" class="pn-button" onclick={() => applyDueDate(null)}>삭제</button>
-          <button type="button" class="pn-button" onclick={closeDueInput}>취소</button>
-          <button type="submit" class="pn-button-primary">적용</button>
-        </div>
-      </form>
+      </div>
     {/key}
   {/if}
 
@@ -400,6 +383,7 @@
         class="pn-icon-button"
         data-help="checkbox"
         aria-label="체크박스"
+        use:pressPop
         aria-pressed={active.checkbox}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleCheckbox().run()}
@@ -423,6 +407,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="굵게"
+        use:pressPop
         aria-pressed={active.bold}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleBold().run()}
@@ -433,6 +418,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="기울임"
+        use:pressPop
         aria-pressed={active.italic}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleItalic().run()}
@@ -443,6 +429,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="밑줄"
+        use:pressPop
         aria-pressed={active.underline}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleUnderline().run()}
@@ -453,6 +440,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="취소선"
+        use:pressPop
         aria-pressed={active.strike}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleStrike().run()}
@@ -466,6 +454,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="글머리 기호 목록"
+        use:pressPop
         aria-pressed={active.bulletList}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleBulletList().run()}
@@ -476,6 +465,7 @@
         type="button"
         class="pn-icon-button"
         aria-label="번호 목록"
+        use:pressPop
         aria-pressed={active.orderedList}
         disabled={!editable}
         onclick={() => editor?.chain().focus().toggleOrderedList().run()}
@@ -595,44 +585,17 @@
     position: absolute;
     bottom: 64px;
     left: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: 248px;
-    padding: 14px;
+    z-index: 20;
+    padding: 12px 12px 8px;
     border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-md);
+    border-radius: var(--pn-radius-lg);
     background: var(--pn-surface);
     box-shadow: var(--pn-shadow-md);
-    animation: popover-in 180ms var(--pn-ease-out) both;
-  }
-
-  .due-popover label {
-    color: var(--pn-text-subtle);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .due-popover input {
-    height: 34px;
-    padding: 0 10px;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-sm);
-    background: var(--pn-bg);
-  }
-
-  .due-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .due-actions .pn-button-primary {
-    height: 32px;
-    padding: 0 14px;
   }
 
   .toolbar {
+    /* 메모 색상을 바꾸면 테두리가 부드럽게 바뀐다. */
+    transition: border-color 200ms var(--pn-ease-soft);
     /* 도구 모음의 너비에 따라 표시할 묶음을 정한다. */
     container: toolbar / inline-size;
     display: flex;
@@ -693,6 +656,7 @@
     white-space: nowrap;
   }
 
+  /* 저장하는 동안 점이 커지고 노랗게 바뀌었다가 저장되면 돌아온다. */
   .status::before {
     flex: none;
     width: 8px;
@@ -700,7 +664,20 @@
     border-radius: 50%;
     background: var(--pn-sage);
     content: "";
+    transition:
+      background-color 300ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
+
+  .status[data-state="saving"]::before {
+    scale: 1.3;
+  }
+
+  .status {
+    transition: color 300ms var(--pn-ease-soft);
+  }
+
+
 
   /* 좁은 창에서는 저장 상태를 점으로만 표시한다. 문구는 마우스를 올리면 볼 수 있다. */
   @container toolbar (max-width: 520px) {
@@ -737,12 +714,6 @@
     background: var(--pn-danger);
   }
 
-  @keyframes popover-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
 
   /* 편집기 본문 */
   .body :global(.ProseMirror) {
@@ -773,7 +744,7 @@
   .body :global(.ProseMirror blockquote) {
     margin: 6px 0;
     padding-left: 14px;
-    border-left: 3px solid var(--pn-lavender);
+    border-left: 3px solid var(--pn-accent-line);
     color: var(--pn-text-subtle);
   }
 
@@ -829,11 +800,17 @@
     cursor: pointer;
     transition:
       background-color 180ms var(--pn-ease-out),
-      border-color 180ms var(--pn-ease-out);
+      border-color 180ms var(--pn-ease-out),
+      scale 300ms var(--pn-ease-spring);
   }
 
   .body :global(.pn-check:hover) {
     border-color: var(--pn-accent-text);
+    scale: 1.08;
+  }
+
+  .body :global(.pn-check:active) {
+    scale: 0.9;
   }
 
   .body :global(.pn-block[data-checked="true"] .pn-check) {
@@ -864,11 +841,18 @@
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
-    transition: border-color 140ms var(--pn-ease-out);
+    transition:
+      border-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
 
   .body :global(.pn-due:hover) {
-    border-color: var(--pn-lavender);
+    border-color: var(--pn-accent-line);
+    scale: 1.04;
+  }
+
+  .body :global(.pn-due:active) {
+    scale: 0.96;
   }
 
   .body :global(.pn-due::before) {
@@ -881,6 +865,9 @@
   }
 
   .body :global(.pn-dday) {
+    transition:
+      background-color 300ms var(--pn-ease-soft),
+      color 300ms var(--pn-ease-soft);
     padding: 3px 6px;
     border-radius: 5px;
     background: var(--pn-accent-soft);

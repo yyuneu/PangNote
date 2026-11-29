@@ -1,6 +1,9 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈과 창 관리 함수에 전달한다.
 
+use std::time::Duration;
+
 use serde::Serialize;
+use tauri::window::Color;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -30,6 +33,31 @@ const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 /// 저장된 위치가 화면 안에 있는지 확인할 때 창의 왼쪽 위에서 안쪽으로 들어간 지점을 본다.
 const VISIBLE_INSET: (i32, i32) = (60, 20);
+/// 창은 숨긴 채 만들고 화면이 내용을 그린 뒤 스스로 보이게 한다. 화면이 실패해도 이 시간이 지나면 보이게 한다.
+const REVEAL_FALLBACK: Duration = Duration::from_millis(2500);
+
+/// 메모 창의 바탕색이다. 화면의 `--note-body`와 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
+fn note_background(color: &str) -> Color {
+    match color {
+        "rose" => Color(0xfd, 0xeb, 0xef, 0xff),
+        "butter" => Color(0xfd, 0xf6, 0xdc, 0xff),
+        "sage" => Color(0xed, 0xf7, 0xe9, 0xff),
+        "sky" => Color(0xe9, 0xf2, 0xfd, 0xff),
+        "white" => Color(0xff, 0xff, 0xff, 0xff),
+        _ => Color(0xf7, 0xf2, 0xfe, 0xff),
+    }
+}
+
+/// 화면이 보이게 하지 못한 경우를 대비해 일정 시간 뒤에 창을 보이게 한다.
+/// 메모가 담긴 창이 보이지 않는 채로 남지 않게 하기 위함이다.
+fn reveal_later(window: WebviewWindow) {
+    std::thread::spawn(move || {
+        std::thread::sleep(REVEAL_FALLBACK);
+        if window.is_visible().is_ok_and(|visible| !visible) {
+            let _ = window.show();
+        }
+    });
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -176,7 +204,7 @@ pub async fn open_note_window(
         return Err(StorageError::NotFound);
     }
     let state = storage.get_note_window(&note.id)?;
-    open_note_window_for(&app, &note.id, state.as_ref()).map_err(window_error)?;
+    open_note_window_for(&app, &note.id, &note.color, state.as_ref()).map_err(window_error)?;
     // 앱을 다시 실행했을 때 이 창을 다시 열도록 기록한다.
     storage.set_note_window_open(note.id, true).await
 }
@@ -261,6 +289,7 @@ pub async fn open_main_window(app: AppHandle) -> Result<(), StorageError> {
 /// 메모 창만 열어야 하기 때문이다.
 pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.show();
         let _ = window.unminimize();
         return window.set_focus();
     }
@@ -273,18 +302,25 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     else {
         return Err(tauri::Error::WindowNotFound);
     };
-    WebviewWindowBuilder::from_config(app, config)?.build()?;
+    // 설정에서 숨긴 채 만든다. 화면이 첫 내용을 그린 뒤 보이게 한다.
+    let window = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    reveal_later(window);
     Ok(())
 }
 
 /// 독립 메모 창을 만든다. 저장된 상태가 있으면 위치, 크기, 항상 위 고정 여부를 되돌린다.
+///
+/// 창은 숨긴 채 만들고 위치와 크기를 맞춘 뒤, 화면이 내용을 그리면 보이게 한다.
+/// 기본 위치에 빈 창이 먼저 보였다가 옮겨지는 현상을 막는다.
 pub fn open_note_window_for(
     app: &AppHandle,
     note_id: &str,
+    color: &str,
     state: Option<&NoteWindowState>,
 ) -> tauri::Result<()> {
     let label = note_window_label(note_id);
     if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.show();
         let _ = window.unminimize();
         return window.set_focus();
     }
@@ -297,6 +333,8 @@ pub fn open_note_window_for(
         // 메모 창은 스티키 노트처럼 작업 표시줄에 나오지 않는다. 메모 관리 창만 나온다.
         .skip_taskbar(true)
         .always_on_top(state.is_some_and(|state| state.pinned))
+        .visible(false)
+        .background_color(note_background(color))
         .build()?;
     // 메모 관리 창이 아직 없거나 닫힌 경우의 전송 실패는 무시한다.
     let _ = app.emit_to(MAIN_WINDOW, NOTE_WINDOW_OPENED, note_id);
@@ -308,6 +346,7 @@ pub fn open_note_window_for(
         window.set_size(PhysicalSize::new(geometry.width, geometry.height))?;
         window.set_position(PhysicalPosition::new(geometry.x, geometry.y))?;
     }
+    reveal_later(window);
     Ok(())
 }
 

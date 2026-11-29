@@ -20,6 +20,8 @@
         "minWidth": 760,
         "minHeight": 480,
         "decorations": false,
+        "visible": false,
+        "backgroundColor": "#F8F5FE",
         "resizable": true,
         "fullscreen": false
       }

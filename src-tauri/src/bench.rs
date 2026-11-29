@@ -103,7 +103,8 @@ async fn open_windows(handle: &AppHandle, count: usize) -> Result<Vec<String>, S
             .create_note()
             .await
             .map_err(|error| error.to_string())?;
-        open_note_window_for(handle, &note.id, None).map_err(|error| error.to_string())?;
+        open_note_window_for(handle, &note.id, &note.color, None)
+            .map_err(|error| error.to_string())?;
         labels.push(format!("{NOTE_WINDOW_PREFIX}{}", note.id));
     }
     tokio::time::sleep(WINDOW_SETTLE).await;

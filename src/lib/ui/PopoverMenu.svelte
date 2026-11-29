@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
+  import { popIn, popOut } from "../motion/transitions";
+
   let {
     open = $bindable(false),
     placement = "below",
@@ -52,6 +54,8 @@
     tabindex="-1"
     bind:this={menu}
     onclick={onMenuClick}
+    in:popIn={{ y: placement === "above" ? 6 : -6, scale: 0.9, origin: placement === "above" ? "bottom right" : "top right" }}
+    out:popOut={{ y: placement === "above" ? 4 : -4, scale: 0.94, origin: placement === "above" ? "bottom right" : "top right" }}
   >
     {@render children()}
   </div>
@@ -71,7 +75,6 @@
     border-radius: var(--pn-radius-md);
     background: var(--pn-surface);
     box-shadow: var(--pn-shadow-md);
-    animation: menu-in 160ms var(--pn-ease-out) both;
   }
 
   .menu.above {
@@ -93,10 +96,19 @@
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      translate 300ms var(--pn-ease-spring);
   }
 
+  /* 올린 항목이 살짝 옆으로 나온다. */
   .menu :global(.menu-item:hover:not(:disabled)) {
     background: var(--pn-hover);
+    translate: 3px 0;
+  }
+
+  .menu :global(.menu-item:active:not(:disabled)) {
+    translate: 1px 0;
   }
 
   .menu :global(.menu-item:disabled) {
@@ -121,10 +133,4 @@
     font-weight: 600;
   }
 
-  @keyframes menu-in {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-  }
 </style>

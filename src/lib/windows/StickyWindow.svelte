@@ -23,8 +23,10 @@
     type NoteColor,
   } from "../ipc/notes";
   import { resolveAppShortcut } from "../shortcuts";
+  import { popIn, popOut, springPop } from "../motion/transitions";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import { dragRegion } from "../ui/dragRegion";
+  import { revealWhenReady } from "./reveal";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
 
   let {
@@ -47,9 +49,14 @@
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let menuOpen = $state(false);
+  let pinButton = $state<HTMLButtonElement | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
   let geometryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 메모를 불러오면 창을 보인다. 그 전에는 숨겨져 있다. */
+  let markLoaded: () => void = () => {};
+  const loaded = new Promise<void>((resolve) => (markLoaded = resolve));
 
   export function focusEditor(): void {
     noteEditor?.focus();
@@ -60,6 +67,8 @@
     try {
       await setNoteWindowPinned(next);
       pinned = next;
+      // 고정하면 핀이 통통 튄다.
+      if (next) springPop(pinButton?.querySelector("svg"), 0.4);
       error = null;
     } catch (cause) {
       error = describeError(cause);
@@ -161,6 +170,7 @@
       }),
     );
     window.addEventListener("keydown", onKeydown);
+    void revealWhenReady(loaded);
 
     return () => {
       disposed = true;
@@ -190,6 +200,7 @@
         type="button"
         class="strip-button"
         data-help="pin"
+        bind:this={pinButton}
         aria-label="항상 위에 고정"
         aria-pressed={pinned}
         title={pinned ? "고정 해제" : "항상 위에 고정"}
@@ -210,14 +221,17 @@
   </header>
 
   {#if error}
-    <p class="error" role="alert">{error}</p>
+    <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
 
   <NoteEditor
     bind:this={noteEditor}
     {noteId}
     sticky
-    onloaded={(note) => (color = note.color)}
+    onloaded={(note) => {
+      color = note.color;
+      markLoaded();
+    }}
     onclose={beforeClose}
     {toolbarEnd}
   />
@@ -253,7 +267,9 @@
 {/snippet}
 
 <style>
+  /* 메모 창이 열리면 내용이 부드럽게 떠오른다. 머리띠는 위에서 내려온다. */
   .sticky {
+    animation: rise-soft 0.5s var(--pn-ease-soft) backwards;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -262,6 +278,7 @@
   }
 
   .strip {
+    animation: strip-in 0.6s var(--pn-ease-spring) 80ms backwards;
     display: flex;
     flex: none;
     align-items: center;
@@ -290,11 +307,30 @@
     background: transparent;
     color: var(--pn-text);
     cursor: pointer;
-    transition: background-color 120ms var(--pn-ease-out);
+    transition: background-color 200ms var(--pn-ease-soft);
+  }
+
+  .strip-button > :global(svg) {
+    transition: scale 300ms var(--pn-ease-spring);
   }
 
   .strip-button:hover:not(:disabled) {
     background: rgba(59, 51, 71, 0.1);
+  }
+
+  .strip-button:hover:not(:disabled) > :global(svg) {
+    scale: 1.08;
+  }
+
+  .strip-button:active:not(:disabled) > :global(svg) {
+    scale: 0.9;
+  }
+
+  @keyframes strip-in {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
   }
 
   .strip-button[aria-pressed="true"] {

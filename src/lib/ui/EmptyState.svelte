@@ -37,6 +37,27 @@
     background: linear-gradient(180deg, #fbf9ff, #f3eefc);
     box-shadow: var(--pn-shadow-md);
     text-align: center;
+    animation: rise-soft 0.6s var(--pn-ease-soft) backwards;
+  }
+
+  .card > * {
+    animation: rise-soft 0.6s var(--pn-ease-soft) backwards;
+  }
+
+  .card > :nth-child(1) {
+    animation: dot-in 0.7s var(--pn-ease-spring) 120ms backwards;
+  }
+
+  .card > :nth-child(2) {
+    animation-delay: 220ms;
+  }
+
+  .card > :nth-child(3) {
+    animation-delay: 280ms;
+  }
+
+  .card > :nth-child(4) {
+    animation-delay: 340ms;
   }
 
   img {

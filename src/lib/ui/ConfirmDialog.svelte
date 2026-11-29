@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import { fadeSoft, popIn, popOut } from "../motion/transitions";
+
   let {
     title,
     message,
@@ -42,8 +44,8 @@
   });
 </script>
 
-<div class="backdrop">
-  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+<div class="backdrop" in:fadeSoft={{ duration: 200 }} out:fadeSoft>
+  <div class="dialog" in:popIn={{ y: 12, scale: 0.92, duration: 340 }} out:popOut={{ scale: 0.95 }} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <h2 id="confirm-title">{title}</h2>
     <p id="confirm-message">{message}</p>
     <div class="actions">
@@ -64,7 +66,6 @@
     place-items: center;
     padding: 24px;
     background: rgba(38, 30, 56, 0.4);
-    animation: fade 160ms var(--pn-ease-out) both;
   }
 
   .dialog {
@@ -109,9 +110,4 @@
     background: #933a34;
   }
 
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
 </style>
