@@ -1,0 +1,108 @@
+//! 작업 표시줄 알림 영역(숨겨진 아이콘)의 아이콘과 메뉴다.
+//!
+//! 메모 창은 작업 표시줄에 나오지 않으므로, 메모 창만 띄워 둔 동안에도 알림 영역에서 메모 관리 창을 열고,
+//! 새 메모를 띄우고, 앱을 끝낼 수 있게 한다. 창을 모두 닫으면 앱은 지금처럼 끝나며 아이콘도 사라진다.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager};
+
+use crate::commands;
+use crate::storage::Storage;
+
+const MENU_OPEN: &str = "open";
+const MENU_NEW_NOTE: &str = "new-note";
+const MENU_QUIT: &str = "quit";
+
+/// 알림 영역의 "종료"로 앱을 끝내는 중인지 여부다.
+///
+/// 끝내는 동안 닫히는 메모 창은 사용자가 닫은 것이 아니므로 "닫음"으로 기록하지 않는다.
+/// 다음에 앱을 실행하면 띄워 두었던 메모 창이 그대로 다시 열린다.
+#[derive(Default)]
+pub struct Quitting(AtomicBool);
+
+impl Quitting {
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+pub fn setup(app: &tauri::App) -> tauri::Result<()> {
+    app.manage(Quitting::default());
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, MENU_OPEN, "pangnote 열기", true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_NEW_NOTE, "새 메모", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, MENU_QUIT, "종료", true, None::<&str>)?,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("pangnote")
+        .menu(&menu)
+        // 왼쪽 클릭은 메모 관리 창을 열고, 오른쪽 클릭은 메뉴를 연다.
+        .show_menu_on_left_click(false)
+        .on_menu_event(on_menu_event)
+        .on_tray_icon_event(on_tray_icon_event);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn on_tray_icon_event(tray: &TrayIcon, event: TrayIconEvent) {
+    if let TrayIconEvent::Click {
+        button: MouseButton::Left,
+        button_state: MouseButtonState::Up,
+        ..
+    } = event
+    {
+        let _ = commands::show_main_window(tray.app_handle());
+    }
+}
+
+fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        MENU_OPEN => {
+            let _ = commands::show_main_window(app);
+        }
+        MENU_NEW_NOTE => open_new_note(app),
+        MENU_QUIT => quit(app),
+        _ => {}
+    }
+}
+
+/// 새 메모를 만들어 바탕화면 메모 창으로 띄운다. 메모 창의 + 버튼과 같다.
+fn open_new_note(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let storage = app.state::<Storage>();
+        let Ok(note) = storage.create_note(None).await else {
+            return;
+        };
+        if commands::open_note_window_for(&app, &note.id, &note.color, None).is_ok() {
+            let _ = storage.set_note_window_open(note.id.clone(), true).await;
+        }
+        commands::notify_main_window(&app);
+    });
+}
+
+/// 모든 창에 닫기를 요청한다. 각 창은 닫기 전에 남은 변경을 저장하고, 저장하지 못하면 닫지 않고 알린다.
+/// 마지막 창이 닫히면 앱이 끝나며 저장소가 대기 중인 저장을 마친다.
+fn quit(app: &AppHandle) {
+    app.state::<Quitting>().0.store(true, Ordering::SeqCst);
+    let windows: Vec<_> = app.webview_windows().into_values().collect();
+    if windows.is_empty() {
+        app.exit(0);
+        return;
+    }
+    for window in windows {
+        let _ = window.close();
+    }
+}

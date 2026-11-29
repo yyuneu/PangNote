@@ -3,6 +3,7 @@ mod autostart;
 mod bench;
 mod commands;
 pub mod storage;
+mod tray;
 
 use std::time::Duration;
 
@@ -110,6 +111,8 @@ pub fn run() {
 
             // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
             let _ = autostart::apply(commands::autostart_enabled(&app.state::<Storage>()));
+            // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
+            let _ = tray::setup(app);
             start_backup_schedule(app.handle().clone());
             #[cfg(feature = "bench")]
             bench::setup(app)?;

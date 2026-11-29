@@ -439,8 +439,13 @@ pub async fn save_note_window_geometry(
 pub async fn mark_note_window_closed(
     window: WebviewWindow,
     storage: State<'_, Storage>,
+    quitting: State<'_, crate::tray::Quitting>,
 ) -> Result<(), StorageError> {
     let note_id = note_id_of(&window)?.to_owned();
+    // 알림 영역의 "종료"로 닫히는 창은 다음 실행에 다시 열도록 그대로 둔다.
+    if quitting.is_set() {
+        return Ok(());
+    }
     storage.set_note_window_open(note_id, false).await
 }
 
@@ -544,6 +549,11 @@ fn is_on_screen(window: &WebviewWindow, geometry: WindowGeometry) -> bool {
 }
 
 /// 메모 관리 창이 아닌 창에서 메모가 바뀌면 메모 관리 창이 목록을 다시 읽도록 알린다.
+/// 메모 목록이 바뀌었음을 메모 관리 창에 알린다. 창이 닫혀 있으면 아무것도 하지 않는다.
+pub fn notify_main_window(app: &AppHandle) {
+    let _ = app.emit_to(MAIN_WINDOW, NOTES_CHANGED, ());
+}
+
 fn notify_main(source: &WebviewWindow) {
     if source.label() != MAIN_WINDOW {
         // 메모 관리 창이 닫혀 있는 경우의 전송 실패는 무시한다.
