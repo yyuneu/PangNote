@@ -276,45 +276,9 @@ export function layoutCoachMarks(
   let highestAbove = Infinity;
   let outside = false;
 
-  // 옆에 설명을 두는 요소는 층을 쓰지 않고 요소의 가운데 높이에 설명을 놓는다.
-  for (const target of targets.filter((target) => target.beside)) {
-    const padding = target.padding ?? OUTLINE_PADDING;
-    const outline: Box = {
-      left: target.rect.left - padding,
-      top: target.rect.top - padding,
-      width: target.rect.width + padding * 2,
-      height: target.rect.height + padding * 2,
-    };
-    const centerY = target.rect.top + target.rect.height / 2;
-    const right = outline.left + outline.width;
-    // 오른쪽에 자리가 없으면 왼쪽에 둔다.
-    const fitsRight =
-      right + FIRST_ROW_GAP + DOT_GAP + target.labelWidth <= viewport.width - MARGIN;
-    const fromX = fitsRight ? right : outline.left;
-    const dotX = fitsRight ? right + FIRST_ROW_GAP : outline.left - FIRST_ROW_GAP;
-    const labelLeft = fitsRight ? dotX + DOT_GAP : dotX - DOT_GAP - target.labelWidth;
-    const labelTop = centerY - target.nameCenterY;
-
-    marks.push({
-      id: target.id,
-      outline,
-      labelLeft,
-      labelTop,
-      side: fitsRight ? "right" : "left",
-      dotX,
-      dotY: centerY,
-      path: leaderPath(fromX, centerY, dotX, centerY),
-      above: false,
-    });
-    obstacles.push(
-      outline,
-      { left: labelLeft, top: labelTop, width: target.labelWidth, height: target.labelHeight },
-      { left: Math.min(fromX, dotX), top: centerY, width: Math.abs(dotX - fromX), height: 0 },
-    );
-    if (labelTop < MARGIN || labelTop + target.labelHeight > viewport.height - MARGIN) {
-      outside = true;
-    }
-  }
+  // 옆에 설명을 두는 요소의 테두리를 먼저 모아 둔다. 옆 설명 글이 다른 요소의 테두리를 피하는 데 쓴다.
+  const besideTargets = targets.filter((target) => target.beside);
+  for (const target of besideTargets) obstacles.push(outlineOf(target));
 
   for (const above of [false, true]) {
     const side = targets
@@ -391,7 +355,100 @@ export function layoutCoachMarks(
     });
   }
 
+  // 옆에 설명을 두는 요소는 층을 쓰지 않고 요소의 가운데 높이에 설명을 놓는다.
+  // 그 자리에 다른 테두리나 설명 글이 있으면 가까운 높이부터 위아래로 옮겨 빈 곳을 찾고, 선을 꺾어 잇는다.
+  for (const target of besideTargets) {
+    const outline = outlineOf(target);
+    const centerY = target.rect.top + target.rect.height / 2;
+    const right = outline.left + outline.width;
+    // 오른쪽에 자리가 없으면 왼쪽에 둔다.
+    const fitsRight =
+      right + FIRST_ROW_GAP + DOT_GAP + target.labelWidth <= viewport.width - MARGIN;
+    const fromX = fitsRight ? right : outline.left;
+    const dotX = fitsRight ? right + FIRST_ROW_GAP : outline.left - FIRST_ROW_GAP;
+    const labelLeft = fitsRight ? dotX + DOT_GAP : dotX - DOT_GAP - target.labelWidth;
+    // 자기 테두리는 설명 글보다 안쪽에 있어 겹치지 않는다.
+    const labelTop = besideLabelTop(target, labelLeft, centerY, obstacles, viewport);
+    const dotY = labelTop + target.nameCenterY;
+
+    let path = leaderPath(fromX, centerY, dotX, dotY);
+    if (Math.abs(dotY - centerY) >= 1) {
+      // 테두리에서 가로로 조금 나온 뒤 꺾어 내려가거나 올라간다. 테두리의 변을 따라 선이 겹치지 않게 한다.
+      const bendX = fromX + (fitsRight ? 1 : -1) * Math.round(FIRST_ROW_GAP / 2);
+      path = `M${round(fromX)} ${round(centerY)}L${round(bendX)} ${round(centerY)}` +
+        leaderPath(bendX, centerY, dotX, dotY).replace(/^M[^L]*/, "");
+    }
+
+    marks.push({
+      id: target.id,
+      outline,
+      labelLeft,
+      labelTop,
+      side: fitsRight ? "right" : "left",
+      dotX,
+      dotY,
+      path,
+      above: false,
+    });
+    obstacles.push(
+      { left: labelLeft, top: labelTop, width: target.labelWidth, height: target.labelHeight },
+      {
+        left: Math.min(fromX, dotX),
+        top: Math.min(centerY, dotY),
+        width: Math.abs(dotX - fromX),
+        height: Math.abs(dotY - centerY),
+      },
+    );
+    if (labelTop < MARGIN || labelTop + target.labelHeight > viewport.height - MARGIN) {
+      outside = true;
+    }
+  }
+
   return { marks, obstacles, overflow: outside || lowestBelow + ROW_GAP > highestAbove };
+}
+
+/** 옆 설명을 옮겨 볼 최대 거리다. */
+const BESIDE_SHIFT_LIMIT = 240;
+/** 옆 설명과 다른 영역 사이에 두는 최소 간격이다. */
+const BESIDE_GAP = 8;
+
+function outlineOf(target: CoachTarget): Box {
+  const padding = target.padding ?? OUTLINE_PADDING;
+  return {
+    left: target.rect.left - padding,
+    top: target.rect.top - padding,
+    width: target.rect.width + padding * 2,
+    height: target.rect.height + padding * 2,
+  };
+}
+
+/**
+ * 옆 설명 글의 높이를 정한다. 요소의 가운데 높이가 비어 있으면 그대로 두고, 아니면 가까운 높이부터
+ * 아래와 위를 번갈아 살펴 다른 영역과 겹치지 않는 첫 높이를 고른다. 빈 곳이 없으면 가운데 높이에 둔다.
+ */
+function besideLabelTop(
+  target: CoachTarget,
+  labelLeft: number,
+  centerY: number,
+  obstacles: Box[],
+  viewport: { width: number; height: number },
+): number {
+  const preferred = centerY - target.nameCenterY;
+  const fits = (top: number): boolean =>
+    top >= MARGIN &&
+    top + target.labelHeight <= viewport.height - MARGIN &&
+    !obstacles.some(
+      (box) =>
+        labelLeft < box.left + box.width + BESIDE_GAP &&
+        labelLeft + target.labelWidth > box.left - BESIDE_GAP &&
+        top < box.top + box.height + BESIDE_GAP &&
+        top + target.labelHeight > box.top - BESIDE_GAP,
+    );
+  for (let shift = 0; shift <= BESIDE_SHIFT_LIMIT; shift += SPOT_STEP) {
+    if (fits(preferred + shift)) return preferred + shift;
+    if (shift > 0 && fits(preferred - shift)) return preferred - shift;
+  }
+  return preferred;
 }
 
 /** 빈자리를 찾을 때 위치를 옮겨 보는 간격이다. */

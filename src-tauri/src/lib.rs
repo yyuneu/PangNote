@@ -4,13 +4,19 @@ mod bench;
 mod commands;
 pub mod storage;
 
-use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use autostart::AUTOSTART_ARG;
 use commands::{MAIN_WINDOW, NOTE_WINDOW_PREFIX};
-use storage::Storage;
+use storage::{BACKUP_INTERVAL, Storage};
 
 const DB_FILE_NAME: &str = "pangnote.db";
+/// 앱을 시작한 뒤 첫 자동 백업을 확인하기까지 기다리는 시간이다. 시작을 느리게 하지 않기 위함이다.
+const BACKUP_FIRST_CHECK: Duration = Duration::from_secs(60);
+/// 자동 백업이 필요한지 확인하는 간격이다. 하루에 한 번 백업한다.
+const BACKUP_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// 독립 메모 창이 닫혔음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 const NOTE_WINDOW_CLOSED: &str = "note-window-closed";
 
@@ -21,6 +27,21 @@ macro_rules! app_commands {
             commands::create_note,
             commands::get_note,
             commands::list_notes,
+            commands::set_note_folder,
+            commands::list_folders,
+            commands::create_folder,
+            commands::rename_folder,
+            commands::set_folder_color,
+            commands::delete_folder,
+            commands::list_note_versions,
+            commands::get_note_version,
+            commands::restore_note_version,
+            commands::create_backup,
+            commands::list_backups,
+            commands::restore_backup,
+            commands::app_info,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::count_notes,
             commands::save_note,
             commands::set_note_favorite,
@@ -87,7 +108,9 @@ pub fn run() {
                 app.handle().exit(0);
             }
 
-            register_autostart();
+            // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
+            let _ = autostart::apply(commands::autostart_enabled(&app.state::<Storage>()));
+            start_backup_schedule(app.handle().clone());
             #[cfg(feature = "bench")]
             bench::setup(app)?;
             Ok(())
@@ -123,23 +146,27 @@ pub fn run() {
     });
 }
 
-/// Windows 시작 프로그램에 앱을 등록한다. PC를 켜면 띄워 둔 메모 창이 다시 열린다.
+/// 하루에 한 번 자동 백업을 만든다.
 ///
-/// 개발 중의 실행 파일이 시작 프로그램에 남지 않도록 배포용 빌드에서만 등록한다.
-/// 측정용 빌드는 항목 이름을 따로 써서 실제 앱의 항목을 건드리지 않는다.
-/// 등록에 실패해도 앱의 실행과 메모의 저장에는 영향을 주지 않는다.
-fn register_autostart() {
-    #[cfg(feature = "bench")]
-    let (enabled, name) = (
-        std::env::var_os(bench::AUTOSTART_ENV).is_some(),
-        "pangnote-bench",
-    );
-    #[cfg(not(feature = "bench"))]
-    let (enabled, name) = (!cfg!(debug_assertions), "pangnote");
-
-    if enabled {
-        let _ = autostart::register(name);
-    }
+/// 한 시간마다 마지막 백업이 하루보다 오래되었는지 확인하고, 그럴 때만 백업한다. 앱을 시작한 직후에는
+/// 시작을 느리게 하지 않도록 잠시 기다린다. 백업에 실패하면 다음 확인 때 다시 시도한다.
+fn start_backup_schedule(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("pangnote-backup".into())
+        .spawn(move || {
+            std::thread::sleep(BACKUP_FIRST_CHECK);
+            loop {
+                if let Some(storage) = app.try_state::<Storage>() {
+                    let due = storage
+                        .since_last_backup()
+                        .is_ok_and(|since| since.is_none_or(|elapsed| elapsed >= BACKUP_INTERVAL));
+                    if due {
+                        let _ = tauri::async_runtime::block_on(storage.create_backup());
+                    }
+                }
+                std::thread::sleep(BACKUP_CHECK_INTERVAL);
+            }
+        });
 }
 
 #[cfg(not(feature = "bench"))]

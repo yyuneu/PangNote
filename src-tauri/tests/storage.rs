@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use pangnote_lib::storage::{NoteView, SaveNote, Storage, StorageError, WindowGeometry, db};
+use pangnote_lib::storage::{
+    BackupKind, KEEP_BACKUPS, ListFilter, NoteView, SaveNote, Storage, StorageError,
+    WindowGeometry, db,
+};
 use tauri::async_runtime::block_on;
 use tempfile::TempDir;
 
@@ -126,7 +129,9 @@ fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
     drop(conn);
 
     let storage = Storage::open(&path).unwrap();
-    let list = storage.list_notes(NoteView::All, 10, 0).unwrap();
+    let list = storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].preview, "우유 빵");
     assert_eq!(list[0].open_tasks, 1);
@@ -143,7 +148,7 @@ fn 메모를_생성하고_저장한_뒤_조회한다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
 
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     assert_eq!(note.revision, 0);
 
     let saved = block_on(storage.save_note(save_input(&note.id, 0, "첫 저장"))).unwrap();
@@ -162,7 +167,7 @@ fn 메모를_생성하고_저장한_뒤_조회한다() {
 fn 기준_리비전이_다르면_저장을_거부하고_기존_내용을_유지한다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     block_on(storage.save_note(save_input(&note.id, 0, "먼저 저장"))).unwrap();
 
     // 리비전 0을 기준으로 한 오래된 변경이다.
@@ -183,7 +188,7 @@ fn 기준_리비전이_다르면_저장을_거부하고_기존_내용을_유지�
 fn 이미_반영된_리비전의_요청을_다시_보내면_거부한다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     let input = save_input(&note.id, 0, "같은 요청");
 
     block_on(storage.save_note(input.clone())).unwrap();
@@ -215,7 +220,7 @@ fn 없는_메모는_not_found를_반환한다() {
 fn 유효하지_않은_json_본문은_저장하지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     let result = block_on(storage.save_note(SaveNote {
         id: note.id.clone(),
@@ -235,7 +240,7 @@ fn 유효하지_않은_json_본문은_저장하지_않는다() {
 fn 연속_저장은_요청한_순서대로_반영된다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     for revision in 0..50 {
         let saved = block_on(storage.save_note(save_input(
@@ -259,7 +264,7 @@ fn 저장소를_닫고_다시_열어도_저장한_내용이_남아_있다() {
     let (_dir, path) = temp_db();
     let note_id = {
         let storage = Storage::open(&path).unwrap();
-        let note = block_on(storage.create_note()).unwrap();
+        let note = block_on(storage.create_note(None)).unwrap();
         block_on(storage.save_note(save_input(&note.id, 0, "닫기 전 저장"))).unwrap();
         storage.shutdown();
         note.id
@@ -279,7 +284,7 @@ fn 종료_절차_없이_저장소를_버려도_커밋된_내용이_남아_있다
     let (_dir, path) = temp_db();
     let note_id = {
         let storage = Storage::open(&path).unwrap();
-        let note = block_on(storage.create_note()).unwrap();
+        let note = block_on(storage.create_note(None)).unwrap();
         block_on(storage.save_note(save_input(&note.id, 0, "종료 절차 없음"))).unwrap();
         // shutdown을 호출하지 않는다. WAL 체크포인트 없이 연결이 사라진다.
         std::mem::forget(storage);
@@ -299,7 +304,7 @@ fn 종료_절차_없이_저장소를_버려도_커밋된_내용이_남아_있다
 fn 종료한_뒤의_저장_요청은_실패한다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     storage.shutdown();
     let result = block_on(storage.save_note(save_input(&note.id, 0, "종료 후")));
@@ -311,20 +316,24 @@ fn 종료한_뒤의_저장_요청은_실패한다() {
 fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let first = block_on(storage.create_note()).unwrap();
-    let second = block_on(storage.create_note()).unwrap();
+    let first = block_on(storage.create_note(None)).unwrap();
+    let second = block_on(storage.create_note(None)).unwrap();
     // 시각 문자열은 밀리초 단위이므로 수정 시각이 구분되도록 간격을 둔다.
     std::thread::sleep(std::time::Duration::from_millis(5));
     block_on(storage.save_note(save_input(&first.id, 0, "나중에 수정"))).unwrap();
 
-    let list = storage.list_notes(NoteView::All, 10, 0).unwrap();
+    let list = storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap();
 
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].id, first.id);
     assert_eq!(list[0].title, "제목 나중에 수정");
     assert_eq!(list[1].id, second.id);
 
-    let limited = storage.list_notes(NoteView::All, 1, 1).unwrap();
+    let limited = storage
+        .list_notes(&ListFilter::view(NoteView::All), 1, 1)
+        .unwrap();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
 
@@ -391,7 +400,7 @@ fn save_doc(storage: &Storage, id: &str, base_revision: i64, doc: String) {
 fn 저장하면_미리보기와_할_일과_마감일이_함께_갱신된다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     save_doc(
         &storage,
@@ -399,7 +408,9 @@ fn 저장하면_미리보기와_할_일과_마감일이_함께_갱신된다() {
         0,
         task_doc("false", r#""2026-12-06""#, "포스터 인쇄"),
     );
-    let summary = &storage.list_notes(NoteView::All, 10, 0).unwrap()[0];
+    let summary = &storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap()[0];
     assert_eq!(summary.preview, "포스터 인쇄");
     assert_eq!(summary.open_tasks, 1);
     assert_eq!(summary.next_due.as_deref(), Some("2026-12-06"));
@@ -411,7 +422,9 @@ fn 저장하면_미리보기와_할_일과_마감일이_함께_갱신된다() {
         1,
         task_doc("true", r#""2026-12-06""#, "포스터 인쇄"),
     );
-    let summary = &storage.list_notes(NoteView::All, 10, 0).unwrap()[0];
+    let summary = &storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap()[0];
     assert_eq!(summary.open_tasks, 0);
     assert_eq!(summary.next_due, None);
 
@@ -422,11 +435,11 @@ fn 저장하면_미리보기와_할_일과_마감일이_함께_갱신된다() {
 fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let plain = block_on(storage.create_note()).unwrap();
-    let task = block_on(storage.create_note()).unwrap();
-    let later = block_on(storage.create_note()).unwrap();
-    let sooner = block_on(storage.create_note()).unwrap();
-    let trashed = block_on(storage.create_note()).unwrap();
+    let plain = block_on(storage.create_note(None)).unwrap();
+    let task = block_on(storage.create_note(None)).unwrap();
+    let later = block_on(storage.create_note(None)).unwrap();
+    let sooner = block_on(storage.create_note(None)).unwrap();
+    let trashed = block_on(storage.create_note(None)).unwrap();
 
     save_doc(&storage, &task.id, 0, task_doc("false", "null", "할 일"));
     save_doc(
@@ -446,7 +459,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
 
     let ids = |view: NoteView| -> Vec<String> {
         storage
-            .list_notes(view, 10, 0)
+            .list_notes(&ListFilter::view(view), 10, 0)
             .unwrap()
             .into_iter()
             .map(|summary| summary.id)
@@ -486,7 +499,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
 fn 휴지통으로_옮긴_메모는_내용이_남아_있고_되돌릴_수_있다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
 
     block_on(storage.trash_note(note.id.clone())).unwrap();
@@ -514,7 +527,7 @@ fn 휴지통으로_옮긴_메모는_내용이_남아_있고_되돌릴_수_있다
 fn 완전히_지우는_것은_휴지통의_메모만_가능하다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     // 휴지통에 없는 메모는 지워지지 않는다.
     let refused = block_on(storage.purge_note(note.id.clone()));
@@ -539,7 +552,7 @@ fn 완전히_지우는_것은_휴지통의_메모만_가능하다() {
 fn 즐겨찾기와_색상은_리비전을_바꾸지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
 
     block_on(storage.set_note_favorite(note.id.clone(), true)).unwrap();
     block_on(storage.set_note_color(note.id.clone(), "butter".into())).unwrap();
@@ -564,9 +577,9 @@ fn 즐겨찾기와_색상은_리비전을_바꾸지_않는다() {
 fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회한다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
-    let open = block_on(storage.create_note()).unwrap();
-    let closed = block_on(storage.create_note()).unwrap();
-    let trashed = block_on(storage.create_note()).unwrap();
+    let open = block_on(storage.create_note(None)).unwrap();
+    let closed = block_on(storage.create_note(None)).unwrap();
+    let trashed = block_on(storage.create_note(None)).unwrap();
     let geometry = WindowGeometry {
         x: -1200,
         y: 80,
@@ -608,5 +621,222 @@ fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회
     // 없는 메모의 창 상태는 저장하지 않는다.
     assert!(block_on(storage.set_note_window_open("없는-id".into(), true)).is_err());
 
+    storage.shutdown();
+}
+
+fn text_doc(text: &str) -> String {
+    format!(
+        r#"{{"type":"doc","content":[{{"type":"paragraph","attrs":{{"checked":null,"due":null}},"content":[{{"type":"text","text":"{text}"}}]}}]}}"#
+    )
+}
+
+fn save_text(storage: &Storage, id: &str, base_revision: i64, title: &str, text: &str) -> i64 {
+    block_on(storage.save_note(SaveNote {
+        id: id.to_string(),
+        base_revision,
+        title: title.to_string(),
+        doc: text_doc(text),
+    }))
+    .unwrap()
+    .revision
+}
+
+fn search(storage: &Storage, query: &str) -> Vec<String> {
+    let filter = ListFilter {
+        view: NoteView::All,
+        folder_id: None,
+        query: Some(query.to_string()),
+    };
+    storage
+        .list_notes(&filter, 50, 0)
+        .unwrap()
+        .into_iter()
+        .map(|summary| summary.title)
+        .collect()
+}
+
+#[test]
+fn 제목과_본문에서_한두_글자_한글도_찾는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = block_on(storage.create_note(None)).unwrap();
+    let b = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &a.id, 0, "장보기", "포스터 20부 인쇄");
+    save_text(
+        &storage,
+        &b.id,
+        0,
+        "Marathon plan",
+        "Sign up before February",
+    );
+
+    assert_eq!(search(&storage, "장"), vec!["장보기"]);
+    assert_eq!(search(&storage, "인쇄"), vec!["장보기"]);
+    // 영문은 대소문자를 가리지 않는다
+    assert_eq!(search(&storage, "FEBRUARY"), vec!["Marathon plan"]);
+    // 앞뒤 공백은 지운다. 빈 검색어는 전체를 돌려준다
+    assert_eq!(search(&storage, "  포스터  ").len(), 1);
+    assert_eq!(search(&storage, "   ").len(), 2);
+    // 특수문자는 글자 그대로 찾는다
+    assert!(search(&storage, "%").is_empty());
+    assert!(search(&storage, "없는 말").is_empty());
+
+    // 본문에서 찾으면 주변 글자를 돌려준다
+    let filter = ListFilter {
+        view: NoteView::All,
+        folder_id: None,
+        query: Some("인쇄".into()),
+    };
+    let found = storage.list_notes(&filter, 10, 0).unwrap();
+    assert_eq!(found[0].snippet.as_deref(), Some("포스터 20부 인쇄"));
+    storage.shutdown();
+}
+
+#[test]
+fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let work = block_on(storage.create_folder("  업무 ".into(), "sky".into())).unwrap();
+    let home = block_on(storage.create_folder("개인".into(), "rose".into())).unwrap();
+    assert_eq!(work.name, "업무");
+    assert!(work.position < home.position);
+
+    let in_folder = block_on(storage.create_note(Some(work.id.clone()))).unwrap();
+    let loose = block_on(storage.create_note(None)).unwrap();
+    assert_eq!(in_folder.folder_id.as_deref(), Some(work.id.as_str()));
+    block_on(storage.set_note_folder(loose.id.clone(), Some(home.id.clone()))).unwrap();
+
+    let in_work = ListFilter {
+        view: NoteView::All,
+        folder_id: Some(work.id.clone()),
+        query: None,
+    };
+    let listed: Vec<String> = storage
+        .list_notes(&in_work, 10, 0)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(listed, vec![in_folder.id.clone()]);
+    let counts: Vec<i64> = storage
+        .list_folders()
+        .unwrap()
+        .iter()
+        .map(|f| f.note_count)
+        .collect();
+    assert_eq!(counts, vec![1, 1]);
+
+    block_on(storage.rename_folder(work.id.clone(), "회사".into())).unwrap();
+    block_on(storage.set_folder_color(work.id.clone(), "sage".into())).unwrap();
+    assert!(block_on(storage.rename_folder(work.id.clone(), "  ".into())).is_err());
+    assert!(block_on(storage.set_folder_color(work.id.clone(), "red".into())).is_err());
+    // 없는 폴더로는 옮기지 않는다
+    assert!(block_on(storage.set_note_folder(loose.id.clone(), Some("없는-id".into()))).is_err());
+
+    block_on(storage.delete_folder(work.id.clone())).unwrap();
+    let kept = storage.get_note(&in_folder.id).unwrap();
+    assert_eq!(kept.folder_id, None);
+    assert_eq!(storage.list_folders().unwrap().len(), 1);
+    // 폴더를 옮겨도 리비전은 그대로다
+    assert_eq!(storage.get_note(&loose.id).unwrap().revision, 0);
+    storage.shutdown();
+}
+
+#[test]
+fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "첫 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
+    save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
+
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].preview, "첫 내용");
+    storage.shutdown();
+}
+
+#[test]
+fn 버전으로_되돌리면_지금_내용을_버전으로_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "처음", "처음 내용");
+    save_text(&storage, &note.id, r1, "나중", "나중 내용");
+    let first = storage.list_note_versions(&note.id).unwrap()[0].clone();
+
+    let restored = block_on(storage.restore_note_version(note.id.clone(), first.id)).unwrap();
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert_eq!(loaded.title, "처음");
+    assert!(loaded.doc.contains("처음 내용"));
+    assert_eq!(loaded.revision, restored.revision);
+    assert_eq!(restored.revision, 3);
+
+    // 되돌리기 직전의 내용이 가장 최근 버전으로 남는다
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].title, "나중");
+    let detail = storage.get_note_version(versions[0].id).unwrap();
+    assert!(detail.doc.contains("나중 내용"));
+    // 검색용 본문도 되돌린 내용으로 바뀐다
+    assert_eq!(search(&storage, "처음 내용"), vec!["처음"]);
+
+    // 다른 메모의 버전으로는 되돌리지 않는다
+    let other = block_on(storage.create_note(None)).unwrap();
+    assert!(block_on(storage.restore_note_version(other.id.clone(), first.id)).is_err());
+    storage.shutdown();
+}
+
+#[test]
+fn 백업을_만들고_목록을_보고_백업으로_되돌린다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "백업 전", "백업할 내용");
+
+    let made = block_on(storage.create_backup()).unwrap();
+    assert!(made.file_name.starts_with("pangnote-"));
+    assert!(storage.backup_dir().join(&made.file_name).is_file());
+    assert!(storage.since_last_backup().unwrap().is_some());
+
+    // 백업 뒤에 바꾸고 지운 내용
+    save_text(&storage, &note.id, r1, "백업 뒤", "바뀐 내용");
+    let later = block_on(storage.create_note(None)).unwrap();
+
+    block_on(storage.restore_backup(made.file_name.clone())).unwrap();
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert_eq!(loaded.title, "백업 전");
+    assert!(matches!(
+        storage.get_note(&later.id),
+        Err(StorageError::NotFound)
+    ));
+
+    // 복원 직전의 내용이 따로 남는다
+    let backups = storage.list_backups().unwrap();
+    assert!(backups.iter().any(|b| b.kind == BackupKind::BeforeRestore));
+    // 복원한 뒤에도 저장이 이어진다
+    save_text(&storage, &note.id, loaded.revision, "복원 뒤", "계속 쓰기");
+    // 이름이 올바르지 않은 파일로는 복원하지 않는다
+    assert!(block_on(storage.restore_backup("../pangnote.db".into())).is_err());
+    storage.shutdown();
+}
+
+#[test]
+fn 백업은_정해진_개수만_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    for _ in 0..(KEEP_BACKUPS + 2) {
+        block_on(storage.create_backup()).unwrap();
+        // 이름의 시각이 밀리초 단위이므로 겹치지 않게 간격을 둔다
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let regular = storage
+        .list_backups()
+        .unwrap()
+        .into_iter()
+        .filter(|b| b.kind == BackupKind::Regular)
+        .count();
+    assert_eq!(regular, KEEP_BACKUPS);
     storage.shutdown();
 }

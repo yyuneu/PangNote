@@ -1,27 +1,38 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import History from "@lucide/svelte/icons/history";
   import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Star from "@lucide/svelte/icons/star";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import NoteEditor from "../NoteEditor.svelte";
   import {
     countNotes,
+    createFolder,
     createNote,
+    deleteFolder,
     describeError,
     getSetting,
+    listFolders,
     listNotes,
     listNoteWindows,
     openNoteWindow,
     purgeNote,
+    renameFolder,
     restoreNote,
+    restoreNoteVersion,
+    setFolderColor,
     setNoteColor,
     setNoteFavorite,
+    setNoteFolder,
     setSetting,
     trashNote,
+    type Folder,
+    type ListFilter,
     type NoteColor,
     type NoteCounts,
     type NoteSummary,
@@ -35,8 +46,10 @@
   import EmptyState from "../ui/EmptyState.svelte";
   import NoteList from "../ui/NoteList.svelte";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import SettingsPanel from "../ui/SettingsPanel.svelte";
   import Sidebar from "../ui/Sidebar.svelte";
   import TitleBar from "../ui/TitleBar.svelte";
+  import VersionHistory from "../ui/VersionHistory.svelte";
 
   let {
     helpOpen,
@@ -53,6 +66,9 @@
   const LIST_LIMIT = 200;
   /** 저장이 이어질 때 목록을 다시 읽기까지 기다리는 시간이다. */
   const REFRESH_DELAY = 300;
+  /** 검색어 입력을 멈춘 뒤 목록을 다시 읽기까지 기다리는 시간이다. */
+  const SEARCH_DELAY = 150;
+  const FOLDER_PREFIX = "folder:";
 
   const VIEW_PLACEHOLDER: Record<NoteView, string> = {
     all: "왼쪽에서 메모를 골라 주세요.",
@@ -63,6 +79,14 @@
   };
 
   let view = $state<NoteView>("all");
+  /** 보고 있는 폴더다. 폴더를 보는 동안 view는 all이다. */
+  let folderId = $state<string | null>(null);
+  let folders = $state<Folder[]>([]);
+  let query = $state("");
+  /** 목록에 반영한 검색어다. 입력이 바뀔 때마다 읽지 않고 멈췄을 때 한 번 읽는다. */
+  let appliedQuery = $state("");
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let searchInput = $state<HTMLInputElement | null>(null);
   let notes = $state<NoteSummary[]>([]);
   let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0, trash: 0 });
   let currentId = $state<string | null>(null);
@@ -80,6 +104,13 @@
   let starButton = $state<HTMLButtonElement | null>(null);
   /** 완전히 지울지 묻고 있는 메모다. */
   let purgeTarget = $state<NoteSummary | null>(null);
+  /** 지울지 묻고 있는 폴더다. */
+  let folderTarget = $state<Folder | null>(null);
+  let folderMenuOpen = $state(false);
+  let versionsOpen = $state(false);
+  let settingsOpen = $state(false);
+  /** 버전으로 되돌린 뒤 편집기를 새로 불러오기 위한 번호다. */
+  let editorEpoch = $state(0);
 
   /** 목록 요청이 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
   let refreshToken = 0;
@@ -89,6 +120,13 @@
   const isDetached = $derived(currentId !== null && detached.includes(currentId));
   const inTrash = $derived(view === "trash");
   const noNotesAtAll = $derived(ready && view === "all" && counts.all === 0);
+  /** 사이드바에서 선택된 항목이다. */
+  const selectedKey = $derived(folderId === null ? view : FOLDER_PREFIX + folderId);
+  const currentFolder = $derived(folders.find((folder) => folder.id === current?.folderId) ?? null);
+  /** 대화 상자가 열려 있으면 단축키를 받지 않는다. */
+  const modalOpen = $derived(
+    helpOpen || purgeTarget !== null || folderTarget !== null || versionsOpen || settingsOpen,
+  );
 
   export function focusEditor(): void {
     noteEditor?.focus();
@@ -107,12 +145,15 @@
    */
   async function refresh(keepCurrent: boolean): Promise<void> {
     const token = ++refreshToken;
-    const requestedView = view;
-    const [list, nextCounts] = await Promise.all([
-      listNotes(requestedView, LIST_LIMIT, 0),
+    const filter: ListFilter = { view, folderId, query: query.trim() || null };
+    appliedQuery = filter.query ?? "";
+    const [list, nextCounts, nextFolders] = await Promise.all([
+      listNotes(filter, LIST_LIMIT, 0),
       countNotes(),
+      listFolders(),
     ]);
-    if (token !== refreshToken || requestedView !== view) return;
+    folders = nextFolders;
+    if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId) return;
 
     if (keepCurrent && currentId !== null && !list.some((note) => note.id === currentId)) {
       const index = notes.findIndex((note) => note.id === currentId);
@@ -212,24 +253,140 @@
     if (moved) refresh(false).catch(report);
   }
 
-  async function selectView(next: NoteView): Promise<void> {
-    if (next === view) return;
+  /** 보기나 폴더를 고른다. 폴더는 `folder:{id}` 형식이다. */
+  async function selectView(key: string): Promise<void> {
+    if (key === selectedKey) return;
+    const nextFolder = key.startsWith(FOLDER_PREFIX) ? key.slice(FOLDER_PREFIX.length) : null;
     const moved = await afterFlush(async () => {
-      view = next;
+      view = nextFolder === null ? (key as NoteView) : "all";
+      folderId = nextFolder;
       currentId = null;
       notes = [];
     });
     if (moved) refresh(false).catch(report);
   }
 
+  /**
+   * 검색어 입력을 멈추면 목록을 다시 읽는다. 결과에 따라 편집하는 메모가 바뀔 수 있으므로 먼저 저장한다.
+   */
+  function scheduleSearch(): void {
+    clearTimeout(searchTimer);
+    if (query.trim() === appliedQuery) return;
+    searchTimer = setTimeout(() => {
+      void (async () => {
+        if (!(await flushCurrent())) {
+          error = UNSAVED_MESSAGE;
+          return;
+        }
+        await refresh(false);
+      })().catch(report);
+    }, SEARCH_DELAY);
+  }
+
+  $effect(() => {
+    void query;
+    untrack(scheduleSearch);
+  });
+
+  function focusSearch(): void {
+    searchInput?.focus();
+    searchInput?.select();
+  }
+
+  /** 새 메모를 만든다. 폴더를 보고 있으면 그 폴더에 만든다. 빈 메모는 검색에 걸리지 않으므로 검색을 지운다. */
   async function newNote(): Promise<void> {
     const created = await afterFlush(async () => {
-      const note = await createNote();
+      const note = await createNote(view === "all" ? folderId : null);
+      if (view !== "all") folderId = null;
       view = "all";
+      query = "";
       currentId = note.id;
       await refresh(false);
     });
     if (created) await showHelpOnFirstRun();
+  }
+
+  async function addFolder(name: string, color: NoteColor): Promise<void> {
+    try {
+      await createFolder(name, color);
+      folders = await listFolders();
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function renameFolderAction(id: string, name: string): Promise<void> {
+    try {
+      await renameFolder(id, name);
+      folders = await listFolders();
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function colorFolder(id: string, color: NoteColor): Promise<void> {
+    try {
+      await setFolderColor(id, color);
+      folders = folders.map((folder) => (folder.id === id ? { ...folder, color } : folder));
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  /** 폴더를 지운다. 폴더에 있던 메모는 폴더 없이 남는다. */
+  async function deleteFolderConfirmed(): Promise<void> {
+    const target = folderTarget;
+    folderTarget = null;
+    if (target === null) return;
+    try {
+      await deleteFolder(target.id);
+      if (folderId === target.id) {
+        folderId = null;
+        currentId = null;
+      }
+      await refresh(folderId !== null);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function moveToFolder(next: string | null): Promise<void> {
+    if (current === null || current.folderId === next) return;
+    const { id } = current;
+    try {
+      await setNoteFolder(id, next);
+      patchSummary(id, { folderId: next });
+      await refresh(true);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  async function openVersions(): Promise<void> {
+    if (current === null || isDetached) return;
+    // 지금 내용이 버전 목록과 비교되도록 저장을 마친 뒤에 연다.
+    await afterFlush(async () => {
+      versionsOpen = true;
+    });
+  }
+
+  /** 버전으로 되돌린다. 저장소가 지금 내용을 버전으로 남긴 뒤 바꾸므로 편집기를 새로 불러온다. */
+  async function restoreVersion(versionId: number): Promise<void> {
+    if (currentId === null) return;
+    const id = currentId;
+    await afterFlush(async () => {
+      await restoreNoteVersion(id, versionId);
+      versionsOpen = false;
+      editorEpoch += 1;
+      await refresh(true);
+    });
+  }
+
+  async function openSettings(): Promise<void> {
+    // 백업이 지금 내용을 담도록 저장을 마친 뒤에 연다.
+    await afterFlush(async () => {
+      settingsOpen = true;
+    });
   }
 
   async function toggleFavorite(): Promise<void> {
@@ -322,10 +479,13 @@
     if (action === null || action === "help") return;
     event.preventDefault();
     // 키를 누르고 있어도 한 번만 실행한다. 안내나 확인 창이 열려 있는 동안에는 받지 않는다.
-    if (event.repeat || helpOpen || purgeTarget !== null) return;
+    if (event.repeat || modalOpen) return;
     switch (action) {
       case "new-note":
         void newNote();
+        break;
+      case "search":
+        focusSearch();
         break;
       case "save":
         void flushCurrent();
@@ -373,9 +533,13 @@
       }),
     );
 
+    // 백업으로 되돌리면 모든 내용이 바뀌므로 화면을 처음부터 다시 불러온다.
+    keep(listen("data-restored", () => location.reload()));
+
     return () => {
       disposed = true;
       clearTimeout(refreshTimer);
+      clearTimeout(searchTimer);
       window.removeEventListener("keydown", onKeydown);
       for (const stop of stops) stop();
     };
@@ -386,7 +550,20 @@
   <TitleBar />
 
   <div class="panes">
-    <Sidebar {view} {counts} {busy} onselect={selectView} onnew={newNote} {onhelp} />
+    <Sidebar
+      selected={selectedKey}
+      {counts}
+      {folders}
+      {busy}
+      onselect={selectView}
+      onnew={newNote}
+      {onhelp}
+      onsettings={openSettings}
+      oncreatefolder={addFolder}
+      onrenamefolder={renameFolderAction}
+      oncolorfolder={colorFolder}
+      ondeletefolder={(folder) => (folderTarget = folder)}
+    />
 
     {#if loadFailed}
       <div class="notice">
@@ -402,7 +579,16 @@
         <EmptyState oncreate={newNote} disabled={busy} />
       </div>
     {:else}
-      <NoteList {notes} {view} selectedId={currentId} onselect={selectNote} />
+      <NoteList
+        {notes}
+        {view}
+        selectedId={currentId}
+        inFolder={folderId !== null}
+        limit={LIST_LIMIT}
+        bind:query
+        bind:searchInput
+        onselect={selectNote}
+      />
 
       <section class="editor-pane" data-note-color={current?.color ?? "lavender"}>
         {#if error}
@@ -410,7 +596,9 @@
         {/if}
 
         {#if current === null}
-          <p class="placeholder" in:fadeIn>{VIEW_PLACEHOLDER[view]}</p>
+          <p class="placeholder" in:fadeIn>
+            {appliedQuery !== "" ? "검색어를 바꾸거나 지워 보세요." : folderId !== null ? "폴더에 메모를 만들거나 옮겨 보세요." : VIEW_PLACEHOLDER[view]}
+          </p>
         {:else}
           <header class="note-head">
             {#if inTrash}
@@ -430,7 +618,46 @@
                 </button>
               </div>
             {:else}
-              <span class="color-chip" aria-hidden="true"></span>
+              <!-- 시안에서 메모가 속한 묶음의 이름이 놓이는 자리다. 누르면 메모를 다른 폴더로 옮긴다. -->
+              <div class="folder-pick">
+                <button
+                  type="button"
+                  class="folder-chip"
+                  data-help="folder-pick"
+                  aria-haspopup="menu"
+                  aria-expanded={folderMenuOpen}
+                  title="폴더 옮기기"
+                  onclick={() => (folderMenuOpen = !folderMenuOpen)}
+                >
+                  {#if currentFolder}
+                    <span class="chip-swatch" data-note-color={currentFolder.color} aria-hidden="true"></span>
+                    <span class="chip-name">{currentFolder.name}</span>
+                  {:else}
+                    <span class="chip-swatch empty" aria-hidden="true"></span>
+                    <span class="chip-name muted">폴더 없음</span>
+                  {/if}
+                </button>
+                <div class="folder-menu">
+                  <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
+                    <div class="menu-label">폴더로 옮기기</div>
+                    <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
+                      <span class="chip-swatch empty" aria-hidden="true"></span>
+                      <span class="menu-name">폴더 없음</span>
+                      {#if current.folderId === null}<Check size={15} />{/if}
+                    </button>
+                    {#each folders as folder (folder.id)}
+                      <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
+                        <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
+                        <span class="menu-name">{folder.name}</span>
+                        {#if current.folderId === folder.id}<Check size={15} />{/if}
+                      </button>
+                    {/each}
+                    {#if folders.length === 0}
+                      <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
+                    {/if}
+                  </PopoverMenu>
+                </div>
+              </div>
               <div class="head-actions">
                 <button
                   type="button"
@@ -472,6 +699,16 @@
                     <div class="menu-separator"></div>
                     <button
                       type="button"
+                      class="menu-item"
+                      role="menuitem"
+                      disabled={busy || isDetached}
+                      onclick={openVersions}
+                    >
+                      <History size={16} />
+                      버전 기록
+                    </button>
+                    <button
+                      type="button"
                       class="menu-item danger"
                       role="menuitem"
                       disabled={busy || isDetached}
@@ -494,7 +731,7 @@
               </button>
             </div>
           {:else}
-            {#key `${current.id}:${inTrash}`}
+            {#key `${current.id}:${inTrash}:${editorEpoch}`}
               <!-- 다른 메모를 고르면 새 내용이 제자리에서 짧게 나타난다. 글씨가 움직이지 않는다. -->
               <div class="editor-swap" in:fadeIn>
                 <NoteEditor
@@ -520,6 +757,29 @@
     onconfirm={purgeConfirmed}
     oncancel={() => (purgeTarget = null)}
   />
+{/if}
+
+{#if folderTarget}
+  <ConfirmDialog
+    title="폴더를 삭제할까요?"
+    message={`"${folderTarget.name}" 폴더만 지워져요. 폴더에 있던 메모는 지워지지 않고 모든 메모에 남아요.`}
+    confirmLabel="폴더 삭제"
+    onconfirm={deleteFolderConfirmed}
+    oncancel={() => (folderTarget = null)}
+  />
+{/if}
+
+{#if versionsOpen && current}
+  <VersionHistory
+    noteId={current.id}
+    noteColor={current.color}
+    onrestore={restoreVersion}
+    onclose={() => (versionsOpen = false)}
+  />
+{/if}
+
+{#if settingsOpen}
+  <SettingsPanel onclose={() => (settingsOpen = false)} />
 {/if}
 
 <style>
@@ -551,15 +811,6 @@
     min-height: 0;
   }
 
-  /* 메모의 색이 바뀌면 색 점이 부드럽게 바뀐다. */
-  .color-chip {
-    transition:
-      background-color 300ms var(--pn-ease-soft),
-      border-color 300ms var(--pn-ease-soft);
-  }
-
-
-
   .blank {
     display: flex;
     flex: 1;
@@ -576,13 +827,85 @@
     padding: 14px 20px 0 28px;
   }
 
-  /* 시안에서 노트북 이름이 놓이는 자리다. 노트북이 생기기 전까지는 메모의 색상만 표시한다. */
-  .color-chip {
-    width: 14px;
-    height: 14px;
+  .folder-pick {
+    position: relative;
+    min-width: 0;
+  }
+
+  /* 메모가 놓인 폴더다. 글자 크기와 높이가 늘 같아 폴더를 바꿔도 머리띠가 움직이지 않는다. */
+  .folder-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 240px;
+    height: 30px;
+    padding: 0 10px 0 9px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--pn-text-subtle);
+    font-size: 13.5px;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      border-color 200ms var(--pn-ease-soft);
+  }
+
+  .folder-chip:hover,
+  .folder-chip[aria-expanded="true"] {
+    border-color: var(--pn-border);
+    background: var(--pn-hover);
+  }
+
+  .chip-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--pn-text);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip-name.muted {
+    color: var(--pn-text-subtle);
+    font-weight: 400;
+  }
+
+  .chip-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
     border: 1px solid var(--note-line);
     border-radius: 4px;
     background: var(--note-dot);
+    transition: background-color 300ms var(--pn-ease-soft);
+  }
+
+  .chip-swatch.empty {
+    border: 1.5px dashed var(--pn-text-secondary);
+    background: transparent;
+  }
+
+  /* 폴더 메뉴는 버튼의 왼쪽에 맞춰 연다. */
+  .folder-menu :global(.menu) {
+    right: auto;
+    left: 0;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .menu-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .menu-hint {
+    margin: 0;
+    padding: 4px 10px 8px;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
   }
 
   .head-actions {

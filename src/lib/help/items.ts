@@ -42,6 +42,28 @@ export const HELP_ITEMS: HelpItem[] = [
     side: true,
   },
   {
+    target: "folders",
+    name: "폴더",
+    description: "메모를 묶어 둬요. +로 만들고 …로 바꿔요",
+    side: true,
+  },
+  {
+    target: "search",
+    name: "검색",
+    description: "제목과 본문에서 찾아요",
+    keys: "Ctrl+K",
+  },
+  {
+    target: "folder-pick",
+    name: "폴더 옮기기",
+    description: "메모를 다른 폴더로 옮겨요",
+  },
+  {
+    target: "settings",
+    name: "설정",
+    description: "자동 실행, 백업과 복원",
+  },
+  {
     target: "pin",
     name: "항상 위에",
     description: "다른 창 위에 고정해요",
@@ -59,13 +81,19 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "more",
     name: "더보기",
-    description: "메모 색상, 휴지통으로 이동",
+    description: "메모 색상, 버전 기록, 휴지통",
   },
   {
     target: "help",
     name: "사용법",
     description: "언제든 다시 볼 수 있어요",
     keys: "F1",
+  },
+  {
+    target: "text-style",
+    name: "글자 크기",
+    description: "본문과 제목 1 · 2 · 3",
+    keys: "Ctrl+Alt+0~3",
   },
   {
     target: "checkbox",
@@ -111,7 +139,6 @@ export const EXTRA_SHORTCUTS: ShortcutItem[] = [
   { name: "같은 문단 안에서 줄바꿈", keys: "Shift+Enter" },
   { name: "취소선", keys: "Ctrl+Shift+X" },
   { name: "실행 취소 / 다시 실행", keys: "Ctrl+Z / Ctrl+Y" },
-  { name: "제목 1 · 2 · 3", keys: "Ctrl+Alt+1~3" },
   { name: "메모 창 닫기", keys: "Ctrl+W" },
   { name: "사용법 다시 보기", keys: "F1" },
 ];

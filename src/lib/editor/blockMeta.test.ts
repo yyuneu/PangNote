@@ -393,9 +393,14 @@ describe("화면 표시", () => {
     const gutter = block(0).querySelector<HTMLElement>(".pn-gutter");
     expect(gutter?.contentEditable).toBe("false");
     expect(gutter?.querySelector(".pn-check")?.getAttribute("aria-checked")).toBe("false");
-    expect(gutter?.querySelector(".pn-due-date")?.textContent).toBe("12월 6일 (일)");
-    expect(gutter?.querySelector(".pn-dday")?.textContent).toBe("D-7");
-    expect(gutter?.querySelector<HTMLElement>(".pn-due")?.dataset.state).toBe("upcoming");
+    // 마감일은 본문 뒤의 편집할 수 없는 영역에 있다. 본문 앞에는 체크박스만 있다.
+    expect(gutter?.querySelector(".pn-due")).toBeNull();
+    const trail = block(0).querySelector<HTMLElement>(".pn-trail");
+    expect(trail?.contentEditable).toBe("false");
+    expect(block(0).lastElementChild).toBe(trail);
+    expect(trail?.querySelector(".pn-due-date")?.textContent).toBe("12월 6일 (일)");
+    expect(trail?.querySelector(".pn-dday")?.textContent).toBe("D-7");
+    expect(trail?.querySelector<HTMLElement>(".pn-due")?.dataset.state).toBe("upcoming");
     // 본문에는 입력한 글자만 있다.
     expect(block(0).querySelector(".pn-content")?.textContent).toBe("할 일");
   });
@@ -668,6 +673,75 @@ describe("서식 단축키", () => {
     expect(content?.[0]).toMatchObject({ text: "취소할", marks: [{ type: "strike" }] });
     expect(content?.[1]).toMatchObject({ text: " 내용" });
     expect(content?.[1].marks).toBeUndefined();
+  });
+});
+
+describe("제목으로 바꾸기", () => {
+  it("일반 문단은 제목으로 바꾸고 다시 본문으로 되돌린다", () => {
+    setup([paragraph("제목이 될 문단")]);
+    placeCursor(0, 2);
+    editor.commands.setHeading({ level: 2 });
+    expect(editor.state.doc.firstChild?.type.name).toBe("heading");
+    editor.commands.setParagraph();
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+  });
+
+  it("체크박스나 마감일이 있는 문단은 제목으로 바꾸지 않는다", () => {
+    setup([paragraph("할 일", { checked: false }), paragraph("마감", { due: "2026-12-04" })]);
+    const before = paragraphs();
+
+    placeCursor(0, 1);
+    editor.commands.setHeading({ level: 1 });
+    press("Mod-Alt-2");
+    placeCursor(1, 1);
+    editor.commands.setHeading({ level: 3 });
+    editor.commands.setCodeBlock();
+
+    expect(paragraphs()).toEqual(before);
+    expect(editor.state.doc.childCount).toBe(2);
+  });
+
+  it("체크박스 문단에 본문 단축키를 눌러도 체크박스가 사라지지 않는다", () => {
+    setup([paragraph("할 일", { checked: true, due: "2026-12-04" })]);
+    placeCursor(0, 1);
+    press("Mod-Alt-0");
+    expect(paragraphs()[0]).toMatchObject({ checked: true, due: "2026-12-04" });
+  });
+
+  it("체크박스 문단의 맨 앞에서 # 과 공백을 입력해도 제목으로 바뀌지 않는다", () => {
+    setup([paragraph("#할 일", { checked: false }), paragraph("#보통")]);
+    const type = (index: number) => {
+      placeCursor(index, 1);
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (handler) =>
+        handler(editor.view, from, to, " ", () => editor.state.tr.insertText(" ", from, to)),
+      );
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(" ", from, to));
+    };
+    type(1);
+    expect(editor.state.doc.child(1).type.name).toBe("heading");
+    type(0);
+    expect(editor.state.doc.child(0).type.name).toBe("paragraph");
+    // 입력한 공백은 글자로 남는다.
+    expect(paragraphs()[0]).toMatchObject({ checked: false, text: "# 할 일" });
+  });
+
+  it("체크박스 문단도 목록으로 감싸고 꺼낼 수 있다", () => {
+    setup([paragraph("할 일", { checked: false })]);
+    placeCursor(0, 1);
+    editor.commands.toggleBulletList();
+    expect(editor.state.doc.firstChild?.type.name).toBe("bulletList");
+    editor.commands.toggleBulletList();
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+    expect(paragraphs()[0]).toMatchObject({ checked: false, text: "할 일" });
+  });
+
+  it("여러 문단을 함께 바꿀 때 체크박스 문단이 섞여 있으면 바꾸지 않는다", () => {
+    setup([paragraph("보통"), paragraph("할 일", { checked: false })]);
+    editor.commands.setTextSelection({ from: 1, to: editor.state.doc.content.size - 1 });
+    editor.commands.setHeading({ level: 1 });
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+    expect(paragraphs()[1].checked).toBe(false);
   });
 });
 

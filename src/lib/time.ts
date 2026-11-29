@@ -34,3 +34,9 @@ export function formatUpdatedAt(iso: string, now: Date = new Date()): string {
   if (date.getFullYear() === now.getFullYear()) return `${monthDay} ${formatClock(date)}`;
   return `${date.getFullYear()}년 ${monthDay}`;
 }
+
+/** 날짜와 시각을 모두 표시한다. 버전과 백업처럼 정확한 시점이 필요한 곳에 쓴다. 예: `2026년 1월 26일 오후 6:40` */
+export function formatDateTime(date: Date): string {
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 ${formatClock(date)}`;
+}

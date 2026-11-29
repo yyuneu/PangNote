@@ -38,7 +38,7 @@ fn crash_child_writer() {
         return;
     };
     let storage = Storage::open(Path::new(&db_path)).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     let mut out = std::io::stdout();
     writeln!(out, "NOTE {}", note.id).unwrap();
     out.flush().unwrap();

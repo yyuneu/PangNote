@@ -6,6 +6,8 @@ use serde_json::Value;
 
 /// 미리보기에 담는 최대 글자 수다.
 const PREVIEW_CHARS: usize = 120;
+/// 검색용 본문에 담는 최대 글자 수다. 아주 긴 메모가 검색을 느리게 하지 않도록 상한을 둔다.
+const SEARCH_TEXT_CHARS: usize = 200_000;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DocIndex {
@@ -15,6 +17,8 @@ pub struct DocIndex {
     pub open_tasks: i64,
     /// 완료하지 않은 문단의 마감일 가운데 가장 이른 날짜다. `YYYY-MM-DD` 형식이다.
     pub next_due: Option<String>,
+    /// 검색에 쓰는 본문 전체의 글자다. 블록 사이와 연속된 공백은 공백 하나로 바꾼다.
+    pub text: String,
 }
 
 /// 문서를 한 번 훑어 미리보기, 남은 할 일의 수, 가장 이른 마감일을 구한다.
@@ -22,25 +26,56 @@ pub struct DocIndex {
 pub fn index_doc(doc: &str) -> DocIndex {
     let mut index = DocIndex::default();
     if let Ok(root) = serde_json::from_str::<Value>(doc) {
-        let mut preview = Preview::default();
-        walk(&root, &mut index, &mut preview);
-        index.preview = preview.text;
+        let mut texts = Texts {
+            preview: Preview::with_limit(PREVIEW_CHARS),
+            search: Preview::with_limit(SEARCH_TEXT_CHARS),
+        };
+        walk(&root, &mut index, &mut texts);
+        index.preview = texts.preview.text;
+        index.text = texts.search.text;
     }
     index
 }
 
-#[derive(Default)]
+/// 미리보기와 검색용 본문을 한 번 훑으며 함께 만든다.
+struct Texts {
+    preview: Preview,
+    search: Preview,
+}
+
+impl Texts {
+    fn push(&mut self, text: &str) {
+        self.preview.push(text);
+        self.search.push(text);
+    }
+
+    fn separate(&mut self) {
+        self.preview.separate();
+        self.search.separate();
+    }
+}
+
 struct Preview {
     text: String,
     chars: usize,
+    limit: usize,
     /// 다음 글자 앞에 공백을 넣어야 하는지 여부다.
     pending_space: bool,
 }
 
 impl Preview {
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            text: String::new(),
+            chars: 0,
+            limit,
+            pending_space: false,
+        }
+    }
+
     fn push(&mut self, text: &str) {
         for ch in text.chars() {
-            if self.chars >= PREVIEW_CHARS {
+            if self.chars >= self.limit {
                 return;
             }
             if ch.is_whitespace() {
@@ -62,7 +97,7 @@ impl Preview {
     }
 }
 
-fn walk(node: &Value, index: &mut DocIndex, preview: &mut Preview) {
+fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
     let Some(object) = node.as_object() else {
         return;
     };
@@ -179,6 +214,18 @@ mod tests {
             paragraph(r#"{"checked":null,"due":"잘못된 값"}"#, "라"),
         ]));
         assert_eq!(index.next_due.as_deref(), Some("2026-12-01"));
+    }
+
+    #[test]
+    fn 검색용_본문은_미리보기보다_길게_모두_담는다() {
+        let long = "가".repeat(500);
+        let index = index_doc(&doc(&[
+            paragraph(r#"{"checked":null}"#, &long),
+            paragraph(r#"{"checked":null}"#, "끝 문장"),
+        ]));
+        assert_eq!(index.preview.chars().count(), PREVIEW_CHARS);
+        assert!(index.text.ends_with(" 끝 문장"));
+        assert_eq!(index.text.chars().count(), 500 + 1 + 4);
     }
 
     #[test]

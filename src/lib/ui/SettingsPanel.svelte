@@ -1,0 +1,644 @@
+<script lang="ts">
+  import DatabaseBackup from "@lucide/svelte/icons/database-backup";
+  import Folder from "@lucide/svelte/icons/folder";
+  import Info from "@lucide/svelte/icons/info";
+  import Keyboard from "@lucide/svelte/icons/keyboard";
+  import Menu from "@lucide/svelte/icons/menu";
+  import Settings from "@lucide/svelte/icons/settings";
+  import X from "@lucide/svelte/icons/x";
+  import { onMount } from "svelte";
+
+  import { EXTRA_SHORTCUTS, HELP_ITEMS } from "../help/items";
+  import {
+    appInfo,
+    createBackup,
+    describeError,
+    getAutostart,
+    listBackups,
+    restoreBackup,
+    setAutostart,
+    type AppInfo,
+    type BackupInfo,
+  } from "../ipc/notes";
+  import { enter } from "../motion/enter";
+  import { SlidingIndicator } from "../motion/slidingIndicator";
+  import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
+  import { formatDateTime } from "../time";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import Toggle from "./Toggle.svelte";
+
+  let { onclose }: { onclose: () => void } = $props();
+
+  const SECTIONS = [
+    { id: "general", label: "일반", icon: Menu },
+    { id: "shortcuts", label: "단축키", icon: Keyboard },
+    { id: "backup", label: "백업", icon: DatabaseBackup },
+    { id: "about", label: "정보", icon: Info },
+  ] as const;
+  type SectionId = (typeof SECTIONS)[number]["id"];
+
+  /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
+  const SHORTCUTS = [
+    ...HELP_ITEMS.filter((item) => item.keys).map((item) => ({ name: item.name, keys: item.keys ?? "" })),
+    ...EXTRA_SHORTCUTS,
+  ].filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index);
+
+  let section = $state<SectionId>("general");
+  let info = $state<AppInfo | null>(null);
+  let autostart = $state<boolean | null>(null);
+  let backups = $state<BackupInfo[] | null>(null);
+  let working = $state(false);
+  let message = $state<string | null>(null);
+  let error = $state<string | null>(null);
+  let restoreTarget = $state<BackupInfo | null>(null);
+
+  let dialog: HTMLElement;
+  let nav: HTMLElement;
+  let indicator: HTMLElement;
+  let slider: SlidingIndicator | undefined;
+  let placed: SectionId | undefined;
+
+  const regular = $derived(backups?.filter((backup) => backup.kind === "regular") ?? []);
+  const lastBackup = $derived(regular[0] ?? null);
+
+  function report(cause: unknown): void {
+    message = null;
+    error = describeError(cause);
+  }
+
+  function formatSize(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+  }
+
+  function choose(next: SectionId): void {
+    section = next;
+    message = null;
+    error = null;
+  }
+
+  async function toggleAutostart(next: boolean): Promise<void> {
+    const before = autostart;
+    autostart = next;
+    error = null;
+    try {
+      await setAutostart(next);
+    } catch (cause) {
+      autostart = before;
+      report(cause);
+    }
+  }
+
+  async function backupNow(): Promise<void> {
+    if (working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      await createBackup();
+      backups = await listBackups();
+      message = "백업을 만들었어요.";
+    } catch (cause) {
+      report(cause);
+    } finally {
+      working = false;
+    }
+  }
+
+  /** 백업으로 되돌린다. 성공하면 저장소가 알리고 메모 관리 창이 처음부터 다시 불러온다. */
+  async function restoreConfirmed(): Promise<void> {
+    const target = restoreTarget;
+    restoreTarget = null;
+    if (target === null || working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      await restoreBackup(target.fileName);
+    } catch (cause) {
+      report(cause);
+      backups = await listBackups().catch(() => backups);
+    } finally {
+      working = false;
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    // 확인 창이 열려 있으면 그 창이 Esc를 받는다.
+    if (event.key === "Escape" && restoreTarget === null) {
+      event.preventDefault();
+      event.stopPropagation();
+      onclose();
+    }
+  }
+
+  $effect(() => {
+    const created = new SlidingIndicator(nav, indicator, "both");
+    slider = created;
+    return () => {
+      created.destroy();
+      slider = undefined;
+    };
+  });
+
+  $effect(() => {
+    const current = section;
+    const changed = placed !== undefined && placed !== current;
+    placed = current;
+    slider?.place(`[data-section="${current}"]`, changed ? "select" : "instant");
+  });
+
+  onMount(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.focus();
+    window.addEventListener("keydown", onKeydown, true);
+    void Promise.all([appInfo(), getAutostart(), listBackups()])
+      .then(([nextInfo, nextAutostart, nextBackups]) => {
+        info = nextInfo;
+        autostart = nextAutostart;
+        backups = nextBackups;
+      })
+      .catch(report);
+    return () => {
+      window.removeEventListener("keydown", onKeydown, true);
+      previousFocus?.focus();
+    };
+  });
+</script>
+
+<!-- 시안의 설정 창이다. 왼쪽에서 항목을 고르면 오른쪽 내용이 바뀐다. 실제로 동작하는 항목만 둔다. -->
+<div class="backdrop" in:fadeSoft={{ duration: 200 }} out:fadeSoft>
+  <div
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-title"
+    tabindex="-1"
+    bind:this={dialog}
+    in:popIn={{ y: 14, scale: 0.94, duration: 360 }}
+    out:popOut={{ scale: 0.96 }}
+  >
+    <aside class="side">
+      <h2 id="settings-title">
+        <Settings size={20} />
+        설정
+      </h2>
+      <nav class="sections" aria-label="설정 항목" bind:this={nav}>
+        <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
+        {#each SECTIONS as item (item.id)}
+          {@const Icon = item.icon}
+          <button
+            type="button"
+            class="section"
+            data-section={item.id}
+            aria-current={section === item.id ? "page" : undefined}
+            onclick={() => choose(item.id)}
+          >
+            <span class="content">
+              <Icon size={18} />
+              {item.label}
+            </span>
+          </button>
+        {/each}
+      </nav>
+    </aside>
+
+    <div class="main">
+      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+        <X size={18} />
+      </button>
+
+      {#key section}
+        <div class="page" in:fadeIn>
+          {#if section === "general"}
+            <h3>일반</h3>
+            <div class="row" use:enter={{ index: 0 }}>
+              <div class="label">
+                <strong>앱 시작 시 실행</strong>
+                <span>
+                  {#if info && !info.autostartManaged}
+                    개발 중에는 시작 프로그램에 등록하지 않아요.
+                  {:else}
+                    Windows를 켜면 pangnote를 자동으로 실행해요. 띄워 둔 메모도 함께 나타나요.
+                  {/if}
+                </span>
+              </div>
+              <Toggle
+                checked={autostart ?? false}
+                disabled={autostart === null || (info !== null && !info.autostartManaged)}
+                label="앱 시작 시 실행"
+                onchange={(next) => void toggleAutostart(next)}
+              />
+            </div>
+            <div class="row" use:enter={{ index: 1 }}>
+              <div class="label">
+                <strong>자동 저장</strong>
+                <span>입력하는 내용을 바로 저장해요. 끌 수 없어요.</span>
+              </div>
+              <span class="always">항상 켜짐</span>
+            </div>
+          {:else if section === "shortcuts"}
+            <h3>단축키</h3>
+            <ul class="keys">
+              {#each SHORTCUTS as item, index (item.name)}
+                <li use:enter={{ index: Math.min(index, 8) }}>
+                  <span>{item.name}</span>
+                  <kbd class="pn-kbd">{item.keys}</kbd>
+                </li>
+              {/each}
+            </ul>
+          {:else if section === "backup"}
+            <h3>백업</h3>
+            <div class="row" use:enter={{ index: 0 }}>
+              <div class="label">
+                <strong>자동 백업</strong>
+                <span>
+                  하루에 한 번 자동으로 만들고 최근 7개를 남겨요.
+                  {#if backups !== null}
+                    {lastBackup ? `마지막 백업: ${formatDateTime(new Date(lastBackup.createdMs))}` : "아직 백업이 없어요."}
+                  {/if}
+                </span>
+              </div>
+              <button type="button" class="pn-button" disabled={working} onclick={backupNow}>지금 백업</button>
+            </div>
+
+            <div class="block" use:enter={{ index: 1 }}>
+              <strong class="block-title">백업으로 되돌리기</strong>
+              {#if backups === null}
+                <p class="muted">백업을 불러오고 있어요.</p>
+              {:else if backups.length === 0}
+                <p class="muted">되돌릴 백업이 없어요.</p>
+              {:else}
+                <ul class="backups">
+                  {#each backups as backup (backup.fileName)}
+                    <li in:popIn={{ y: -4, scale: 0.98 }} out:popOut={{ y: 0, scale: 0.98 }}>
+                      <span class="backup-when">{formatDateTime(new Date(backup.createdMs))}</span>
+                      <span class="backup-kind" class:before={backup.kind === "beforeRestore"}>
+                        {backup.kind === "beforeRestore" ? "복원 전" : "백업"}
+                      </span>
+                      <span class="backup-size">{formatSize(backup.size)}</span>
+                      <button
+                        type="button"
+                        class="pn-button small"
+                        disabled={working}
+                        onclick={() => (restoreTarget = backup)}
+                      >
+                        되돌리기
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+
+            <div class="block" use:enter={{ index: 2 }}>
+              <strong class="block-title">저장 위치</strong>
+              <div class="path">
+                <Folder size={16} />
+                <span>{info?.backupDir ?? ""}</span>
+              </div>
+            </div>
+          {:else}
+            <h3>정보</h3>
+            <div class="about" use:enter={{ index: 0 }}>
+              <strong>pangnote</strong>
+              <span class="muted">버전 {info?.version ?? ""}</span>
+            </div>
+            <p class="text" use:enter={{ index: 1 }}>
+              모든 메모는 이 PC에만 저장돼요. 인터넷에 연결하지 않고, 어디로도 보내지 않아요.
+            </p>
+            <div class="block" use:enter={{ index: 2 }}>
+              <strong class="block-title">백업 위치</strong>
+              <div class="path">
+                <Folder size={16} />
+                <span>{info?.backupDir ?? ""}</span>
+              </div>
+            </div>
+          {/if}
+
+          {#if error}
+            <p class="error" role="alert" in:popIn={{ y: -4 }}>{error}</p>
+          {:else if message}
+            <p class="done" role="status" in:popIn={{ y: -4 }}>{message}</p>
+          {/if}
+        </div>
+      {/key}
+    </div>
+  </div>
+</div>
+
+{#if restoreTarget}
+  <ConfirmDialog
+    title="이 백업으로 되돌릴까요?"
+    message={`${formatDateTime(new Date(restoreTarget.createdMs))} 백업의 내용으로 모두 바뀌어요. 지금 내용은 '복원 전' 백업으로 따로 남아요.`}
+    confirmLabel="되돌리기"
+    onconfirm={restoreConfirmed}
+    oncancel={() => (restoreTarget = null)}
+  />
+{/if}
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(38, 30, 56, 0.4);
+  }
+
+  .dialog {
+    display: flex;
+    width: min(720px, 100%);
+    height: min(520px, 100%);
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-lg);
+    outline: 0;
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-lg);
+    overflow: hidden;
+  }
+
+  .side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 188px;
+    padding: 18px 12px;
+    border-right: 1px solid var(--pn-border);
+    background: #f4effc;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 0 8px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .sections {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  /* 시안처럼 고른 항목은 진한 보라 바탕에 흰 글씨다. */
+  .indicator {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--pn-accent);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 300ms var(--pn-ease-soft),
+      scale 400ms var(--pn-ease-spring);
+  }
+
+  .section {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--pn-text);
+    font-size: 14.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: color 220ms var(--pn-ease-soft);
+  }
+
+  .section[aria-current="page"] {
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .content {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transform-origin: left center;
+    transition: scale 300ms var(--pn-ease-spring);
+  }
+
+  .section:not([aria-current="page"]):hover .content {
+    scale: 1.06;
+  }
+
+  .section:active .content {
+    scale: 0.92;
+  }
+
+  .main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+  }
+
+  .close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 1;
+  }
+
+  .page {
+    padding: 22px 26px 26px;
+  }
+
+  h3 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--pn-border);
+  }
+
+  .label {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .label strong,
+  .block-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .label span,
+  .muted {
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    text-wrap: pretty;
+  }
+
+  .always {
+    color: var(--pn-accent-text);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .row .pn-button {
+    flex: none;
+    height: 34px;
+    padding: 0 14px;
+  }
+
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 0 0;
+  }
+
+  .muted {
+    margin: 0;
+  }
+
+  .backups {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md);
+    list-style: none;
+  }
+
+  .backups li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 8px 0 14px;
+    transition: background-color 200ms var(--pn-ease-soft);
+  }
+
+  .backups li + li {
+    border-top: 1px solid var(--pn-border);
+  }
+
+  .backups li:hover {
+    background: var(--pn-hover);
+  }
+
+  .backup-when {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+  }
+
+  .backup-kind {
+    padding: 1px 8px;
+    border-radius: 7px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font-size: 12px;
+  }
+
+  .backup-kind.before {
+    background: #fbe8d4;
+    color: #8a5414;
+  }
+
+  .backup-size {
+    width: 54px;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    text-align: right;
+  }
+
+  .small {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .path {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 8px 12px;
+    border: 1px solid var(--pn-border);
+    border-radius: 10px;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    user-select: text;
+  }
+
+  .path span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .keys {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .keys li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--pn-border);
+    font-size: 13.5px;
+  }
+
+  .about {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 10px 0 4px;
+    font-size: 15px;
+  }
+
+  .text {
+    margin: 8px 0 0;
+    color: var(--pn-text-subtle);
+    font-size: 13.5px;
+    text-wrap: pretty;
+  }
+
+  .error,
+  .done {
+    margin: 16px 0 0;
+    padding: 10px 14px;
+    border-radius: var(--pn-radius-md);
+    font-size: 13px;
+  }
+
+  .error {
+    background: var(--pn-danger-soft);
+    color: var(--pn-danger);
+  }
+
+  .done {
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+  }
+</style>

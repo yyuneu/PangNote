@@ -9,9 +9,10 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
+use crate::autostart;
 use crate::storage::{
-    Note, NoteCounts, NoteSummary, NoteView, NoteWindowState, SaveNote, SaveResult, Storage,
-    StorageError, WindowGeometry,
+    BackupInfo, Folder, ListFilter, Note, NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail,
+    NoteWindowState, SaveNote, SaveResult, Storage, StorageError, WindowGeometry,
 };
 
 /// 한 번에 조회할 수 있는 메모 요약의 최대 개수다.
@@ -25,6 +26,8 @@ pub const NOTE_WINDOW_PREFIX: &str = "note-";
 const NOTES_CHANGED: &str = "notes-changed";
 /// 메모의 색상이 바뀌었음을 모든 창에 알리는 이벤트다.
 const NOTE_COLOR_CHANGED: &str = "note-color-changed";
+/// 백업으로 되돌렸음을 메모 관리 창에 알리는 이벤트다. 메모 관리 창은 화면을 다시 불러온다.
+const DATA_RESTORED: &str = "data-restored";
 /// 메모 창이 새로 열렸음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 /// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막는다.
 const NOTE_WINDOW_OPENED: &str = "note-window-opened";
@@ -66,12 +69,14 @@ struct NoteColorChanged<'a> {
     color: &'a str,
 }
 
+/// 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다.
 #[tauri::command]
 pub async fn create_note(
     window: WebviewWindow,
     storage: State<'_, Storage>,
+    folder_id: Option<String>,
 ) -> Result<Note, StorageError> {
-    let note = storage.create_note().await?;
+    let note = storage.create_note(folder_id).await?;
     notify_main(&window);
     Ok(note)
 }
@@ -82,14 +87,176 @@ pub async fn get_note(storage: State<'_, Storage>, id: String) -> Result<Note, S
     storage.get_note(&id)
 }
 
+/// 메모 요약을 조회한다. 보기, 폴더, 검색어로 거른다.
 #[tauri::command]
 pub async fn list_notes(
     storage: State<'_, Storage>,
-    view: NoteView,
+    filter: ListFilter,
     limit: u32,
     offset: u32,
 ) -> Result<Vec<NoteSummary>, StorageError> {
-    storage.list_notes(view, limit.min(MAX_LIST_LIMIT), offset)
+    storage.list_notes(&filter, limit.min(MAX_LIST_LIMIT), offset)
+}
+
+#[tauri::command]
+pub async fn set_note_folder(
+    storage: State<'_, Storage>,
+    id: String,
+    folder_id: Option<String>,
+) -> Result<(), StorageError> {
+    storage.set_note_folder(id, folder_id).await
+}
+
+#[tauri::command]
+pub async fn list_folders(storage: State<'_, Storage>) -> Result<Vec<Folder>, StorageError> {
+    storage.list_folders()
+}
+
+#[tauri::command]
+pub async fn create_folder(
+    storage: State<'_, Storage>,
+    name: String,
+    color: String,
+) -> Result<Folder, StorageError> {
+    storage.create_folder(name, color).await
+}
+
+#[tauri::command]
+pub async fn rename_folder(
+    storage: State<'_, Storage>,
+    id: String,
+    name: String,
+) -> Result<(), StorageError> {
+    storage.rename_folder(id, name).await
+}
+
+#[tauri::command]
+pub async fn set_folder_color(
+    storage: State<'_, Storage>,
+    id: String,
+    color: String,
+) -> Result<(), StorageError> {
+    storage.set_folder_color(id, color).await
+}
+
+/// 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다.
+#[tauri::command]
+pub async fn delete_folder(storage: State<'_, Storage>, id: String) -> Result<(), StorageError> {
+    storage.delete_folder(id).await
+}
+
+#[tauri::command]
+pub async fn list_note_versions(
+    storage: State<'_, Storage>,
+    note_id: String,
+) -> Result<Vec<NoteVersion>, StorageError> {
+    storage.list_note_versions(&note_id)
+}
+
+#[tauri::command]
+pub async fn get_note_version(
+    storage: State<'_, Storage>,
+    version_id: i64,
+) -> Result<NoteVersionDetail, StorageError> {
+    storage.get_note_version(version_id)
+}
+
+/// 메모를 버전의 내용으로 되돌린다. 메모 창에서 편집 중인 메모는 되돌리지 않는다.
+#[tauri::command]
+pub async fn restore_note_version(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    note_id: String,
+    version_id: i64,
+) -> Result<SaveResult, StorageError> {
+    if app
+        .get_webview_window(&note_window_label(&note_id))
+        .is_some()
+    {
+        return Err(StorageError::Other(
+            "메모 창에서 열려 있는 메모는 되돌릴 수 없어요. 그 창을 닫은 뒤에 되돌려 주세요."
+                .into(),
+        ));
+    }
+    storage.restore_note_version(note_id, version_id).await
+}
+
+#[tauri::command]
+pub async fn create_backup(storage: State<'_, Storage>) -> Result<BackupInfo, StorageError> {
+    storage.create_backup().await
+}
+
+#[tauri::command]
+pub async fn list_backups(storage: State<'_, Storage>) -> Result<Vec<BackupInfo>, StorageError> {
+    storage.list_backups()
+}
+
+/// 백업으로 되돌린다. 메모 창이 열려 있으면 되돌리지 않는다. 저장하지 않은 입력이 있을 수 있기 때문이다.
+#[tauri::command]
+pub async fn restore_backup(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    file_name: String,
+) -> Result<(), StorageError> {
+    let has_note_windows = app
+        .webview_windows()
+        .keys()
+        .any(|label| label.starts_with(NOTE_WINDOW_PREFIX));
+    if has_note_windows {
+        return Err(StorageError::Other(
+            "바탕화면의 메모 창을 모두 닫은 뒤에 되돌릴 수 있어요.".into(),
+        ));
+    }
+    storage.restore_backup(file_name).await?;
+    let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    version: String,
+    backup_dir: String,
+    /// 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다.
+    autostart_managed: bool,
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle, storage: State<'_, Storage>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        backup_dir: storage.backup_dir().display().to_string(),
+        autostart_managed: autostart::target().1,
+    }
+}
+
+/// Windows를 켤 때 앱을 자동으로 실행할지 여부다.
+#[tauri::command]
+pub async fn get_autostart(storage: State<'_, Storage>) -> Result<bool, StorageError> {
+    Ok(autostart_enabled(&storage))
+}
+
+#[tauri::command]
+pub async fn set_autostart(storage: State<'_, Storage>, enabled: bool) -> Result<(), StorageError> {
+    storage
+        .set_setting(
+            autostart::SETTING_KEY.into(),
+            if enabled { "1" } else { "0" }.into(),
+        )
+        .await?;
+    autostart::apply(enabled).map_err(StorageError::Other)
+}
+
+/// 설정에 저장된 자동 시작 여부다. 값이 없으면 켜진 것으로 본다.
+pub fn autostart_enabled(storage: &Storage) -> bool {
+    !matches!(
+        storage
+            .get_setting(autostart::SETTING_KEY)
+            .ok()
+            .flatten()
+            .as_deref(),
+        Some("0")
+    )
 }
 
 #[tauri::command]

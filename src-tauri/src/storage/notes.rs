@@ -2,7 +2,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 
 use super::error::StorageError;
-use super::index::index_doc;
+use super::index::{DocIndex, index_doc};
+use super::versions;
 
 /// 새 메모의 본문이다. 편집기의 문서는 블록을 하나 이상 가져야 하므로 빈 문단 하나를 둔다.
 const EMPTY_DOC: &str = r#"{"type":"doc","content":[{"type":"paragraph"}]}"#;
@@ -10,10 +11,15 @@ const EMPTY_DOC: &str = r#"{"type":"doc","content":[{"type":"paragraph"}]}"#;
 /// 메모에 지정할 수 있는 색상이다. 디자인 시안의 메모 색상과 같다.
 pub const NOTE_COLORS: &[&str] = &["lavender", "rose", "butter", "sage", "sky", "white"];
 
+/// 검색어의 최대 글자 수다.
+const MAX_QUERY_CHARS: usize = 100;
+/// 검색 결과에서 찾은 글자 앞뒤로 보여 주는 글자 수다.
+const SNIPPET_BEFORE: usize = 16;
+const SNIPPET_AFTER: usize = 90;
+
 const NOTE_COLUMNS: &str =
-    "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, color";
-const SUMMARY_COLUMNS: &str =
-    "id, revision, title, preview, updated_at, deleted_at, favorite, color, open_tasks, next_due";
+    "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, color, folder_id";
+const SUMMARY_COLUMNS: &str = "id, revision, title, preview, updated_at, deleted_at, favorite, color, open_tasks, next_due, folder_id";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +34,7 @@ pub struct Note {
     pub deleted_at: Option<String>,
     pub favorite: bool,
     pub color: String,
+    pub folder_id: Option<String>,
 }
 
 /// 목록에 표시하는 메모의 요약이다. 본문은 포함하지 않는다.
@@ -44,6 +51,9 @@ pub struct NoteSummary {
     pub color: String,
     pub open_tasks: i64,
     pub next_due: Option<String>,
+    pub folder_id: Option<String>,
+    /// 검색했을 때 본문에서 찾은 글자의 주변이다. 본문에서 찾지 못했거나 검색이 아니면 `None`이다.
+    pub snippet: Option<String>,
 }
 
 /// 메모 목록의 종류다.
@@ -58,6 +68,29 @@ pub enum NoteView {
     Scheduled,
     Favorites,
     Trash,
+}
+
+/// 목록 조회 조건이다.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ListFilter {
+    pub view: NoteView,
+    /// 이 폴더의 메모만 조회한다. 휴지통 보기에서는 쓰지 않는다.
+    #[serde(default)]
+    pub folder_id: Option<String>,
+    /// 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다.
+    #[serde(default)]
+    pub query: Option<String>,
+}
+
+impl ListFilter {
+    pub fn view(view: NoteView) -> Self {
+        Self {
+            view,
+            folder_id: None,
+            query: None,
+        }
+    }
 }
 
 /// 목록의 종류별 메모 수다.
@@ -86,18 +119,20 @@ pub struct SaveNote {
     pub doc: String,
 }
 
-pub fn create(conn: &mut Connection) -> Result<Note, StorageError> {
+/// 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다.
+pub fn create(conn: &mut Connection, folder_id: Option<&str>) -> Result<Note, StorageError> {
     let id = uuid::Uuid::now_v7().to_string();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let note = tx.query_row(
         &format!(
-            "INSERT INTO notes (id, title, doc, revision, created_at, updated_at)
+            "INSERT INTO notes (id, title, doc, revision, created_at, updated_at, folder_id)
              VALUES (?1, '', ?2, 0,
                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                     ?3)
              RETURNING {NOTE_COLUMNS}"
         ),
-        params![id, EMPTY_DOC],
+        params![id, EMPTY_DOC, folder_id],
         row_to_note,
     )?;
     tx.commit()?;
@@ -105,7 +140,7 @@ pub fn create(conn: &mut Connection) -> Result<Note, StorageError> {
 }
 
 /// 기준 리비전이 저장된 리비전과 같을 때만 메모를 갱신한다.
-/// 휴지통에 있는 메모는 저장하지 않는다.
+/// 휴지통에 있는 메모는 저장하지 않는다. 마지막 버전 기록이 오래되었으면 새 버전을 남긴다.
 pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, StorageError> {
     // 문서에서 파생되는 값은 원본과 같은 트랜잭션에서 저장한다.
     let index = index_doc(&input.doc);
@@ -124,24 +159,50 @@ pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, Stora
         return Err(StorageError::RevisionConflict { current });
     }
 
-    let result = tx.query_row(
+    let result = write_content(&tx, &input.id, &input.title, &input.doc, &index)?;
+    if versions::is_due(&tx, &input.id)? {
+        versions::record(
+            &tx,
+            &input.id,
+            result.revision,
+            &input.title,
+            &input.doc,
+            &index.preview,
+        )?;
+    }
+
+    tx.commit()?;
+    Ok(result)
+}
+
+/// 메모의 내용과 파생 값을 쓰고 리비전을 올린다.
+pub(super) fn write_content(
+    tx: &Transaction<'_>,
+    id: &str,
+    title: &str,
+    doc: &str,
+    index: &DocIndex,
+) -> Result<SaveResult, StorageError> {
+    Ok(tx.query_row(
         "UPDATE notes
          SET title = ?2,
              doc = ?3,
              preview = ?4,
              open_tasks = ?5,
              next_due = ?6,
+             plain_text = ?7,
              revision = revision + 1,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ?1
          RETURNING revision, updated_at",
         params![
-            input.id,
-            input.title,
-            input.doc,
+            id,
+            title,
+            doc,
             index.preview,
             index.open_tasks,
-            index.next_due
+            index.next_due,
+            index.text
         ],
         |row| {
             Ok(SaveResult {
@@ -149,10 +210,7 @@ pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, Stora
                 saved_at: row.get(1)?,
             })
         },
-    )?;
-
-    tx.commit()?;
-    Ok(result)
+    )?)
 }
 
 /// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
@@ -169,11 +227,11 @@ pub fn get(conn: &Connection, id: &str) -> Result<Note, StorageError> {
 /// 메모 요약을 조회한다. 본문은 포함하지 않는다.
 pub fn list(
     conn: &Connection,
-    view: NoteView,
+    filter: &ListFilter,
     limit: u32,
     offset: u32,
 ) -> Result<Vec<NoteSummary>, StorageError> {
-    let (filter, order) = match view {
+    let (view_filter, order) = match filter.view {
         NoteView::All => ("deleted_at IS NULL", "updated_at DESC, id DESC"),
         NoteView::Tasks => (
             "deleted_at IS NULL AND open_tasks > 0",
@@ -189,10 +247,25 @@ pub fn list(
         ),
         NoteView::Trash => ("deleted_at IS NOT NULL", "deleted_at DESC, id DESC"),
     };
+    let folder = filter
+        .folder_id
+        .as_deref()
+        .filter(|_| filter.view != NoteView::Trash);
+    let query = normalize_query(filter.query.as_deref());
+    let pattern = query.as_deref().map(like_pattern);
+
+    // 조건은 바인딩 값이 없으면 참이 되도록 써서 문장을 하나로 둔다.
     let mut statement = conn.prepare(&format!(
-        "SELECT {SUMMARY_COLUMNS} FROM notes WHERE {filter} ORDER BY {order} LIMIT ?1 OFFSET ?2"
+        "SELECT {SUMMARY_COLUMNS}, CASE WHEN ?3 IS NULL THEN '' ELSE plain_text END
+         FROM notes
+         WHERE {view_filter}
+           AND (?4 IS NULL OR folder_id = ?4)
+           AND (?3 IS NULL OR title LIKE ?3 ESCAPE '\\' OR plain_text LIKE ?3 ESCAPE '\\')
+         ORDER BY {order}
+         LIMIT ?1 OFFSET ?2"
     ))?;
-    let rows = statement.query_map(params![limit, offset], |row| {
+    let rows = statement.query_map(params![limit, offset, pattern, folder], |row| {
+        let text: String = row.get(11)?;
         Ok(NoteSummary {
             id: row.get(0)?,
             revision: row.get(1)?,
@@ -204,9 +277,52 @@ pub fn list(
             color: row.get(7)?,
             open_tasks: row.get(8)?,
             next_due: row.get(9)?,
+            folder_id: row.get(10)?,
+            snippet: query.as_deref().and_then(|query| snippet(&text, query)),
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// 검색어의 앞뒤 공백을 지우고 연속된 공백을 하나로 바꾼다. 비어 있으면 `None`이다.
+fn normalize_query(query: Option<&str>) -> Option<String> {
+    let words: Vec<&str> = query?.split_whitespace().collect();
+    if words.is_empty() {
+        return None;
+    }
+    Some(words.join(" ").chars().take(MAX_QUERY_CHARS).collect())
+}
+
+/// LIKE 패턴을 만든다. 검색어의 `%`, `_`, `\`는 글자 그대로 찾는다.
+fn like_pattern(query: &str) -> String {
+    let mut pattern = String::with_capacity(query.len() + 2);
+    pattern.push('%');
+    for ch in query.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
+}
+
+/// 본문에서 검색어를 처음 찾은 곳의 주변 글자다. 영문은 대소문자를 구분하지 않는다.
+fn snippet(text: &str, query: &str) -> Option<String> {
+    let haystack: Vec<char> = text.chars().collect();
+    let needle: Vec<char> = query.chars().collect();
+    let lower = |ch: &char| ch.to_ascii_lowercase();
+    let start = haystack
+        .windows(needle.len())
+        .position(|window| window.iter().map(lower).eq(needle.iter().map(lower)))?;
+    let from = start.saturating_sub(SNIPPET_BEFORE);
+    let to = (start + needle.len() + SNIPPET_AFTER).min(haystack.len());
+    let mut result = String::new();
+    if from > 0 {
+        result.push('…');
+    }
+    result.extend(&haystack[from..to]);
+    Some(result)
 }
 
 pub fn counts(conn: &Connection) -> Result<NoteCounts, StorageError> {
@@ -250,6 +366,28 @@ pub fn set_color(conn: &Connection, id: &str, color: &str) -> Result<(), Storage
     )?)
 }
 
+/// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다. 리비전과 수정 시각은 그대로 둔다.
+pub fn set_folder(
+    conn: &Connection,
+    id: &str,
+    folder_id: Option<&str>,
+) -> Result<(), StorageError> {
+    if let Some(folder_id) = folder_id {
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM folders WHERE id = ?1)",
+            [folder_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(StorageError::NotFound);
+        }
+    }
+    changed_one(conn.execute(
+        "UPDATE notes SET folder_id = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+        params![id, folder_id],
+    )?)
+}
+
 /// 메모를 휴지통으로 옮긴다. 내용은 지우지 않는다.
 pub fn trash(conn: &mut Connection, id: &str) -> Result<(), StorageError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -275,7 +413,7 @@ pub fn restore(conn: &Connection, id: &str) -> Result<(), StorageError> {
     )?)
 }
 
-/// 휴지통의 메모를 완전히 지운다. 휴지통에 없는 메모는 지우지 않는다.
+/// 휴지통의 메모를 완전히 지운다. 휴지통에 없는 메모는 지우지 않는다. 버전 기록도 함께 지워진다.
 pub fn purge(conn: &Connection, id: &str) -> Result<(), StorageError> {
     changed_one(conn.execute(
         "DELETE FROM notes WHERE id = ?1 AND deleted_at IS NOT NULL",
@@ -283,14 +421,9 @@ pub fn purge(conn: &Connection, id: &str) -> Result<(), StorageError> {
     )?)
 }
 
-/// 모든 메모의 파생 값을 문서로부터 다시 만든다. 파생 컬럼을 추가한 마이그레이션에서 사용한다.
+/// 모든 메모의 목록용 파생 값을 문서로부터 다시 만든다. 마이그레이션 버전 4에서 사용한다.
 pub fn reindex_all(tx: &Transaction<'_>) -> Result<(), StorageError> {
-    let docs: Vec<(String, String)> = {
-        let mut statement = tx.prepare("SELECT id, doc FROM notes")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect::<Result<_, _>>()?
-    };
-    for (id, doc) in docs {
+    for (id, doc) in all_docs(tx)? {
         let index = index_doc(&doc);
         tx.execute(
             "UPDATE notes SET preview = ?2, open_tasks = ?3, next_due = ?4 WHERE id = ?1",
@@ -300,8 +433,26 @@ pub fn reindex_all(tx: &Transaction<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// 모든 메모의 검색용 본문을 문서로부터 만든다. 마이그레이션 버전 5에서 사용한다.
+pub fn reindex_search_text(tx: &Transaction<'_>) -> Result<(), StorageError> {
+    for (id, doc) in all_docs(tx)? {
+        let index = index_doc(&doc);
+        tx.execute(
+            "UPDATE notes SET plain_text = ?2 WHERE id = ?1",
+            params![id, index.text],
+        )?;
+    }
+    Ok(())
+}
+
+fn all_docs(tx: &Transaction<'_>) -> Result<Vec<(String, String)>, StorageError> {
+    let mut statement = tx.prepare("SELECT id, doc FROM notes")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// 대상 행이 없으면 `NotFound`로 바꾼다.
-fn changed_one(changed: usize) -> Result<(), StorageError> {
+pub(super) fn changed_one(changed: usize) -> Result<(), StorageError> {
     if changed == 0 {
         Err(StorageError::NotFound)
     } else {
@@ -320,5 +471,40 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
         deleted_at: row.get(6)?,
         favorite: row.get(7)?,
         color: row.get(8)?,
+        folder_id: row.get(9)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 검색어의_공백을_정리하고_비어_있으면_검색하지_않는다() {
+        assert_eq!(
+            normalize_query(Some("  장보기   목록 ")).as_deref(),
+            Some("장보기 목록")
+        );
+        assert_eq!(normalize_query(Some("   ")), None);
+        assert_eq!(normalize_query(None), None);
+    }
+
+    #[test]
+    fn like_특수문자는_글자_그대로_찾는다() {
+        assert_eq!(like_pattern("50%"), "%50\\%%");
+        assert_eq!(like_pattern("a_b\\c"), "%a\\_b\\\\c%");
+    }
+
+    #[test]
+    fn 찾은_글자의_주변을_보여_준다() {
+        let text = format!("{}포스터 인쇄 맡기기", "가".repeat(40));
+        let found = snippet(&text, "포스터").unwrap();
+        assert!(found.starts_with('…'));
+        assert!(found.contains("포스터 인쇄"));
+        assert_eq!(
+            snippet("Order Booklets", "booklets").as_deref(),
+            Some("Order Booklets")
+        );
+        assert_eq!(snippet("본문", "없는 말"), None);
+    }
 }

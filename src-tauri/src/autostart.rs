@@ -32,6 +32,52 @@ pub fn register(_name: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// 시작 프로그램에서 뺀다. 등록되어 있지 않으면 아무것도 하지 않는다.
+#[cfg(windows)]
+pub fn unregister(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let key = windows_registry::CURRENT_USER.create(RUN_KEY)?;
+    if key.get_string(name).is_ok() {
+        key.remove_value(name)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn unregister(_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
+/// 자동 시작 여부를 담는 설정 키다. 값이 없으면 켜진 것으로 본다.
+pub const SETTING_KEY: &str = "autostart.enabled";
+
+/// 시작 프로그램 항목의 이름과 이 실행에서 등록을 다룰지 여부다.
+///
+/// 개발 중의 실행 파일이 시작 프로그램에 남지 않도록 배포용 빌드에서만 다룬다.
+/// 측정용 빌드는 항목 이름을 따로 써서 실제 앱의 항목을 건드리지 않는다.
+pub fn target() -> (&'static str, bool) {
+    #[cfg(feature = "bench")]
+    return (
+        "pangnote-bench",
+        std::env::var_os(crate::bench::AUTOSTART_ENV).is_some(),
+    );
+    #[cfg(not(feature = "bench"))]
+    return ("pangnote", !cfg!(debug_assertions));
+}
+
+/// 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱의 실행과 메모의 저장에는 영향이 없다.
+pub fn apply(enabled: bool) -> Result<(), String> {
+    let (name, managed) = target();
+    if !managed {
+        return Ok(());
+    }
+    let result = if enabled {
+        register(name)
+    } else {
+        unregister(name)
+    };
+    result.map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

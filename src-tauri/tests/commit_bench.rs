@@ -55,7 +55,7 @@ fn doc_of_size(bytes: usize, seq: usize) -> String {
 fn bench_storage(doc_bytes: usize, iterations: usize) -> Stats {
     let dir = tempfile::tempdir().unwrap();
     let storage = Storage::open(&dir.path().join("bench.db")).unwrap();
-    let note = block_on(storage.create_note()).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
     let mut samples = Vec::with_capacity(iterations);
 
     for seq in 0..iterations {

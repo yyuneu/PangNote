@@ -1,5 +1,7 @@
 <script lang="ts">
+  import ALargeSmall from "@lucide/svelte/icons/a-large-small";
   import Bold from "@lucide/svelte/icons/bold";
+  import Check from "@lucide/svelte/icons/check";
   import Calendar from "@lucide/svelte/icons/calendar";
   import Italic from "@lucide/svelte/icons/italic";
   import List from "@lucide/svelte/icons/list";
@@ -16,6 +18,7 @@
   import { describeError, getNote, isRevisionConflict, saveNote, type Note } from "./ipc/notes";
   import { pressPop } from "./motion/pressPop";
   import DatePicker from "./ui/DatePicker.svelte";
+  import PopoverMenu from "./ui/PopoverMenu.svelte";
   import { popIn, popOut } from "./motion/transitions";
   import { SaveClient, type SaveState } from "./save/saveClient";
 
@@ -51,6 +54,27 @@
   };
 
   const ICON_SIZE = 18;
+  /** 달력의 대략적인 높이다. 아래에 이만큼 자리가 없으면 위로 연다. */
+  const DUE_POPOVER_HEIGHT = 330;
+
+  interface DueAnchor {
+    left: number;
+    top: number;
+    below: boolean;
+  }
+
+  let noteElement: HTMLElement;
+  let dueAnchor = $state<DueAnchor | null>(null);
+
+  /** 글자 크기 메뉴의 항목이다. 0은 본문이다. 단축키는 편집기의 기본 단축키와 같다. */
+  const TEXT_STYLES = [
+    { level: 0, label: "본문", keys: "Ctrl+Alt+0" },
+    { level: 1, label: "제목 1", keys: "Ctrl+Alt+1" },
+    { level: 2, label: "제목 2", keys: "Ctrl+Alt+2" },
+    { level: 3, label: "제목 3", keys: "Ctrl+Alt+3" },
+  ] as const;
+
+  let styleMenuOpen = $state(false);
 
   let editorElement: HTMLElement;
   let titleInput: HTMLInputElement;
@@ -80,6 +104,10 @@
     strike: false,
     bulletList: false,
     orderedList: false,
+    /** 커서가 있는 문단의 제목 단계다. 본문이면 0이다. */
+    heading: 0,
+    /** 커서가 있는 문단에 체크박스나 마감일이 있는지 여부다. 이런 문단은 제목으로 바꾸지 않는다. */
+    meta: false,
   });
 
   /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
@@ -118,6 +146,13 @@
       strike: editor.isActive("strike"),
       bulletList: editor.isActive("bulletList"),
       orderedList: editor.isActive("orderedList"),
+      meta:
+        editor.state.selection.$from.parent.type.name === "paragraph" &&
+        (editor.state.selection.$from.parent.attrs.checked != null ||
+          editor.state.selection.$from.parent.attrs.due != null),
+      heading: editor.state.selection.$from.parent.type.name === "heading"
+        ? Number(editor.state.selection.$from.parent.attrs.level) || 0
+        : 0,
     };
   }
 
@@ -136,8 +171,60 @@
     const node = editor?.state.doc.nodeAt(pos);
     if (!node || node.type.name !== "paragraph" || typeof node.attrs.id !== "string") return;
     // 입력창이 열린 동안 본문이 바뀌면 위치가 달라지므로 식별자로 대상을 기억한다.
+    dueAnchor = anchorFor(pos);
     dueTargetId = node.attrs.id;
     dueValue = node.attrs.due ?? "";
+  }
+
+  /**
+   * 달력을 열 자리다. 마감일 알약이 있으면 그 아래, 없으면 문단의 글자 시작 아래다. 메모 영역 기준의 좌표다.
+   * 아래에 자리가 모자라면 위로 연다.
+   */
+  function anchorFor(pos: number): DueAnchor | null {
+    if (!editor) return null;
+    const base = noteElement.getBoundingClientRect();
+    const dom = editor.view.nodeDOM(pos);
+    const chip = dom instanceof HTMLElement ? dom.querySelector<HTMLElement>(".pn-due") : null;
+    let rect: { left: number; top: number; bottom: number };
+    if (chip) {
+      rect = chip.getBoundingClientRect();
+    } else {
+      try {
+        rect = editor.view.coordsAtPos(pos + 1);
+      } catch {
+        return null;
+      }
+    }
+    const below = base.bottom - rect.bottom >= DUE_POPOVER_HEIGHT + 16 || rect.top - base.top < DUE_POPOVER_HEIGHT + 16;
+    return {
+      left: rect.left - base.left,
+      top: below ? rect.bottom - base.top + 6 : rect.top - base.top - 6,
+      below,
+    };
+  }
+
+  /** 달력을 화면 안에 맞춰 놓는다. 열린 뒤 실제 크기로 한 번 더 맞춘다. */
+  function placeDuePopover(node: HTMLElement, anchor: DueAnchor | null): void {
+    if (!anchor) return;
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    const maxLeft = noteElement.clientWidth - width - 12;
+    const left = Math.min(Math.max(anchor.left - 8, 12), Math.max(12, maxLeft));
+    const top = anchor.below ? anchor.top : anchor.top - height;
+    node.style.left = `${left}px`;
+    node.style.top = `${Math.max(8, Math.min(top, noteElement.clientHeight - height - 8))}px`;
+    node.style.bottom = "auto";
+  }
+
+  /** 커서가 있는 문단을 본문이나 제목으로 바꾼다. 같은 단계를 다시 고르면 바꾸지 않는다. */
+  function setTextStyle(level: 0 | 1 | 2 | 3): void {
+    if (!editor || level === active.heading) {
+      editor?.commands.focus();
+      return;
+    }
+    const chain = editor.chain().focus();
+    if (level === 0) chain.setParagraph().run();
+    else chain.setHeading({ level }).run();
   }
 
   function requestDueDateAtCursor(): void {
@@ -307,7 +394,7 @@
   });
 </script>
 
-<section class="note" class:sticky>
+<section class="note" class:sticky bind:this={noteElement}>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
@@ -361,8 +448,9 @@
         class="due-popover"
         role="dialog"
         aria-label="마감일"
-        in:popIn={{ y: 8, scale: 0.92, origin: "bottom left" }}
-        out:popOut={{ y: 6, scale: 0.95, origin: "bottom left" }}
+        use:placeDuePopover={dueAnchor}
+        in:popIn={{ y: dueAnchor?.below ? -8 : 8, scale: 0.92, origin: dueAnchor?.below ? "top left" : "bottom left" }}
+        out:popOut={{ y: dueAnchor?.below ? -6 : 6, scale: 0.95, origin: dueAnchor?.below ? "top left" : "bottom left" }}
       >
         <!-- 날짜를 누르면 바로 정해진다. 키보드는 방향키로 옮기고 Enter로 고른다. -->
         <DatePicker
@@ -378,6 +466,42 @@
 
   <footer class="toolbar">
     <div class="group">
+      <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
+      <div class="style-pick">
+        <button
+          type="button"
+          class="pn-icon-button"
+          data-help="text-style"
+          aria-label="글자 크기"
+          title="글자 크기"
+          aria-haspopup="menu"
+          aria-expanded={styleMenuOpen}
+          aria-pressed={active.heading > 0}
+          disabled={!editable}
+          onclick={() => (styleMenuOpen = !styleMenuOpen)}
+        >
+          <ALargeSmall size={ICON_SIZE} />
+        </button>
+        <PopoverMenu bind:open={styleMenuOpen} placement="above" label="글자 크기">
+          {#each TEXT_STYLES as style (style.level)}
+            <button
+              type="button"
+              class="menu-item style-item"
+              role="menuitemradio"
+              aria-checked={active.heading === style.level}
+              disabled={active.meta && style.level > 0}
+              onclick={() => setTextStyle(style.level)}
+            >
+              <span class="style-check">{#if active.heading === style.level}<Check size={15} />{/if}</span>
+              <span class="style-label" data-level={style.level}>{style.label}</span>
+              <kbd class="pn-kbd">{style.keys}</kbd>
+            </button>
+          {/each}
+          {#if active.meta}
+            <p class="style-hint">체크박스나 마감일이 있는 문단은 제목으로 바꿀 수 없어요. 바꾸면 체크박스와 마감일이 사라져요.</p>
+          {/if}
+        </PopoverMenu>
+      </div>
       <button
         type="button"
         class="pn-icon-button"
@@ -614,6 +738,60 @@
     gap: 2px;
   }
 
+  .style-pick {
+    position: relative;
+  }
+
+  /* 메뉴는 버튼의 왼쪽에 맞춰 위로 연다. */
+  .style-pick :global(.menu) {
+    right: auto;
+    left: 0;
+    min-width: 210px;
+  }
+
+  .style-check {
+    display: inline-flex;
+    flex: none;
+    width: 15px;
+    color: var(--pn-accent-strong);
+  }
+
+  /* 항목의 글자 크기로 제목 단계를 미리 보여 준다. 줄 높이는 같게 두어 메뉴가 흔들리지 않는다. */
+  .style-label {
+    flex: 1;
+    line-height: 1;
+  }
+
+  .style-label[data-level="1"] {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .style-label[data-level="2"] {
+    font-size: 15.5px;
+    font-weight: 700;
+  }
+
+  .style-label[data-level="3"] {
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .style-item .pn-kbd {
+    font-size: 11px;
+  }
+
+  .style-hint {
+    max-width: 210px;
+    margin: 4px 0 0;
+    padding: 8px 10px 4px;
+    border-top: 1px solid var(--pn-border);
+    color: var(--pn-text-subtle);
+    font-size: 12px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
   /* 구분선은 묶음의 바깥에 그린다. 사용법 안내가 묶음의 영역을 버튼에 꼭 맞게 두르기 때문이다. */
   .group + .group {
     position: relative;
@@ -768,6 +946,7 @@
     background: transparent;
   }
 
+  /* 체크박스 문단: [체크박스][본문][마감일]. 본문은 글자만큼만 차지해 마감일이 글 바로 뒤에 붙는다. */
   .body :global(.pn-block) {
     display: flex;
     align-items: flex-start;
@@ -778,34 +957,51 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 8px;
     /* 본문 첫 줄의 높이에 맞춘다. */
     height: 1.7em;
     user-select: none;
   }
 
+  /* 마감일만 있는 문단은 본문 앞이 비어 있다. 빈 자리를 두지 않아 일반 문단과 글자 위치가 같다. */
+  .body :global(.pn-gutter:empty) {
+    display: none;
+  }
+
   .body :global(.pn-content) {
-    flex: 1;
-    min-width: 0;
+    flex: 0 1 auto;
+    min-width: 1ch;
     transition: color 180ms var(--pn-ease-out);
   }
 
+  .body :global(.pn-trail) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 1.7em;
+    user-select: none;
+  }
+
+  .body :global(.pn-trail:empty) {
+    display: none;
+  }
+
+  /* 시안의 체크박스: 비어 있을 때는 옅은 테두리, 완료하면 메모 색으로 채우고 흰 체크 */
   .body :global(.pn-check) {
     width: 18px;
     height: 18px;
     padding: 0;
-    border: 1.5px solid var(--pn-accent);
+    border: 1.5px solid var(--pn-accent-line);
     border-radius: 5px;
     background: var(--pn-surface) center / 12px no-repeat;
     cursor: pointer;
     transition:
-      background-color 180ms var(--pn-ease-out),
-      border-color 180ms var(--pn-ease-out),
+      background-color 180ms var(--pn-ease-soft),
+      border-color 180ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
   }
 
   .body :global(.pn-check:hover) {
-    border-color: var(--pn-accent-text);
+    border-color: var(--pn-accent);
     scale: 1.08;
   }
 
@@ -825,29 +1021,31 @@
     text-decoration: line-through;
   }
 
-  /* 마감일 칩: 시안의 Due Date (Chip) */
+  /* 마감일 알약: 테두리 없이 메모 색의 옅은 바탕. 날짜 · D-Day */
   .body :global(.pn-due) {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 4px 0 8px;
-    border: 1px solid var(--pn-border);
-    border-radius: 7px;
-    background: var(--pn-surface);
-    color: var(--pn-text);
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
     font: inherit;
     font-size: 12px;
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     transition:
-      border-color 200ms var(--pn-ease-soft),
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
   }
 
   .body :global(.pn-due:hover) {
-    border-color: var(--pn-accent-line);
+    box-shadow: inset 0 0 0 1px var(--pn-accent-line);
     scale: 1.04;
   }
 
@@ -856,8 +1054,9 @@
   }
 
   .body :global(.pn-due::before) {
-    width: 13px;
-    height: 13px;
+    flex: none;
+    width: 12px;
+    height: 12px;
     background: currentColor;
     content: "";
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4M16 2v4M3 10h18'/%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3C/svg%3E")
@@ -865,23 +1064,30 @@
   }
 
   .body :global(.pn-dday) {
-    transition:
-      background-color 300ms var(--pn-ease-soft),
-      color 300ms var(--pn-ease-soft);
-    padding: 3px 6px;
-    border-radius: 5px;
-    background: var(--pn-accent-soft);
-    color: var(--pn-accent-text);
-    font-weight: 600;
+    font-weight: 700;
   }
 
-  .body :global(.pn-due[data-state="today"] .pn-dday) {
+  .body :global(.pn-dday::before) {
+    margin-right: 5px;
+    font-weight: 400;
+    opacity: 0.55;
+    content: "·";
+  }
+
+  /* 오늘이 마감이면 메모 색으로 채우고, 지났으면 붉은색으로 알린다. */
+  .body :global(.pn-due[data-state="today"]) {
     background: var(--pn-accent-text);
     color: #ffffff;
   }
 
-  .body :global(.pn-due[data-state="overdue"] .pn-dday) {
+  .body :global(.pn-due[data-state="overdue"]) {
     background: var(--pn-danger-soft);
     color: var(--pn-danger);
+  }
+
+  /* 완료한 할 일의 마감일은 흐리게 둔다. 지났거나 오늘이어도 알리지 않는다. */
+  .body :global(.pn-block[data-checked="true"] .pn-due) {
+    background: transparent;
+    color: var(--pn-text-done);
   }
 </style>

@@ -27,6 +27,7 @@ export interface Note {
   deletedAt: string | null;
   favorite: boolean;
   color: NoteColor;
+  folderId: string | null;
 }
 
 /** 목록에 표시하는 메모의 요약이다. 본문은 포함하지 않는다. */
@@ -44,6 +45,58 @@ export interface NoteSummary {
   openTasks: number;
   /** 완료하지 않은 문단의 마감일 가운데 가장 이른 날짜다. */
   nextDue: string | null;
+  folderId: string | null;
+  /** 검색했을 때 본문에서 찾은 글자의 주변이다. */
+  snippet: string | null;
+}
+
+/** 목록 조회 조건이다. */
+export interface ListFilter {
+  view: NoteView;
+  /** 이 폴더의 메모만 조회한다. */
+  folderId?: string | null;
+  /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. */
+  query?: string | null;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  color: NoteColor;
+  position: number;
+  /** 휴지통에 없는 메모의 수다. */
+  noteCount: number;
+}
+
+/** 폴더 이름의 최대 글자 수다. Rust와 같다. */
+export const MAX_FOLDER_NAME_CHARS = 40;
+
+export interface NoteVersion {
+  id: number;
+  revision: number;
+  title: string;
+  preview: string;
+  createdAt: string;
+}
+
+export interface NoteVersionDetail extends Omit<NoteVersion, "preview"> {
+  noteId: string;
+  doc: string;
+}
+
+export interface BackupInfo {
+  fileName: string;
+  kind: "regular" | "beforeRestore";
+  /** 만든 시각이다. 유닉스 시간의 밀리초다. */
+  createdMs: number;
+  size: number;
+}
+
+export interface AppInfo {
+  version: string;
+  backupDir: string;
+  /** 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다. */
+  autostartManaged: boolean;
 }
 
 /** 메모 목록의 종류다. */
@@ -85,8 +138,9 @@ export function describeError(error: unknown): string {
   return isStorageError(error) ? error.message : String(error);
 }
 
-export function createNote(): Promise<Note> {
-  return invoke<Note>("create_note");
+/** 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다. */
+export function createNote(folderId: string | null = null): Promise<Note> {
+  return invoke<Note>("create_note", { folderId });
 }
 
 /** 메모를 조회한다. 휴지통에 있는 메모도 조회한다. */
@@ -94,8 +148,71 @@ export function getNote(id: string): Promise<Note> {
   return invoke<Note>("get_note", { id });
 }
 
-export function listNotes(view: NoteView, limit: number, offset: number): Promise<NoteSummary[]> {
-  return invoke<NoteSummary[]>("list_notes", { view, limit, offset });
+export function listNotes(filter: ListFilter, limit: number, offset: number): Promise<NoteSummary[]> {
+  return invoke<NoteSummary[]>("list_notes", { filter, limit, offset });
+}
+
+export function setNoteFolder(id: string, folderId: string | null): Promise<void> {
+  return invoke<void>("set_note_folder", { id, folderId });
+}
+
+export function listFolders(): Promise<Folder[]> {
+  return invoke<Folder[]>("list_folders");
+}
+
+export function createFolder(name: string, color: NoteColor): Promise<Folder> {
+  return invoke<Folder>("create_folder", { name, color });
+}
+
+export function renameFolder(id: string, name: string): Promise<void> {
+  return invoke<void>("rename_folder", { id, name });
+}
+
+export function setFolderColor(id: string, color: NoteColor): Promise<void> {
+  return invoke<void>("set_folder_color", { id, color });
+}
+
+/** 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다. */
+export function deleteFolder(id: string): Promise<void> {
+  return invoke<void>("delete_folder", { id });
+}
+
+export function listNoteVersions(noteId: string): Promise<NoteVersion[]> {
+  return invoke<NoteVersion[]>("list_note_versions", { noteId });
+}
+
+export function getNoteVersion(versionId: number): Promise<NoteVersionDetail> {
+  return invoke<NoteVersionDetail>("get_note_version", { versionId });
+}
+
+/** 메모를 버전의 내용으로 되돌린다. 지금 내용은 버전으로 남는다. */
+export function restoreNoteVersion(noteId: string, versionId: number): Promise<SaveResponse> {
+  return invoke<SaveResponse>("restore_note_version", { noteId, versionId });
+}
+
+export function createBackup(): Promise<BackupInfo> {
+  return invoke<BackupInfo>("create_backup");
+}
+
+export function listBackups(): Promise<BackupInfo[]> {
+  return invoke<BackupInfo[]>("list_backups");
+}
+
+/** 백업으로 되돌린다. 지금 내용은 복원 직전 백업으로 남는다. */
+export function restoreBackup(fileName: string): Promise<void> {
+  return invoke<void>("restore_backup", { fileName });
+}
+
+export function appInfo(): Promise<AppInfo> {
+  return invoke<AppInfo>("app_info");
+}
+
+export function getAutostart(): Promise<boolean> {
+  return invoke<boolean>("get_autostart");
+}
+
+export function setAutostart(enabled: boolean): Promise<void> {
+  return invoke<void>("set_autostart", { enabled });
 }
 
 export function countNotes(): Promise<NoteCounts> {

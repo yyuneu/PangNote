@@ -174,7 +174,7 @@ describe("layoutCoachMarks", () => {
 
   it("세로로 긴 요소는 설명을 옆에 두고 가로 선으로 잇는다", () => {
     const views = { ...target("views", 12, 110, 184, 200), beside: true };
-    const { marks } = layoutCoachMarks([views, ...HEADER], VIEWPORT);
+    const { marks } = layoutCoachMarks([views, HEADER[0], HEADER[2]], VIEWPORT);
     const mark = marks.find((entry) => entry.id === "views")!;
 
     // 테두리의 오른쪽 변, 요소의 가운데 높이에서 가로로 나간다.
@@ -183,8 +183,25 @@ describe("layoutCoachMarks", () => {
     expect(mark.labelLeft).toBe(236);
     expect(mark.labelTop).toBe(210 - LABEL.nameCenterY);
     // 다른 요소의 설명은 이 요소의 높이에 영향을 받지 않는다.
-    const detach = marks.find((entry) => entry.id === "detach")!;
-    expect(detach.labelTop).toBeLessThan(200);
+    const help = marks.find((entry) => entry.id === "help")!;
+    expect(help.labelTop).toBeLessThan(200);
+  });
+
+  it("옆 설명의 자리에 다른 설명이나 테두리가 있으면 비켜 놓고 선을 꺾어 잇는다", () => {
+    // 옆 설명이 놓일 높이에 다른 요소(검색 칸)가 있다.
+    const newNote = { ...target("new-note", 12, 40, 184, 40), beside: true };
+    const search = target("search", 236, 40, 190, 36);
+    const { marks } = layoutCoachMarks([newNote, search], VIEWPORT);
+    const mark = marks.find((entry) => entry.id === "new-note")!;
+    const other = marks.find((entry) => entry.id === "search")!;
+
+    const box = labelBox(mark);
+    const outline = other.outline;
+    expect(box.top >= outline.top + outline.height || box.bottom <= outline.top).toBe(true);
+    expect(overlap(box, labelBox(other))).toBe(false);
+    // 테두리에서 가로로 나온 뒤 꺾인다.
+    expect(mark.path.startsWith("M200 60L213 60")).toBe(true);
+    expect(mark.dotY).toBe(mark.labelTop + LABEL.nameCenterY);
   });
 
   it("요소가 없으면 아무것도 표시하지 않는다", () => {

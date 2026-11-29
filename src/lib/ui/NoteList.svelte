@@ -10,20 +10,34 @@
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
+  import { splitMatches } from "./highlight";
 
   let {
     notes,
     view,
     selectedId,
+    inFolder,
+    limit,
+    query = $bindable(""),
+    searchInput = $bindable(null),
     onselect,
   }: {
     notes: NoteSummary[];
     view: NoteView;
     selectedId: string | null;
+    /** 폴더 안의 메모를 보고 있는지 여부다. */
+    inFolder: boolean;
+    /** 한 번에 불러오는 메모의 수다. 이만큼 불러오면 더 있을 수 있다고 알린다. */
+    limit: number;
+    /** 검색어다. 입력을 멈추면 부모가 목록을 다시 읽는다. */
+    query?: string;
+    searchInput?: HTMLInputElement | null;
     onselect: (id: string) => void;
   } = $props();
 
   const NOT_READY = "아직 준비 중이에요";
+  /** 검색에서 강조할 글자다. 앞뒤 공백은 찾지 않는다. */
+  const needle = $derived(query.trim());
 
   const SORT_LABEL: Record<NoteView, string> = {
     all: "최근 수정순",
@@ -80,9 +94,22 @@
 
 <section class="list-pane" aria-label="메모 목록">
   <div class="search-row">
-    <label class="search" title={NOT_READY}>
+    <label class="search" data-help="search">
       <Search size={16} />
-      <input type="text" placeholder="메모 검색 (Ctrl+K)" aria-label="메모 검색" disabled />
+      <input
+        type="search"
+        placeholder="메모 검색 (Ctrl+K)"
+        aria-label="메모 검색"
+        spellcheck="false"
+        bind:value={query}
+        bind:this={searchInput}
+        onkeydown={(event) => {
+          if (event.key === "Escape" && query !== "") {
+            event.preventDefault();
+            query = "";
+          }
+        }}
+      />
     </label>
     <button type="button" class="pn-icon-button filter" aria-label="필터" title={NOT_READY} disabled>
       <SlidersHorizontal size={17} />
@@ -98,7 +125,9 @@
   <div class="scroller" bind:this={scroller}>
     <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
     {#if notes.length === 0}
-      <p class="empty">{EMPTY_LABEL[view]}</p>
+      <p class="empty">
+        {needle !== "" ? "찾는 메모가 없어요" : inFolder && view === "all" ? "이 폴더에 메모가 없어요" : EMPTY_LABEL[view]}
+      </p>
     {:else}
       <ul class="items">
         {#each notes as note, index (note.id)}
@@ -113,7 +142,9 @@
             >
               <span class="content">
                 <span class="head">
-                  <span class="title" class:untitled={note.title === ""}>{note.title || "제목 없음"}</span>
+                  <span class="title" class:untitled={note.title === ""}>
+                    {#if note.title === ""}제목 없음{:else}{@render marked(note.title)}{/if}
+                  </span>
                   {#if note.favorite}
                     <span class="star-slot" in:popIn={{ y: 0, scale: 0.3, duration: 360 }} out:popOut={{ y: 0, scale: 0.5 }}>
                       <Star size={13} fill="currentColor" class="star" />
@@ -121,16 +152,27 @@
                   {/if}
                   <span class="dot" data-note-color={note.color} aria-hidden="true"></span>
                 </span>
-                <span class="preview">{note.preview || "내용 없음"}</span>
+                <span class="preview">
+                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(note.preview || "내용 없음")}{/if}
+                </span>
                 <span class="meta">{meta(note)}</span>
               </span>
             </button>
           </li>
         {/each}
       </ul>
+      {#if notes.length >= limit}
+        <p class="more">최근 {limit}개까지 보여요. 검색으로 더 찾아 주세요.</p>
+      {/if}
     {/if}
   </div>
 </section>
+
+{#snippet marked(text: string)}
+  {#each splitMatches(text, needle) as part, index (index)}
+    {#if part.match}<mark>{part.text}</mark>{:else}{part.text}{/if}
+  {/each}
+{/snippet}
 
 <style>
   .list-pane {
@@ -320,6 +362,24 @@
   }
 
   .meta {
+    font-size: 12.5px;
+  }
+
+  /* 검색어와 맞는 글자다. 메모 색과 관계없이 같은 색으로 강조한다. */
+  mark {
+    border-radius: 3px;
+    background: rgba(155, 126, 219, 0.28);
+    color: inherit;
+  }
+
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .more {
+    margin: 0;
+    padding: 4px 18px 16px;
+    color: var(--pn-text-subtle);
     font-size: 12.5px;
   }
 </style>

@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { ReplaceAroundStep } from "@tiptap/pm/transform";
 import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 
 import {
@@ -86,16 +87,54 @@ function hasMeta(node: ProseMirrorNode): boolean {
 }
 
 /**
+ * 체크박스나 마감일이 있는 문단을 제목, 코드 블록 등 다른 유형으로 바꾸거나 속성 없이 다시 만드는 변경인지 확인한다.
+ * 제목에는 이 속성이 없어 바꾸면 체크박스와 마감일이 사라진다. 단축키, 메뉴, 입력 규칙(`# `) 모두 여기에서 막는다.
+ *
+ * 단계의 모양만 보므로 문서 전체를 살피지 않는다. 글자 입력에는 비용이 들지 않는다.
+ */
+export function dropsMeta(tr: Transaction): boolean {
+  for (let index = 0; index < tr.steps.length; index++) {
+    const step = tr.steps[index];
+    if (!(step instanceof ReplaceAroundStep)) continue;
+    // 블록 하나의 여닫는 자리만 새 블록으로 바꾸고 본문은 그대로 두는 단계가 유형 바꾸기(setBlockType)다.
+    // 문단을 합치거나 목록으로 감싸는 단계, 실행 취소는 이 모양이 아니다.
+    const replacement = step.slice.content.firstChild;
+    if (
+      step.gapFrom !== step.from + 1 ||
+      step.gapTo !== step.to - 1 ||
+      step.insert !== 1 ||
+      step.slice.content.childCount !== 1 ||
+      !replacement?.isTextblock
+    ) {
+      continue;
+    }
+    const before = tr.docs[index].nodeAt(step.from);
+    if (
+      before?.type.name === META_NODE &&
+      hasMeta(before) &&
+      (replacement.type !== before.type ||
+        replacement.attrs.checked !== before.attrs.checked ||
+        replacement.attrs.due !== before.attrs.due)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 체크박스 또는 마감일이 있는 문단의 화면 표현이다.
  *
- * 체크박스와 마감일 표시는 본문 `<p>`의 형제 요소로 두고 편집할 수 없게 한다.
+ * 체크박스는 본문 앞(`pn-gutter`), 마감일은 본문 뒤(`pn-trail`)에 본문 `<p>`의 형제 요소로 두고 편집할 수 없게 한다.
  * 본문 안에 편집 불가능한 요소를 넣지 않으므로 커서와 IME 조합은 `<p>` 안에서만 일어난다.
+ * 마감일이 본문 뒤에 있으므로 마감일을 붙이거나 떼도 본문 글자의 자리는 바뀌지 않는다.
  */
 class MetaParagraphView implements NodeView {
   dom: HTMLElement;
   contentDOM: HTMLElement;
 
   private readonly gutter: HTMLElement | null = null;
+  private readonly trail: HTMLElement | null = null;
   private checkbox: HTMLButtonElement | null = null;
   private dueChip: HTMLButtonElement | null = null;
   private dueDate: HTMLElement | null = null;
@@ -124,8 +163,11 @@ class MetaParagraphView implements NodeView {
     this.gutter = document.createElement("span");
     this.gutter.className = "pn-gutter";
     this.gutter.contentEditable = "false";
+    this.trail = document.createElement("span");
+    this.trail.className = "pn-trail";
+    this.trail.contentEditable = "false";
     this.contentDOM.className = "pn-content";
-    this.dom.append(this.gutter, this.contentDOM);
+    this.dom.append(this.gutter, this.contentDOM, this.trail);
     this.render();
     this.registry.add(this);
     this.animateReplacement();
@@ -145,12 +187,17 @@ class MetaParagraphView implements NodeView {
     this.render();
   }
 
+  /** 체크박스나 마감일 표시 안의 요소인지 여부다. */
+  private isDecoration(target: Node): boolean {
+    return (this.gutter?.contains(target) ?? false) || (this.trail?.contains(target) ?? false);
+  }
+
   stopEvent(event: Event): boolean {
-    return this.gutter !== null && this.gutter.contains(event.target as Node);
+    return this.isDecoration(event.target as Node);
   }
 
   ignoreMutation(mutation: ViewMutationRecord): boolean {
-    return this.gutter !== null && this.gutter.contains(mutation.target);
+    return this.isDecoration(mutation.target);
   }
 
   destroy(): void {
@@ -164,15 +211,16 @@ class MetaParagraphView implements NodeView {
   }
 
   /**
-   * 본문이 문단의 왼쪽 끝에서 떨어진 거리다. 체크박스와 마감일 칩의 폭이다.
-   * 화면에서 떨어져 나가 잴 수 없으면 체크박스만 있는 경우의 폭을 쓴다.
+   * 본문이 문단의 왼쪽 끝에서 떨어진 거리다. 체크박스의 폭이다.
+   * 화면에서 떨어져 나가 잴 수 없으면 체크박스의 폭을 쓴다.
    */
   private measureShift(allowEstimate: boolean): number {
     if (!this.gutter) return 0;
     if (this.dom.isConnected) {
       return this.contentDOM.getBoundingClientRect().left - this.dom.getBoundingClientRect().left;
     }
-    return allowEstimate && this.checkbox && !this.dueChip ? CHECKBOX_SHIFT : Number.NaN;
+    if (!allowEstimate) return Number.NaN;
+    return this.checkbox ? CHECKBOX_SHIFT : 0;
   }
 
   /**
@@ -203,15 +251,14 @@ class MetaParagraphView implements NodeView {
   private rendered = false;
 
   private render(): void {
-    if (!this.gutter) return;
+    if (!this.gutter || !this.trail) return;
     const checked = this.node.attrs.checked as CheckedState;
     const due = this.node.attrs.due as DateString | null;
     const wasChecked = this.checkbox?.getAttribute("aria-checked") === "true";
     const hadCheckbox = this.checkbox !== null;
     const hadDue = this.dueChip !== null;
-    // 체크박스나 칩이 생기거나 사라지면 본문이 옆으로 밀린다. 그때만 이전 위치를 잰다.
-    const structureChanges =
-      this.rendered && this.motion.ready && ((checked === null) === hadCheckbox || (due === null) === hadDue);
+    // 체크박스가 생기거나 사라지면 본문이 옆으로 밀린다. 그때만 이전 위치를 잰다. 마감일은 본문 뒤에 있어 밀지 않는다.
+    const structureChanges = this.rendered && this.motion.ready && (checked === null) === hadCheckbox;
     const shiftBefore = structureChanges ? this.measureShift(false) : Number.NaN;
 
     if (checked === null) {
@@ -245,13 +292,13 @@ class MetaParagraphView implements NodeView {
         this.dueDday = document.createElement("span");
         this.dueDday.className = "pn-dday";
         this.dueChip.append(this.dueDate, this.dueDday);
-        this.gutter.append(this.dueChip);
+        this.trail.append(this.dueChip);
       }
       const today = todayLocal();
       this.dueDate.textContent = formatDueDate(due, today);
       this.dueDday.textContent = formatDday(due, today);
       this.dueChip.dataset.state = dueState(due, today);
-      this.dueChip.setAttribute("aria-label", `마감일 ${due}`);
+      this.dueChip.setAttribute("aria-label", `마감일 ${formatDueDate(due, today)}, ${formatDday(due, today)}. 눌러서 바꾸기`);
     }
 
     if (this.rendered) {
@@ -497,6 +544,7 @@ export const BlockMeta = Extension.create<
     return [
       new Plugin({
         key: blockMetaKey,
+        filterTransaction: (tr) => !dropsMeta(tr),
         props: {
           nodeViews: {
             [META_NODE]: (node, view, getPos) =>

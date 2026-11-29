@@ -100,7 +100,7 @@ async fn open_windows(handle: &AppHandle, count: usize) -> Result<Vec<String>, S
     let mut labels = Vec::with_capacity(count);
     for _ in 0..count {
         let note = storage
-            .create_note()
+            .create_note(None)
             .await
             .map_err(|error| error.to_string())?;
         open_note_window_for(handle, &note.id, &note.color, None)

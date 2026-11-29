@@ -2,30 +2,48 @@
   import Calendar from "@lucide/svelte/icons/calendar";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import NotepadText from "@lucide/svelte/icons/notepad-text";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import Settings from "@lucide/svelte/icons/settings";
   import Star from "@lucide/svelte/icons/star";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { tick } from "svelte";
 
-  import type { NoteCounts, NoteView } from "../ipc/notes";
+  import { MAX_FOLDER_NAME_CHARS, type Folder, type NoteColor, type NoteCounts } from "../ipc/notes";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { popIn, popOut } from "../motion/transitions";
+  import ColorSwatches from "./ColorSwatches.svelte";
+  import PopoverMenu from "./PopoverMenu.svelte";
 
   let {
-    view,
+    selected,
     counts,
+    folders,
     busy,
     onselect,
     onnew,
     onhelp,
+    onsettings,
+    oncreatefolder,
+    onrenamefolder,
+    oncolorfolder,
+    ondeletefolder,
   }: {
-    view: NoteView;
+    /** 선택된 보기다. 폴더는 `folder:{id}` 형식이다. */
+    selected: string;
     counts: NoteCounts;
+    folders: Folder[];
     busy: boolean;
-    onselect: (view: NoteView) => void;
+    onselect: (key: string) => void;
     onnew: () => void;
     onhelp: () => void;
+    onsettings: () => void;
+    oncreatefolder: (name: string, color: NoteColor) => Promise<void>;
+    onrenamefolder: (id: string, name: string) => Promise<void>;
+    oncolorfolder: (id: string, color: NoteColor) => Promise<void>;
+    ondeletefolder: (folder: Folder) => void;
   } = $props();
 
   /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. */
@@ -37,13 +55,33 @@
     { id: "trash", label: "휴지통", icon: Trash2, count: false },
   ] as const;
 
-  const NOT_READY = "아직 준비 중이에요";
+  /** 폴더 메뉴의 대략적인 높이다. 아래 공간이 이보다 좁으면 위로 연다. */
+  const MENU_HEIGHT = 190;
 
+  /** 새 폴더에 차례로 붙이는 색상이다. */
+  const NEW_FOLDER_COLORS: NoteColor[] = ["lavender", "sage", "butter", "rose", "sky"];
+
+  let sidebar: HTMLElement;
   let group: HTMLElement;
   let indicator: HTMLElement;
   let slider: SlidingIndicator | undefined;
   /** 직전에 배치한 보기다. 바뀌었을 때만 이동 애니메이션을 준다. */
-  let placedView: NoteView | undefined;
+  let placedKey: string | undefined;
+
+  /** 새 폴더 이름을 입력하는 중인지 여부다. */
+  let adding = $state(false);
+  /** 이름을 바꾸는 중인 폴더다. */
+  let renamingId = $state<string | null>(null);
+  let draft = $state("");
+  /** 더보기 메뉴를 연 폴더와 메뉴의 높이다. 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. */
+  let menuFolderId = $state<string | null>(null);
+  const menuFolder = $derived(folders.find((folder) => folder.id === menuFolderId) ?? null);
+  let menuTop = $state(0);
+  /** 창 아래쪽에 가까우면 메뉴를 버튼 위로 연다. */
+  let menuAbove = $state(false);
+  let menuOpen = $state(false);
+  /** 메뉴가 닫힌 시각이다. 메뉴를 연 버튼을 다시 눌러 닫을 때 곧바로 다시 열리지 않게 한다. */
+  let menuClosedAt = 0;
 
   // mount와 해제
   $effect(() => {
@@ -55,61 +93,208 @@
     };
   });
 
-  // 선택 변경
+  // 선택 변경. 폴더가 추가되거나 지워져 자리가 바뀌면 바로 맞춘다.
   $effect(() => {
-    const current = view;
-    const changed = placedView !== undefined && placedView !== current;
-    placedView = current;
-    slider?.place(`[data-view="${current}"]`, changed ? "select" : "instant");
+    const current = selected;
+    void folders;
+    void renamingId;
+    const changed = placedKey !== undefined && placedKey !== current;
+    placedKey = current;
+    slider?.place(`[data-view="${CSS.escape(current)}"]`, changed ? "select" : "instant");
   });
+
+  $effect(() => {
+    if (!menuOpen) menuClosedAt = performance.now();
+  });
+
+  function focusInput(node: HTMLInputElement): void {
+    node.focus();
+    node.select();
+  }
+
+  async function startAdding(): Promise<void> {
+    renamingId = null;
+    draft = "";
+    adding = true;
+    await tick();
+  }
+
+  /** 입력을 마친다. Enter로 마치면 입력칸이 사라지며 blur도 일어나므로 한 번만 처리한다. */
+  async function commitAdd(): Promise<void> {
+    if (!adding) return;
+    const name = draft.trim();
+    adding = false;
+    if (name === "") return;
+    await oncreatefolder(name, NEW_FOLDER_COLORS[folders.length % NEW_FOLDER_COLORS.length]);
+  }
+
+  function startRename(folder: Folder): void {
+    menuOpen = false;
+    adding = false;
+    draft = folder.name;
+    renamingId = folder.id;
+  }
+
+  async function commitRename(folder: Folder): Promise<void> {
+    if (renamingId !== folder.id) return;
+    const name = draft.trim();
+    renamingId = null;
+    if (name === "" || name === folder.name) return;
+    await onrenamefolder(folder.id, name);
+  }
+
+  function onInputKeydown(event: KeyboardEvent, commit: () => void): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      // IME 조합 중의 Enter는 조합을 끝내는 키이므로 저장하지 않는다
+      if (!event.isComposing) commit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      adding = false;
+      renamingId = null;
+    }
+  }
+
+  function openMenu(folder: Folder, button: HTMLElement): void {
+    if (menuFolder?.id === folder.id && performance.now() - menuClosedAt < 250) return;
+    const bounds = button.getBoundingClientRect();
+    const top = sidebar.getBoundingClientRect().top;
+    menuAbove = bounds.bottom + MENU_HEIGHT > window.innerHeight;
+    menuTop = menuAbove ? bounds.top - top - 4 : bounds.bottom - top + 4;
+    menuFolderId = folder.id;
+    menuOpen = true;
+  }
 </script>
 
-<aside class="sidebar">
+<aside class="sidebar" bind:this={sidebar}>
   <button type="button" class="pn-button-primary new" data-help="new-note" disabled={busy} onclick={onnew}>
     <Plus size={18} />
     새 메모
   </button>
 
-  <nav class="views" data-help="views" aria-label="메모 보기" bind:this={group}>
-    <!-- 선택 표시다. 선택이 바뀌면 물방울처럼 늘어났다가 새 항목에 붙는다. -->
+  <nav class="views" aria-label="메모 보기" bind:this={group}>
+    <!-- 선택 표시다. 선택이 바뀌면 물방울처럼 늘어났다가 새 항목에 붙는다. 보기와 폴더를 함께 오간다. -->
     <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
-    {#each VIEWS as item, index (item.id)}
-      {@const Icon = item.icon}
-      <button
-        type="button"
-        class="item view"
-        data-view={item.id}
-        aria-current={view === item.id ? "page" : undefined}
-        style:animation-delay="{50 + index * 60}ms"
-        onclick={() => onselect(item.id)}
-      >
-        <span class="content">
-          <Icon size={18} />
-          <span class="label">{item.label}</span>
-        </span>
-        {#if item.count && counts[item.id] > 0}
-          <!-- 개수가 바뀌면 배지가 통통 튄다. -->
-          <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
-            {#key counts[item.id]}
-              <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{counts[item.id]}</span>
-            {/key}
+    <!-- 사용법 안내가 보기 항목만 두르도록 묶는다. 위치가 없는 요소라 선택 표시의 기준은 nav 그대로다. -->
+    <div class="view-list" data-help="views">
+      {#each VIEWS as item, index (item.id)}
+        {@const Icon = item.icon}
+        <button
+          type="button"
+          class="item view"
+          data-view={item.id}
+          aria-current={selected === item.id ? "page" : undefined}
+          style:animation-delay="{50 + index * 60}ms"
+          onclick={() => onselect(item.id)}
+        >
+          <span class="content">
+            <Icon size={18} />
+            <span class="label">{item.label}</span>
           </span>
-        {/if}
+          {#if item.count && counts[item.id] > 0}
+            <!-- 개수가 바뀌면 배지가 통통 튄다. -->
+            <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
+              {#key counts[item.id]}
+                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{counts[item.id]}</span>
+              {/key}
+            </span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    <div class="section" data-help="folders">
+      <span>폴더</span>
+      <button type="button" class="pn-icon-button small" aria-label="폴더 추가" title="폴더 추가" onclick={startAdding}>
+        <Plus size={16} />
       </button>
+    </div>
+
+    {#each folders as folder (folder.id)}
+      {@const key = `folder:${folder.id}`}
+      <div class="folder-row" in:popIn={{ y: -4, scale: 0.96 }} out:popOut={{ y: 0, scale: 0.96 }}>
+        {#if renamingId === folder.id}
+          <input
+            class="folder-input"
+            aria-label="폴더 이름"
+            maxlength={MAX_FOLDER_NAME_CHARS}
+            bind:value={draft}
+            use:focusInput
+            onkeydown={(event) => onInputKeydown(event, () => void commitRename(folder))}
+            onblur={() => void commitRename(folder)}
+          />
+        {:else}
+          <button
+            type="button"
+            class="item view folder"
+            data-view={key}
+            aria-current={selected === key ? "page" : undefined}
+            ondblclick={() => startRename(folder)}
+            onclick={() => onselect(key)}
+          >
+            <span class="content">
+              <span class="swatch" data-note-color={folder.color} aria-hidden="true"></span>
+              <span class="label">{folder.name}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="pn-icon-button tiny folder-more"
+            class:open={menuOpen && menuFolder?.id === folder.id}
+            aria-label={`${folder.name} 폴더 메뉴`}
+            aria-haspopup="menu"
+            onclick={(event) => openMenu(folder, event.currentTarget)}
+          >
+            <Ellipsis size={15} />
+          </button>
+        {/if}
+      </div>
     {/each}
+
+    {#if adding}
+      <div class="folder-row" in:popIn={{ y: -4, scale: 0.96 }}>
+        <input
+          class="folder-input"
+          placeholder="새 폴더 이름"
+          aria-label="새 폴더 이름"
+          maxlength={MAX_FOLDER_NAME_CHARS}
+          bind:value={draft}
+          use:focusInput
+          onkeydown={(event) => onInputKeydown(event, () => void commitAdd())}
+          onblur={() => void commitAdd()}
+        />
+      </div>
+    {:else if folders.length === 0}
+      <p class="hint">+를 눌러 폴더를 만들어요</p>
+    {/if}
   </nav>
 
-  <div class="section">
-    <span>노트북</span>
-    <button type="button" class="pn-icon-button small" aria-label="노트북 추가" title={NOT_READY} disabled>
-      <Plus size={16} />
-    </button>
-  </div>
+  {#if menuFolder}
+    {@const target = menuFolder}
+    <div class="folder-menu" class:above={menuAbove} style:top="{menuTop}px">
+      <PopoverMenu bind:open={menuOpen} placement={menuAbove ? "above" : "below"} label={`${target.name} 폴더 메뉴`}>
+        <div class="menu-label">폴더 색상</div>
+        <ColorSwatches value={target.color} onselect={(color) => void oncolorfolder(target.id, color)} />
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => startRename(target)}>
+          <Pencil size={16} />
+          이름 바꾸기
+        </button>
+        <button type="button" class="menu-item danger" role="menuitem" onclick={() => ondeletefolder(target)}>
+          <Trash2 size={16} />
+          폴더 삭제
+        </button>
+      </PopoverMenu>
+    </div>
+  {/if}
 
   <div class="footer">
-    <button type="button" class="item" title={NOT_READY} disabled>
-      <Settings size={18} />
-      <span class="label">설정</span>
+    <button type="button" class="item settings" data-help="settings" onclick={onsettings}>
+      <span class="content">
+        <Settings size={18} />
+        <span class="label">설정</span>
+      </span>
     </button>
     <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" title="사용법 (F1)" onclick={onhelp}>
       <CircleQuestionMark size={18} />
@@ -119,10 +304,12 @@
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex: none;
     flex-direction: column;
     width: 208px;
+    min-height: 0;
     padding: 14px 12px 12px;
     border-right: 1px solid var(--pn-border);
     background: #f4effc;
@@ -130,6 +317,7 @@
 
   .new {
     animation: pop-pill 0.8s var(--pn-ease-spring) backwards;
+    flex: none;
     width: 100%;
     height: 42px;
     margin-bottom: 14px;
@@ -137,10 +325,21 @@
     font-size: 15px;
   }
 
-  /* 항목의 offsetTop이 이 요소 기준이 되도록 relative로 둔다. */
+  /* 항목의 offsetTop이 이 요소 기준이 되도록 relative로 둔다. 폴더가 많으면 이 안에서 스크롤한다. */
   .views {
     position: relative;
     display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .view-list {
+    display: flex;
+    flex: none;
     flex-direction: column;
     gap: 2px;
   }
@@ -181,16 +380,19 @@
       color 200ms var(--pn-ease-soft);
   }
 
-  .view:not([aria-current="page"]):hover .content {
+  .view:not([aria-current="page"]):hover .content,
+  .settings:hover .content {
     scale: 1.08;
   }
 
-  .view:active .content {
+  .view:active .content,
+  .settings:active .content {
     scale: 0.9;
   }
 
   .item {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -203,20 +405,10 @@
     font-size: 14.5px;
     text-align: left;
     cursor: pointer;
-    transition: background-color 120ms var(--pn-ease-out);
-  }
-
-  .footer .item:hover:not(:disabled) {
-    background: rgba(155, 126, 219, 0.1);
   }
 
   .item[aria-current="page"] {
     font-weight: 600;
-  }
-
-  .item:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 
   .label {
@@ -250,10 +442,11 @@
 
   .section {
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
-    margin-top: 18px;
-    padding: 10px 4px 0 10px;
+    margin-top: 12px;
+    padding: 10px 4px 4px 10px;
     border-top: 1px solid var(--pn-border);
     color: var(--pn-text);
     font-size: 14px;
@@ -265,11 +458,91 @@
     height: 28px;
   }
 
+  /* 폴더 행이다. 더보기 버튼은 올렸을 때만 보인다. 버튼 자체는 늘 자리를 차지해 행이 흔들리지 않는다. */
+  .folder-row {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .folder {
+    flex: 1;
+    min-width: 0;
+    padding-right: 4px;
+    animation: none;
+  }
+
+  .swatch {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0 1px;
+    border: 1px solid var(--note-line);
+    border-radius: 4px;
+    background: var(--note-dot);
+    transition: background-color 200ms var(--pn-ease-soft);
+  }
+
+  .tiny {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-right: 4px;
+    opacity: 0;
+    transition: opacity 160ms var(--pn-ease-soft);
+  }
+
+  .folder-row:hover .tiny,
+  .tiny:focus-visible,
+  .tiny.open {
+    opacity: 1;
+  }
+
+  .folder-input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    margin: 2px 4px 2px 0;
+    padding: 0 10px;
+    border: 1.5px solid var(--pn-accent);
+    border-radius: 9px;
+    outline: 0;
+    background: var(--pn-surface);
+    font-size: 14px;
+  }
+
+  .hint {
+    margin: 4px 10px;
+    color: var(--pn-text-secondary);
+    font-size: 12.5px;
+  }
+
+  /* 폴더 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. */
+  .folder-menu {
+    position: absolute;
+    right: 12px;
+    z-index: 30;
+    width: 0;
+    height: 0;
+  }
+
+  .sidebar .folder-menu :global(.menu) {
+    top: 0;
+  }
+
+  .sidebar .folder-menu.above :global(.menu) {
+    top: auto;
+    bottom: 0;
+  }
+
   .footer {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 4px;
-    margin-top: auto;
+    margin-top: 10px;
     padding-top: 10px;
     border-top: 1px solid var(--pn-border);
   }

@@ -2,21 +2,30 @@
 //!
 //! 쓰기는 `Writer` 스레드 하나가 직렬로 처리하고, 읽기는 별도의 읽기 전용 연결에서 수행한다.
 
+mod backup;
 pub mod db;
 mod error;
+mod folders;
 mod index;
 mod notes;
 mod settings;
+mod versions;
 mod windows;
 mod writer;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use rusqlite::Connection;
 
+pub use backup::{BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS};
 pub use error::StorageError;
-pub use notes::{NOTE_COLORS, Note, NoteCounts, NoteSummary, NoteView, SaveNote, SaveResult};
+pub use folders::Folder;
+pub use notes::{
+    ListFilter, NOTE_COLORS, Note, NoteCounts, NoteSummary, NoteView, SaveNote, SaveResult,
+};
+pub use versions::{NoteVersion, NoteVersionDetail};
 pub use windows::{NoteWindowState, WindowGeometry};
 
 use writer::Writer;
@@ -24,6 +33,8 @@ use writer::Writer;
 pub struct Storage {
     writer: Writer,
     reader: Mutex<Connection>,
+    /// 백업 파일을 두는 폴더다. DB 파일과 같은 폴더 안의 `backups`다.
+    backup_dir: PathBuf,
 }
 
 impl Storage {
@@ -35,11 +46,15 @@ impl Storage {
         Ok(Self {
             writer: Writer::spawn(write_conn)?,
             reader: Mutex::new(reader),
+            backup_dir: backup::dir_for(path),
         })
     }
 
-    pub async fn create_note(&self) -> Result<Note, StorageError> {
-        self.writer.write(notes::create).await
+    /// 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다.
+    pub async fn create_note(&self, folder_id: Option<String>) -> Result<Note, StorageError> {
+        self.writer
+            .write(move |conn| notes::create(conn, folder_id.as_deref()))
+            .await
     }
 
     pub async fn save_note(&self, input: SaveNote) -> Result<SaveResult, StorageError> {
@@ -56,12 +71,103 @@ impl Storage {
 
     pub fn list_notes(
         &self,
-        view: NoteView,
+        filter: &ListFilter,
         limit: u32,
         offset: u32,
     ) -> Result<Vec<NoteSummary>, StorageError> {
         let reader = self.lock_reader()?;
-        notes::list(&reader, view, limit, offset)
+        notes::list(&reader, filter, limit, offset)
+    }
+
+    /// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다.
+    pub async fn set_note_folder(
+        &self,
+        id: String,
+        folder_id: Option<String>,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| notes::set_folder(conn, &id, folder_id.as_deref()))
+            .await
+    }
+
+    pub fn list_folders(&self) -> Result<Vec<Folder>, StorageError> {
+        let reader = self.lock_reader()?;
+        folders::list(&reader)
+    }
+
+    pub async fn create_folder(&self, name: String, color: String) -> Result<Folder, StorageError> {
+        self.writer
+            .write(move |conn| folders::create(conn, &name, &color))
+            .await
+    }
+
+    pub async fn rename_folder(&self, id: String, name: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| folders::rename(conn, &id, &name))
+            .await
+    }
+
+    pub async fn set_folder_color(&self, id: String, color: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| folders::set_color(conn, &id, &color))
+            .await
+    }
+
+    /// 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다.
+    pub async fn delete_folder(&self, id: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| folders::delete(conn, &id))
+            .await
+    }
+
+    pub fn list_note_versions(&self, note_id: &str) -> Result<Vec<NoteVersion>, StorageError> {
+        let reader = self.lock_reader()?;
+        versions::list(&reader, note_id)
+    }
+
+    pub fn get_note_version(&self, version_id: i64) -> Result<NoteVersionDetail, StorageError> {
+        let reader = self.lock_reader()?;
+        versions::get(&reader, version_id)
+    }
+
+    /// 메모를 버전의 내용으로 되돌린다. 지금 내용은 버전으로 남긴다.
+    pub async fn restore_note_version(
+        &self,
+        note_id: String,
+        version_id: i64,
+    ) -> Result<SaveResult, StorageError> {
+        self.writer
+            .write(move |conn| versions::restore(conn, &note_id, version_id))
+            .await
+    }
+
+    pub fn backup_dir(&self) -> &Path {
+        &self.backup_dir
+    }
+
+    /// 지금 백업을 만든다.
+    pub async fn create_backup(&self) -> Result<BackupInfo, StorageError> {
+        let dir = self.backup_dir.clone();
+        self.writer
+            .write(move |conn| backup::create(conn, &dir))
+            .await
+    }
+
+    pub fn list_backups(&self) -> Result<Vec<BackupInfo>, StorageError> {
+        backup::list(&self.backup_dir)
+    }
+
+    /// 가장 최근 정기 백업에서 지난 시간이다. 백업이 없으면 `None`이다.
+    pub fn since_last_backup(&self) -> Result<Option<Duration>, StorageError> {
+        backup::since_last(&self.backup_dir)
+    }
+
+    /// 백업으로 되돌린다. 지금 내용은 복원 직전 백업으로 남긴다.
+    pub async fn restore_backup(&self, file_name: String) -> Result<(), StorageError> {
+        let dir = self.backup_dir.clone();
+        self.writer
+            .write(move |conn| backup::restore(conn, &dir, &file_name))
+            .await
     }
 
     pub fn count_notes(&self) -> Result<NoteCounts, StorageError> {

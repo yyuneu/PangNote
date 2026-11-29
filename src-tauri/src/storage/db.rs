@@ -38,6 +38,12 @@ const MIGRATIONS: &[Migration] = &[
         // 기존 메모의 미리보기, 남은 할 일의 수, 마감일을 문서로부터 채운다.
         after: Some(notes::reindex_all),
     },
+    Migration {
+        version: 5,
+        sql: include_str!("../../migrations/0005_folders_versions_search.sql"),
+        // 기존 메모의 검색용 본문을 문서로부터 채운다.
+        after: Some(notes::reindex_search_text),
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
