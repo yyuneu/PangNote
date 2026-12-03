@@ -603,6 +603,8 @@
   <input
     class="title"
     type="text"
+    spellcheck="false"
+    autocomplete="off"
     placeholder="제목"
     aria-label="제목"
     disabled={!editable}
