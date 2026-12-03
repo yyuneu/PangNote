@@ -65,7 +65,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -103,11 +103,11 @@
   .danger {
     border-color: var(--pn-danger);
     background: var(--pn-danger);
-    color: #ffffff;
+    color: var(--pn-on-danger);
   }
 
   .danger:hover:not(:disabled) {
-    background: #933a34;
+    background: var(--pn-danger-strong);
   }
 
 </style>

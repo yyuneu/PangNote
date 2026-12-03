@@ -30,6 +30,34 @@
   --pn-hover: #f1ebfc;
   --pn-danger: #a8443d;
   --pn-danger-soft: #fbecea;
+  /* 위험 버튼을 누를 때와 그 위의 글자다. 테마와 관계없이 그대로다. */
+  --pn-danger-strong: #933a34;
+  --pn-on-danger: #ffffff;
+  /* 복원 전 백업처럼 주의를 끄는 표시다. 테마와 관계없이 그대로다. */
+  --pn-warning: #8a5414;
+  --pn-warning-soft: #fbe8d4;
+  /* 의미가 있는 색이다. 테마와 관계없이 그대로다. */
+  --pn-star: #e2b93b;
+  --pn-sunday: #c4566a;
+  --pn-saturday: #5b6fc4;
+  --pn-close: #e2574c;
+  /* 대화 상자 뒤를 덮는 색이다. */
+  --pn-scrim: rgba(38, 30, 56, 0.4);
+  /* 강조색 위의 글자다. 밝은 강조색이면 테마가 어두운 글자로 바꾼다. */
+  --pn-on-accent: #ffffff;
+
+  /* 앱 화면의 색이다. 원래 디자인의 값이며, 사용자가 앱 색을 바꾸면 테마가 같은 이름으로 덮어쓴다. */
+  --pn-app-sidebar: #f4effc;
+  --pn-app-list: #f8f5fe;
+  --pn-app-pane: #fbf9ff;
+  --pn-app-selected: #e6dcf8;
+  --pn-app-selected-list: #e9e0f8;
+  --pn-app-badge: rgba(155, 126, 219, 0.16);
+  --pn-app-badge-active: rgba(155, 126, 219, 0.26);
+  --pn-app-titlebar-hover: rgba(155, 126, 219, 0.16);
+  --pn-app-control: #d9d0ea;
+  --pn-app-titlebar-from: #f3edfc;
+  --pn-app-titlebar-to: #efe8fa;
 
   --pn-radius-sm: 8px;
   --pn-radius-md: 12px;
@@ -199,7 +227,7 @@ input {
   border-radius: var(--pn-radius-sm);
   background: linear-gradient(180deg, var(--pn-accent), var(--pn-accent-strong));
   box-shadow: var(--pn-shadow-sm);
-  color: #ffffff;
+  color: var(--pn-on-accent);
   font-weight: 600;
   cursor: pointer;
   transition: scale 300ms var(--pn-ease-spring);

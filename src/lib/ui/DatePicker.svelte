@@ -214,12 +214,12 @@
 
   .weekdays .sun,
   .day.sun {
-    color: #c4566a;
+    color: var(--pn-sunday);
   }
 
   .weekdays .sat,
   .day.sat {
-    color: #5b6fc4;
+    color: var(--pn-saturday);
   }
 
   /* 칸의 크기는 고정이다. 고르거나 올려도 주변이 움직이지 않는다. 숫자만 커지고 줄어든다. */
@@ -269,7 +269,7 @@
 
   .day[aria-pressed="true"] {
     background: var(--pn-accent);
-    color: #ffffff;
+    color: var(--pn-on-accent);
     font-weight: 700;
     opacity: 1;
   }

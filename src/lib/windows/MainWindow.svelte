@@ -812,7 +812,7 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    background: #fbf9ff;
+    background: var(--pn-app-pane);
     animation: rise-soft 0.6s var(--pn-ease-soft) 200ms backwards;
   }
 
@@ -929,7 +929,7 @@
 
   .star[aria-pressed="true"] {
     background: transparent;
-    color: #e2b93b;
+    color: var(--pn-star);
   }
 
   .more {
