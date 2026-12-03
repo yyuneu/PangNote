@@ -564,3 +564,34 @@ fn notify_main(source: &WebviewWindow) {
 fn window_error(error: tauri::Error) -> StorageError {
     StorageError::Other(error.to_string())
 }
+
+/// 메모의 파일·폴더·네트워크 링크를 연다. 실행 파일은 실행하지 않고 위치만 보여 준다.
+///
+/// 연결되지 않은 NAS처럼 오래 걸릴 수 있으므로 화면과 저장을 막지 않는 별도 스레드에서 처리한다.
+#[tauri::command]
+pub async fn open_link(path: String) -> Result<crate::links::OpenOutcome, StorageError> {
+    tauri::async_runtime::spawn_blocking(move || crate::links::open(&path))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
+}
+
+/// 링크할 파일이나 폴더를 Windows 기본 선택 창으로 고른다. 고르지 않으면 `None`이다.
+#[tauri::command]
+pub async fn pick_link_path(
+    window: WebviewWindow,
+    folder: bool,
+) -> Result<Option<String>, StorageError> {
+    // 선택 창이 이 창 앞에 놓이고 닫힐 때까지 이 창을 막도록 창 핸들을 넘긴다.
+    #[cfg(windows)]
+    let owner = window.hwnd().ok().map(|handle| handle.0 as isize);
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = window;
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::links::pick(folder, owner))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
+}

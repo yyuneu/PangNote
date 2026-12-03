@@ -288,3 +288,16 @@ export function markNoteWindowClosed(): Promise<void> {
 export function openMainWindow(): Promise<void> {
   return invoke<void>("open_main_window");
 }
+
+/** 링크를 연 결과다. `revealed`는 실행 파일이라 열지 않고 파일 탐색기에서 위치만 보여 준 경우다. */
+export type OpenLinkOutcome = "opened" | "revealed";
+
+/** 파일·폴더·네트워크 경로 링크를 연다. 경로가 없거나 연결되지 않으면 오류 문구로 실패한다. */
+export function openLink(path: string): Promise<OpenLinkOutcome> {
+  return invoke<OpenLinkOutcome>("open_link", { path });
+}
+
+/** Windows 기본 선택 창으로 파일이나 폴더를 고른다. 고르지 않으면 `null`이다. */
+export function pickLinkPath(folder: boolean): Promise<string | null> {
+  return invoke<string | null>("pick_link_path", { folder });
+}

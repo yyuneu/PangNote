@@ -2387,6 +2387,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows",
  "windows-registry",
 ]
 

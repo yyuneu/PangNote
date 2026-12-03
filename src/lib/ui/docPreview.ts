@@ -23,6 +23,7 @@ interface DocNode {
 function textOf(node: DocNode): string {
   if (node.type === "text") return node.text ?? "";
   if (node.type === "hardBreak") return "\n";
+  if (node.type === "fileLink") return `[${String(node.attrs?.name || node.attrs?.path || "")}]`;
   return (node.content ?? []).map(textOf).join("");
 }
 

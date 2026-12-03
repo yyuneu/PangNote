@@ -2,6 +2,7 @@ mod autostart;
 #[cfg(feature = "bench")]
 mod bench;
 mod commands;
+mod links;
 pub mod storage;
 mod tray;
 
@@ -57,6 +58,8 @@ macro_rules! app_commands {
             commands::save_note_window_geometry,
             commands::mark_note_window_closed,
             commands::open_main_window,
+            commands::open_link,
+            commands::pick_link_path,
             commands::get_setting,
             commands::set_setting,
             $($extra),*
