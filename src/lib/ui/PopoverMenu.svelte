@@ -18,6 +18,62 @@
 
   let menu = $state<HTMLElement | null>(null);
 
+  /** 강조 배경이 따라가는 항목이다. */
+  const HOVER_TARGET = ".menu-item, [data-menu-hover]";
+  /** 이 시간 안에 다른 항목으로 넘어가면 구분선을 건넌 것으로 보고 미끄러지게 한다. */
+  const GLIDE_GRACE_MILLISECONDS = 160;
+
+  let pill = $state<HTMLElement | null>(null);
+  let hovered: HTMLElement | null = null;
+  let pillVisible = false;
+  let pillHiddenAt = 0;
+
+  // 메뉴를 닫으면 강조 배경의 상태를 잊는다. 다시 열 때 구석에서 미끄러져 오지 않게 한다.
+  $effect(() => {
+    if (open) return;
+    hovered = null;
+    pillVisible = false;
+    pillHiddenAt = 0;
+  });
+
+  function hidePill(): void {
+    if (!pill || !pillVisible) return;
+    pill.style.opacity = "0";
+    pillVisible = false;
+    pillHiddenAt = performance.now();
+    hovered = null;
+  }
+
+  /**
+   * 올린 항목 뒤로 강조 배경을 옮긴다. 항목마다 배경을 따로 켜면 옮겨 갈 때 뚝뚝 끊겨 보이므로,
+   * 배경 하나가 항목 사이를 미끄러지게 한다. 처음 올릴 때는 그 자리에서 나타난다.
+   */
+  function onMenuPointerOver(event: PointerEvent): void {
+    if (!menu || !pill || event.pointerType === "touch") return;
+    const item = (event.target as HTMLElement).closest<HTMLButtonElement>(HOVER_TARGET);
+    if (!item || !menu.contains(item) || item.disabled) {
+      hidePill();
+      return;
+    }
+    if (item === hovered) return;
+    hovered = item;
+
+    // 메뉴가 열리며 커지는 중에도 맞도록, 변형의 영향을 받지 않는 offset으로 잰다.
+    let x = 0;
+    let y = 0;
+    for (let node: HTMLElement | null = item; node && node !== menu; node = node.offsetParent as HTMLElement | null) {
+      x += node.offsetLeft;
+      y += node.offsetTop;
+    }
+    const glide = pillVisible || performance.now() - pillHiddenAt < GLIDE_GRACE_MILLISECONDS;
+    pill.style.transitionProperty = glide ? "" : "opacity";
+    pill.style.translate = `${x}px ${y}px`;
+    pill.style.width = `${item.offsetWidth}px`;
+    pill.style.height = `${item.offsetHeight}px`;
+    pill.style.opacity = "1";
+    pillVisible = true;
+  }
+
   function onWindowPointerDown(event: PointerEvent): void {
     if (!open || !menu) return;
     const target = event.target as Node;
@@ -54,9 +110,12 @@
     tabindex="-1"
     bind:this={menu}
     onclick={onMenuClick}
+    onpointerover={onMenuPointerOver}
+    onpointerleave={hidePill}
     in:popIn={{ y: placement === "above" ? 6 : -6, scale: 0.9, origin: placement === "above" ? "bottom right" : "top right" }}
     out:popOut={{ y: placement === "above" ? 4 : -4, scale: 0.94, origin: placement === "above" ? "bottom right" : "top right" }}
   >
+    <span class="pill" aria-hidden="true" bind:this={pill}></span>
     {@render children()}
   </div>
 {/if}
@@ -82,6 +141,36 @@
     bottom: calc(100% + 6px);
   }
 
+  /* 올린 항목의 강조 배경이다. 하나가 항목 사이를 미끄러진다. 위치와 크기는 스크립트가 정한다. */
+  .pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    border-radius: var(--pn-radius-sm);
+    background: var(--pn-hover);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      translate 260ms var(--pn-ease-soft),
+      width 260ms var(--pn-ease-soft),
+      height 260ms var(--pn-ease-soft),
+      opacity 200ms var(--pn-ease-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pill {
+      transition: none;
+    }
+  }
+
+  /* 강조 배경의 위에 그린다. */
+  .menu :global(.menu-item),
+  .menu :global([data-menu-hover]) {
+    position: relative;
+    z-index: 1;
+  }
+
   .menu :global(.menu-item) {
     display: flex;
     align-items: center;
@@ -96,14 +185,11 @@
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
-    transition:
-      background-color 200ms var(--pn-ease-soft),
-      translate 300ms var(--pn-ease-spring);
+    transition: translate 300ms var(--pn-ease-spring);
   }
 
-  /* 올린 항목이 살짝 옆으로 나온다. */
+  /* 올린 항목이 살짝 옆으로 나온다. 배경은 강조 배경이 맡는다. */
   .menu :global(.menu-item:hover:not(:disabled)) {
-    background: var(--pn-hover);
     translate: 3px 0;
   }
 
