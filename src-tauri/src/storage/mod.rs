@@ -23,7 +23,8 @@ pub use backup::{BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS};
 pub use error::StorageError;
 pub use folders::Folder;
 pub use notes::{
-    ListFilter, NOTE_COLORS, Note, NoteCounts, NoteSummary, NoteView, SaveNote, SaveResult,
+    CUSTOM_COLORS, ListFilter, Note, NoteCounts, NoteSummary, NoteView, PRESET_COLORS, SaveNote,
+    SaveResult,
 };
 pub use versions::{NoteVersion, NoteVersionDetail};
 pub use windows::{NoteWindowState, WindowGeometry};

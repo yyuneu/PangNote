@@ -44,6 +44,11 @@ const MIGRATIONS: &[Migration] = &[
         // 기존 메모의 검색용 본문을 문서로부터 채운다.
         after: Some(notes::reindex_search_text),
     },
+    Migration {
+        version: 6,
+        sql: include_str!("../../migrations/0006_note_custom_color.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);

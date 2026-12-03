@@ -8,8 +8,14 @@ use super::versions;
 /// 새 메모의 본문이다. 편집기의 문서는 블록을 하나 이상 가져야 하므로 빈 문단 하나를 둔다.
 const EMPTY_DOC: &str = r#"{"type":"doc","content":[{"type":"paragraph"}]}"#;
 
-/// 메모에 지정할 수 있는 색상이다. 디자인 시안의 메모 색상과 같다.
-pub const NOTE_COLORS: &[&str] = &["lavender", "rose", "butter", "sage", "sky", "white"];
+/// 기본 색상이다. 메모와 폴더에 지정할 수 있다. `color` 열의 제약과 같아야 한다.
+pub const PRESET_COLORS: &[&str] = &["lavender", "rose", "butter", "sage", "sky", "white"];
+
+/// 사용자가 만든 색을 담는 칸이다. 메모에만 지정할 수 있다. `custom_color` 열의 제약과 같아야 한다.
+/// 칸의 실제 색은 화면이 설정(`theme.notes`)에 저장한다. 메모에는 칸의 이름만 저장한다.
+pub const CUSTOM_COLORS: &[&str] = &[
+    "custom1", "custom2", "custom3", "custom4", "custom5", "custom6",
+];
 
 /// 검색어의 최대 글자 수다.
 const MAX_QUERY_CHARS: usize = 100;
@@ -17,9 +23,9 @@ const MAX_QUERY_CHARS: usize = 100;
 const SNIPPET_BEFORE: usize = 16;
 const SNIPPET_AFTER: usize = 90;
 
-const NOTE_COLUMNS: &str =
-    "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, color, folder_id";
-const SUMMARY_COLUMNS: &str = "id, revision, title, preview, updated_at, deleted_at, favorite, color, open_tasks, next_due, folder_id";
+// 메모가 보이는 색은 `COALESCE(custom_color, color)`다. 칸을 정했으면 그 칸이고, 아니면 기본 색이다.
+const NOTE_COLUMNS: &str = "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, COALESCE(custom_color, color), folder_id";
+const SUMMARY_COLUMNS: &str = "id, revision, title, preview, updated_at, deleted_at, favorite, COALESCE(custom_color, color), open_tasks, next_due, folder_id";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -356,14 +362,16 @@ pub fn set_favorite(conn: &Connection, id: &str, favorite: bool) -> Result<(), S
 }
 
 /// 메모의 색상을 바꾼다. 리비전과 수정 시각은 그대로 둔다.
+/// 기본 색을 고르면 칸을 비우고, 칸을 고르면 기본 색은 그대로 둔다.
 pub fn set_color(conn: &Connection, id: &str, color: &str) -> Result<(), StorageError> {
-    if !NOTE_COLORS.contains(&color) {
+    let sql = if PRESET_COLORS.contains(&color) {
+        "UPDATE notes SET color = ?2, custom_color = NULL WHERE id = ?1 AND deleted_at IS NULL"
+    } else if CUSTOM_COLORS.contains(&color) {
+        "UPDATE notes SET custom_color = ?2 WHERE id = ?1 AND deleted_at IS NULL"
+    } else {
         return Err(StorageError::Other("메모 색상이 올바르지 않다".into()));
-    }
-    changed_one(conn.execute(
-        "UPDATE notes SET color = ?2 WHERE id = ?1 AND deleted_at IS NULL",
-        params![id, color],
-    )?)
+    };
+    changed_one(conn.execute(sql, params![id, color])?)
 }
 
 /// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다. 리비전과 수정 시각은 그대로 둔다.
