@@ -62,7 +62,7 @@
     height: 44px;
     padding-left: 16px;
     border-bottom: 1px solid var(--pn-border);
-    background: linear-gradient(180deg, #f3edfc, #efe8fa);
+    background: linear-gradient(180deg, var(--pn-app-titlebar-from), var(--pn-app-titlebar-to));
     user-select: none;
   }
 
@@ -102,12 +102,12 @@
   }
 
   .controls button:hover {
-    background: rgba(155, 126, 219, 0.16);
+    background: var(--pn-app-titlebar-hover);
   }
 
   .controls .close:hover {
-    background: #e2574c;
-    color: #ffffff;
+    background: var(--pn-close);
+    color: var(--pn-on-danger);
   }
 
   .controls button:focus-visible {

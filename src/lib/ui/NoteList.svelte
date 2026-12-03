@@ -218,7 +218,7 @@
     width: 256px;
     min-height: 0;
     border-right: 1px solid var(--pn-border);
-    background: #f8f5fe;
+    background: var(--pn-app-list);
   }
 
   .search-row {
@@ -295,7 +295,7 @@
     top: 0;
     left: 0;
     border-radius: 12px;
-    background: #e9e0f8;
+    background: var(--pn-app-selected-list);
     opacity: 0;
     pointer-events: none;
     transition: opacity 300ms var(--pn-ease-soft);
@@ -385,7 +385,7 @@
 
   .head :global(.star) {
     flex: none;
-    color: #e2b93b;
+    color: var(--pn-star);
   }
 
   .dot {
@@ -413,7 +413,7 @@
   /* 검색어와 맞는 글자다. 메모 색과 관계없이 같은 색으로 강조한다. */
   mark {
     border-radius: 3px;
-    background: rgba(155, 126, 219, 0.28);
+    background: var(--pn-app-badge-active);
     color: inherit;
   }
 

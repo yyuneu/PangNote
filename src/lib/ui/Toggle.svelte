@@ -34,7 +34,7 @@
     padding: 0;
     border: 0;
     border-radius: 999px;
-    background: #d9d0ea;
+    background: var(--pn-app-control);
     cursor: pointer;
     transition: background-color 220ms var(--pn-ease-soft);
   }
@@ -55,7 +55,7 @@
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: #ffffff;
+    background: var(--pn-on-accent);
     box-shadow: 0 1px 2px rgba(46, 38, 64, 0.25);
     transition:
       translate 320ms var(--pn-ease-spring),

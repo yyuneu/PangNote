@@ -34,7 +34,7 @@
     padding: 32px 28px 28px;
     border: 1px solid var(--pn-border);
     border-radius: 28px;
-    background: linear-gradient(180deg, #fbf9ff, #f3eefc);
+    background: linear-gradient(180deg, var(--pn-app-pane), var(--pn-hover));
     box-shadow: var(--pn-shadow-md);
     text-align: center;
     animation: rise-soft 0.6s var(--pn-ease-soft) backwards;

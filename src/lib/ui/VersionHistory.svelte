@@ -245,7 +245,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -426,7 +426,7 @@
     height: 16px;
     border: 1.5px solid var(--pn-accent-line);
     border-radius: 5px;
-    color: #ffffff;
+    color: var(--pn-on-accent);
     translate: 0 3px;
   }
 

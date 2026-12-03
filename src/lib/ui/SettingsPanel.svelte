@@ -386,7 +386,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -408,7 +408,7 @@
     width: 188px;
     padding: 18px 12px;
     border-right: 1px solid var(--pn-border);
-    background: #f4effc;
+    background: var(--pn-app-sidebar);
   }
 
   h2 {
@@ -463,7 +463,7 @@
   }
 
   .section[aria-current="page"] {
-    color: #ffffff;
+    color: var(--pn-on-accent);
     font-weight: 600;
   }
 
@@ -599,8 +599,8 @@
   }
 
   .backup-kind.before {
-    background: #fbe8d4;
-    color: #8a5414;
+    background: var(--pn-warning-soft);
+    color: var(--pn-warning);
   }
 
   .backup-size {

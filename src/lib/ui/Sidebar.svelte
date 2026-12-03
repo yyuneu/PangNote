@@ -312,7 +312,7 @@
     min-height: 0;
     padding: 14px 12px 12px;
     border-right: 1px solid var(--pn-border);
-    background: #f4effc;
+    background: var(--pn-app-sidebar);
   }
 
   .new {
@@ -352,7 +352,7 @@
     width: 100%;
     height: 38px;
     border-radius: 10px;
-    background: #e6dcf8;
+    background: var(--pn-app-selected);
     opacity: 0;
     pointer-events: none;
     transition:
@@ -429,7 +429,7 @@
     min-width: 22px;
     padding: 1px 7px;
     border-radius: 8px;
-    background: rgba(155, 126, 219, 0.16);
+    background: var(--pn-app-badge);
     color: var(--pn-text);
     font-size: 12.5px;
     font-weight: 500;
@@ -437,7 +437,7 @@
   }
 
   .item[aria-current="page"] .count {
-    background: rgba(155, 126, 219, 0.26);
+    background: var(--pn-app-badge-active);
   }
 
   .section {
