@@ -3,6 +3,12 @@
   import Bold from "@lucide/svelte/icons/bold";
   import Check from "@lucide/svelte/icons/check";
   import Calendar from "@lucide/svelte/icons/calendar";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import FolderIcon from "@lucide/svelte/icons/folder";
+  import Network from "@lucide/svelte/icons/network";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import Italic from "@lucide/svelte/icons/italic";
   import List from "@lucide/svelte/icons/list";
   import ListOrdered from "@lucide/svelte/icons/list-ordered";
@@ -14,10 +20,21 @@
   import { onMount, tick, type Snippet } from "svelte";
 
   import { createNoteEditor } from "./editor/createEditor";
+  import type { FileLinkAttrs } from "./editor/fileLink";
+  import { defaultLinkName } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
-  import { describeError, getNote, isRevisionConflict, saveNote, type Note } from "./ipc/notes";
+  import {
+    describeError,
+    getNote,
+    isRevisionConflict,
+    openLink,
+    pickLinkPath,
+    saveNote,
+    type Note,
+  } from "./ipc/notes";
   import { pressPop } from "./motion/pressPop";
   import DatePicker from "./ui/DatePicker.svelte";
+  import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
   import { popIn, popOut } from "./motion/transitions";
   import { SaveClient, type SaveState } from "./save/saveClient";
@@ -100,6 +117,20 @@
   ] as const;
 
   let styleMenuOpen = $state(false);
+
+  /** 파일·폴더 링크의 화면 상태다. */
+  let linkMenuOpen = $state(false);
+  /** 링크 추가·수정 창이다. `editPos`가 있으면 그 자리의 링크를 고친다. */
+  let linkDialog = $state<{ mode: LinkMode; path: string; name: string; editPos: number | null } | null>(null);
+  /** 링크를 오른쪽 클릭해 연 메뉴다. 좌표는 메모 영역 기준이다. */
+  let chipMenu = $state<{ pos: number; attrs: FileLinkAttrs; left: number; top: number } | null>(null);
+  let chipMenuOpen = $state(false);
+  /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
+  let linkRange: { from: number; to: number } | null = null;
+  /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
+  let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const NOTICE_MS = 4500;
 
   let editorElement: HTMLElement;
   let titleInput: HTMLInputElement;
@@ -253,6 +284,114 @@
     else chain.setHeading({ level }).run();
   }
 
+  function showNotice(text: string, danger = false): void {
+    clearTimeout(noticeTimer);
+    notice = { id: (notice?.id ?? 0) + 1, text, danger };
+    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+  }
+
+  /** 링크를 연다. 실행 파일은 위치만 보여 준다. 실패해도 편집기는 그대로 쓸 수 있다. */
+  async function openFileLink(attrs: FileLinkAttrs): Promise<void> {
+    try {
+      const outcome = await openLink(attrs.path);
+      if (outcome === "revealed") {
+        showNotice("실행 파일은 열지 않고 파일 탐색기에서 위치만 보여 드렸어요.");
+      }
+    } catch (cause) {
+      showNotice(describeError(cause), true);
+    }
+  }
+
+  function rememberLinkRange(): void {
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    linkRange = { from, to };
+  }
+
+  /** Windows 선택 창으로 고른다. 실패하면 이유를 알리고 `null`이다. */
+  async function browseLinkPath(folder: boolean): Promise<string | null> {
+    try {
+      return await pickLinkPath(folder);
+    } catch (cause) {
+      throw new Error(describeError(cause), { cause });
+    }
+  }
+
+  /**
+   * 링크를 넣기 시작한다. 파일과 폴더는 Windows 선택 창을 먼저 띄우고, 고른 경로로 추가 창을 연다.
+   * 네트워크와 직접 입력은 바로 추가 창을 연다.
+   */
+  async function startLink(mode: LinkMode): Promise<void> {
+    if (!editable || linkDialog !== null) return;
+    linkMenuOpen = false;
+    rememberLinkRange();
+    if (mode === "file" || mode === "folder") {
+      let picked: string | null;
+      try {
+        picked = await browseLinkPath(mode === "folder");
+      } catch (cause) {
+        showNotice(cause instanceof Error ? cause.message : String(cause), true);
+        return;
+      }
+      if (picked === null) {
+        editor?.commands.focus();
+        return;
+      }
+      linkDialog = { mode, path: picked, name: defaultLinkName(picked), editPos: null };
+      return;
+    }
+    linkDialog = { mode, path: "", name: "", editPos: null };
+  }
+
+  function submitLink(attrs: FileLinkAttrs): void {
+    const target = linkDialog;
+    linkDialog = null;
+    if (!editor || target === null) return;
+    if (target.editPos !== null) {
+      editor.chain().focus().updateFileLink(target.editPos, attrs).run();
+      return;
+    }
+    const chain = editor.chain().focus();
+    if (linkRange) chain.setTextSelection(linkRange);
+    if (!chain.insertFileLink(attrs).run()) {
+      showNotice("이 자리에는 링크를 넣을 수 없어요. 코드 블록 밖에 넣어 주세요.", true);
+    }
+  }
+
+  function cancelLink(): void {
+    linkDialog = null;
+    editor?.commands.focus();
+  }
+
+  function openChipMenu(pos: number, attrs: FileLinkAttrs, x: number, y: number): void {
+    const bounds = noteElement.getBoundingClientRect();
+    // 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기다.
+    const left = Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196));
+    const top = Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190));
+    chipMenu = { pos, attrs, left, top };
+    chipMenuOpen = true;
+  }
+
+  async function copyLinkPath(path: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(path);
+      showNotice("경로를 복사했어요.");
+    } catch {
+      showNotice("경로를 복사하지 못했어요.", true);
+    }
+  }
+
+  function editChip(): void {
+    if (!chipMenu || !editable) return;
+    const { pos, attrs } = chipMenu;
+    linkDialog = { mode: attrs.kind, path: attrs.path, name: attrs.name, editPos: pos };
+  }
+
+  function removeChip(): void {
+    if (!chipMenu || !editor || !editable) return;
+    editor.chain().focus().removeFileLink(chipMenu.pos).run();
+  }
+
   function requestDueDateAtCursor(): void {
     if (!editor) return;
     // Svelte 컴포넌트에서는 $로 시작하는 변수 이름을 쓸 수 없다.
@@ -305,6 +444,11 @@
       content: JSON.parse(note.doc),
       onUpdate: scheduleSave,
       onRequestDueDate: requestDueDate,
+      fileLink: {
+        onOpen: openFileLink,
+        onMenu: openChipMenu,
+        onPick: (mode) => void startLink(mode),
+      },
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
     created.on("transaction", refreshActive);
@@ -469,6 +613,60 @@
 
   <div class="body" class:long={longDoc} bind:this={editorElement}></div>
 
+  {#if chipMenu}
+    {@const target = chipMenu}
+    <!-- 링크를 오른쪽 클릭한 자리에 메뉴를 연다. 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. -->
+    <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
+      <PopoverMenu bind:open={chipMenuOpen} label="링크 메뉴">
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void openFileLink(target.attrs)}>
+          <ExternalLink size={16} />
+          열기
+        </button>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyLinkPath(target.attrs.path)}>
+          <FolderIcon size={16} />
+          경로 복사
+        </button>
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={editChip}>
+          <Pencil size={16} />
+          링크 수정…
+        </button>
+        <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={removeChip}>
+          <Trash2 size={16} />
+          링크 제거
+        </button>
+      </PopoverMenu>
+    </div>
+  {/if}
+
+  {#if notice}
+    {#key notice.id}
+      <button
+        type="button"
+        class="link-notice"
+        class:danger={notice.danger}
+        aria-live="polite"
+        in:popIn={{ y: 8, scale: 0.94, duration: 300 }}
+        out:popOut={{ y: 6, scale: 0.96 }}
+        onclick={() => (notice = null)}
+      >
+        {notice.text}
+      </button>
+    {/key}
+  {/if}
+
+  {#if linkDialog}
+    <FileLinkDialog
+      mode={linkDialog.mode}
+      path={linkDialog.path}
+      name={linkDialog.name}
+      editing={linkDialog.editPos !== null}
+      onbrowse={browseLinkPath}
+      onsubmit={submitLink}
+      oncancel={cancelLink}
+    />
+  {/if}
+
   {#if dueTargetId !== null}
     <!-- 대상 문단이 바뀌면 달력을 다시 만들어 그 문단의 마감일에 포커스를 둔다. -->
     {#key dueTargetId}
@@ -626,6 +824,49 @@
       </button>
     </div>
 
+    <div class="group links">
+      <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 위로 고르는 메뉴가 열린다. -->
+      <div class="link-pick">
+        <button
+          type="button"
+          class="pn-icon-button"
+          data-help="file-link"
+          aria-label="파일/폴더 링크"
+          title="파일/폴더 링크"
+          aria-haspopup="menu"
+          aria-expanded={linkMenuOpen}
+          disabled={!editable}
+          onclick={() => {
+            rememberLinkRange();
+            linkMenuOpen = !linkMenuOpen;
+          }}
+        >
+          <FolderIcon size={ICON_SIZE} />
+        </button>
+        <PopoverMenu bind:open={linkMenuOpen} placement="above" label="파일/폴더 링크">
+          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
+            <FileText size={17} />
+            <span class="link-label">파일 선택…</span>
+            <kbd class="pn-kbd">Ctrl+O</kbd>
+          </button>
+          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
+            <FolderIcon size={17} />
+            <span class="link-label">폴더 선택…</span>
+            <kbd class="pn-kbd">Ctrl+Shift+O</kbd>
+          </button>
+          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
+            <Network size={17} />
+            <span class="link-label">네트워크 경로 입력…</span>
+          </button>
+          <div class="menu-separator"></div>
+          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
+            <Pencil size={17} />
+            <span class="link-label">직접 경로 입력…</span>
+          </button>
+        </PopoverMenu>
+      </div>
+    </div>
+
     <div class="trailing">
       {#if loaded}
         <span
@@ -766,6 +1007,171 @@
     gap: 2px;
   }
 
+  .link-pick {
+    position: relative;
+  }
+
+  /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다. */
+  .link-pick :global(.menu) {
+    min-width: 250px;
+  }
+
+  .link-label {
+    flex: 1;
+  }
+
+  .link-item .pn-kbd {
+    font-size: 11px;
+  }
+
+  /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */
+  .chip-menu {
+    position: absolute;
+    z-index: 40;
+    width: 0;
+    height: 0;
+  }
+
+  .note .chip-menu :global(.menu) {
+    top: 0;
+    right: auto;
+    left: 0;
+    min-width: 180px;
+  }
+
+  /* 링크를 열거나 복사한 결과를 잠시 알린다. 누르면 바로 닫힌다. */
+  .link-notice {
+    position: absolute;
+    bottom: 70px;
+    left: 50%;
+    z-index: 35;
+    max-width: min(420px, calc(100% - 32px));
+    padding: 10px 14px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md);
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-md);
+    color: var(--pn-text);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: left;
+    text-wrap: pretty;
+    translate: -50% 0;
+    cursor: pointer;
+  }
+
+  .link-notice.danger {
+    border-color: var(--pn-danger-soft);
+    background: var(--pn-danger-soft);
+    color: var(--pn-danger);
+  }
+
+  .note.sticky .link-notice {
+    bottom: 56px;
+  }
+
+  /* 메모 안의 파일·폴더 링크: 종류 아이콘, 이름, 바깥으로 여는 표시 */
+  .body :global(.pn-filelink) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: min(320px, 100%);
+    height: 26px;
+    margin: 0 1px;
+    padding: 0 8px 0 8px;
+    border: 1px solid var(--pn-border);
+    border-radius: 8px;
+    background: var(--pn-surface);
+    color: var(--pn-text);
+    font-size: 0.92em;
+    line-height: 1;
+    vertical-align: -6px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      border-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .body :global(.pn-filelink::before),
+  .body :global(.pn-filelink::after) {
+    flex: none;
+    background: var(--pn-accent-strong);
+    content: "";
+    mask: var(--pn-icon-file) center / contain no-repeat;
+  }
+
+  .body :global(.pn-filelink::before) {
+    width: 15px;
+    height: 15px;
+  }
+
+  .body :global(.pn-filelink[data-kind="folder"]::before) {
+    mask-image: var(--pn-icon-folder);
+  }
+
+  .body :global(.pn-filelink[data-kind="network"]::before) {
+    mask-image: var(--pn-icon-network);
+  }
+
+  .body :global(.pn-filelink::after) {
+    width: 13px;
+    height: 13px;
+    background: var(--pn-text-subtle);
+    mask-image: var(--pn-icon-external);
+    transition:
+      translate 300ms var(--pn-ease-spring),
+      background-color 200ms var(--pn-ease-soft);
+  }
+
+  .body :global(.pn-filelink-name) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 올리면 메모 색으로 물들고 여는 표시가 바깥쪽으로 살짝 움직인다. */
+  .body :global(.pn-filelink:hover) {
+    border-color: var(--pn-accent-line);
+    background: var(--pn-accent-soft);
+  }
+
+  .body :global(.pn-filelink:hover::after) {
+    background: var(--pn-accent-strong);
+    translate: 1.5px -1.5px;
+  }
+
+  .body :global(.pn-filelink:active) {
+    scale: 0.95;
+  }
+
+  .body :global(.pn-filelink.selected) {
+    border-color: var(--pn-accent);
+    box-shadow: 0 0 0 2px var(--pn-accent-soft);
+  }
+
+  /* 여는 동안(느린 네트워크 등) 은은하게 깜빡여 눌렸음을 알린다. 여는 동안에만 돈다. */
+  .body :global(.pn-filelink.opening) {
+    animation: pn-link-opening 900ms var(--pn-ease-soft) infinite alternate;
+  }
+
+  @keyframes -global-pn-link-opening {
+    to {
+      background: var(--pn-accent-soft);
+      opacity: 0.6;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .body :global(.pn-filelink.opening) {
+      animation: none;
+      opacity: 0.6;
+    }
+  }
+
   .style-pick {
     position: relative;
   }
@@ -895,7 +1301,8 @@
   /* 독립 메모 창처럼 더 좁은 창에서는 목록 버튼을, 그다음에는 서식 버튼을 숨긴다.
      숨긴 기능은 단축키로 사용할 수 있다. */
   @container toolbar (max-width: 380px) {
-    .group.lists {
+    .group.lists,
+    .group.links {
       display: none;
     }
   }

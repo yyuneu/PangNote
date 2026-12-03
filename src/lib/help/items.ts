@@ -121,6 +121,12 @@ export const HELP_ITEMS: HelpItem[] = [
     group: true,
   },
   {
+    target: "file-link",
+    name: "파일/폴더 링크",
+    description: "파일, 폴더, NAS 경로를 메모에 연결해요",
+    keys: "Ctrl+O",
+  },
+  {
     target: "save-status",
     name: "자동 저장",
     description: "입력하는 즉시 저장돼요",

@@ -3,6 +3,7 @@ import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
 import { BlockMeta } from "./blockMeta";
+import { FileLink, type FileLinkOptions } from "./fileLink";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
@@ -22,6 +23,8 @@ export interface NoteEditorConfig {
   content: JSONContent;
   onUpdate: () => void;
   onRequestDueDate: (pos: number) => void;
+  /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
+  fileLink?: Partial<FileLinkOptions>;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -39,6 +42,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
+      FileLink.configure(config.fileLink ?? {}),
     ],
     onUpdate: config.onUpdate,
   });
