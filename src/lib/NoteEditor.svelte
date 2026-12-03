@@ -1362,11 +1362,38 @@
     padding-left: 1.4em;
   }
 
+  /* 인용문: 한쪽 테두리 대신 메모 색의 옅은 바탕을 둥글게 깐다. */
   .body :global(.ProseMirror blockquote) {
-    margin: 6px 0;
-    padding-left: 14px;
-    border-left: 3px solid var(--pn-accent-line);
-    color: var(--pn-text-subtle);
+    margin: 8px 0;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    transition:
+      background-color 300ms var(--pn-ease-soft),
+      color 300ms var(--pn-ease-soft);
+  }
+
+  /* 구분선: 둥근 선. 메모 관리 창에서는 앱 색, 메모 창에서는 메모 색이다(강조색 변수가 창마다 다르다). 양옆을 조금 띄우고, 올리거나 고르면 진해진다. */
+  .body :global(.ProseMirror hr) {
+    height: 3px;
+    margin: 18px 12px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pn-accent-line);
+    cursor: default;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      box-shadow 220ms var(--pn-ease-soft);
+  }
+
+  .body :global(.ProseMirror hr:hover) {
+    background: var(--pn-accent);
+  }
+
+  .body :global(.ProseMirror hr.ProseMirror-selectednode) {
+    background: var(--pn-accent);
+    box-shadow: 0 0 0 3px var(--pn-accent-soft);
   }
 
   .body :global(.ProseMirror code) {
