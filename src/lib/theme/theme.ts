@@ -1,0 +1,185 @@
+/**
+ * 테마다. 메모 색과 앱 화면의 색을 정하고, 바탕색과 강조색에서 나머지 색을 만들어 CSS 변수로 입힌다.
+ *
+ * - 메모 색: 기본 색 여섯 가지와 사용자가 만든 "내 색" 여섯 칸이다. 각 색에 바탕색과 강조색을 지정할 수 있다.
+ *   메모에는 색 이름(`lavender`, `custom1` 등)만 저장하므로 DB 구조가 바뀌지 않고, 색을 바꾸면 그 색을 쓰는 모든 메모가 바뀐다.
+ *   메모 색은 바탕화면의 메모 창, 색 점, 색 버튼에 쓴다. 메모 관리 창의 편집 영역은 앱 색을 따른다.
+ * - 앱 색: 메모 관리 창의 사이드바, 목록, 편집 영역, 제목 표시줄, 버튼, 메뉴의 색이다. 지정하지 않으면 원래 디자인을 그대로 쓴다.
+ *
+ * 개별 화면은 색을 직접 쓰지 않고 이 변수만 쓴다. 오류·위험 색(`--pn-danger`)은 테마와 관계없이 그대로다.
+ */
+import { contrast, ensureContrast, hexToHsl, hslToHex, isDark, mix, normalizeHex } from "./color";
+import { isCustomColor, NOTE_COLORS, type NoteColor, type PresetColor } from "../ipc/notes";
+
+export interface ThemeColors {
+  /** 바탕색이다. */
+  background: string;
+  /** 강조색이다. 비우면 바탕색에서 만든다. */
+  accent?: string;
+}
+
+/** 사용자가 준 기본 메모 색이다. 메모 글자는 #3e3a39, 완료한 글자는 #888888이다. */
+export const NOTE_PRESETS: Record<PresetColor, string> = {
+  rose: "#f5d5ce",
+  sage: "#c1c9a1",
+  sky: "#bfd4e3",
+  lavender: "#d9c3d6",
+  butter: "#f4d7b0",
+  white: "#e6dbd1",
+};
+
+/** 색의 기본 바탕색이다. 내 색 칸은 기본값이 없다. 지워진 칸을 쓰는 메모는 라벤더로 보인다. */
+export function defaultBackground(color: NoteColor): string {
+  return isCustomColor(color) ? NOTE_PRESETS.lavender : NOTE_PRESETS[color];
+}
+
+const NOTE_TEXT = "#3e3a39";
+const NOTE_DONE = "#888888";
+const DARK_TEXT = "#f3eff2";
+const DARK_DONE = "#9b979c";
+/** 강조색 위의 어두운 글자다. 밝은 강조색에서 흰 글자 대신 쓴다. */
+const ON_LIGHT = "#2a2629";
+
+/** 앱 화면의 원래 색이다. 사용자가 바꾸지 않으면 CSS의 기본값을 그대로 쓰고, 편집 화면의 시작 값으로만 쓴다. */
+export const APP_DEFAULT: Required<ThemeColors> = { background: "#f8f5fe", accent: "#9b7edb" };
+
+/**
+ * 바탕색에서 강조색을 만든다. 같은 색상(hue)으로 밝기를 낮춘다.
+ * 채도는 0.44까지만 올린다. 그보다 높으면 붉은 계열 바탕에서 강조색이 위험 색처럼 보인다.
+ */
+export function deriveAccent(background: string): string {
+  const hsl = hexToHsl(background);
+  const saturation = hsl.s < 0.06 ? 0.08 : Math.min(0.44, Math.max(0.3, hsl.s * 1.25));
+  return ensureContrast(hslToHex({ h: hsl.h, s: saturation, l: 0.52 }), "#ffffff", 3);
+}
+
+/** 바탕색과 강조색에서 공통 변수를 만든다. 글자와 강조색의 명암비를 맞춘다. */
+function baseTokens(background: string, accentInput: string | undefined): Record<string, string> {
+  const dark = isDark(background);
+  // 기본 글자색(#3e3a39)이 충분히 보이면 그대로 쓰고, 아니면 4.5:1이 될 때까지 진하게(어두운 바탕은 밝게) 한다.
+  const text = ensureContrast(dark ? DARK_TEXT : NOTE_TEXT, background, 4.5);
+  const surface = dark ? mix(background, "#000000", 0.22) : "#ffffff";
+  // 바탕 위의 체크박스 테두리, 구분선처럼 그래픽으로 보여야 하는 색은 3:1 이상이다.
+  const accent = ensureContrast(normalizeHex(accentInput ?? "") ?? deriveAccent(background), background, 3);
+  const onAccent = contrast("#ffffff", accent) >= contrast(ON_LIGHT, accent) ? "#ffffff" : ON_LIGHT;
+  const accentSoft = mix(accent, surface, dark ? 0.72 : 0.84);
+  return {
+    "--pn-surface": surface,
+    "--pn-text": text,
+    "--pn-text-subtle": ensureContrast(mix(text, background, 0.3), background, 4.5),
+    "--pn-text-secondary": ensureContrast(mix(text, background, 0.45), background, 3),
+    "--pn-text-done": dark ? DARK_DONE : NOTE_DONE,
+    "--pn-accent": accent,
+    "--pn-accent-strong": ensureContrast(mix(accent, text, 0.18), background, 3.6),
+    // 옅은 바탕 위의 작은 글자에 쓰므로 4.5:1 이상이다.
+    "--pn-accent-text": ensureContrast(accent, accentSoft, 4.5),
+    "--pn-accent-soft": accentSoft,
+    "--pn-accent-line": mix(accent, background, 0.45),
+    "--pn-on-accent": onAccent,
+    "--pn-hover": mix(accentSoft, accent, 0.1),
+    "--pn-border": mix(accentSoft, accent, 0.2),
+  };
+}
+
+/** 메모 색 하나의 변수다. 메모 창의 머리띠와 바탕, 목록의 색 점, 메모 안의 버튼·체크박스·달력·구분선에 쓴다. */
+export function noteTokens(colors: ThemeColors): Record<string, string> {
+  const background = normalizeHex(colors.background) ?? NOTE_PRESETS.lavender;
+  const tokens = baseTokens(background, colors.accent);
+  return {
+    ...tokens,
+    "--note-body": background,
+    "--note-dot": background,
+    "--note-head": mix(background, tokens["--pn-accent"], 0.14),
+    "--note-line": mix(background, tokens["--pn-accent"], 0.3),
+  };
+}
+
+/** 앱 화면의 변수다. 사이드바, 목록, 편집 영역의 바탕, 선택 표시, 제목 표시줄, 배지에 쓴다. */
+export function appTokens(colors: ThemeColors): Record<string, string> {
+  const background = normalizeHex(colors.background) ?? APP_DEFAULT.background;
+  const tokens = baseTokens(background, colors.accent);
+  const dark = isDark(background);
+  const accent = tokens["--pn-accent"];
+  return {
+    ...tokens,
+    "--pn-bg": background,
+    "--pn-app-sidebar": dark ? mix(background, "#000000", 0.12) : mix(background, accent, 0.05),
+    "--pn-app-list": background,
+    "--pn-app-pane": mix(background, tokens["--pn-surface"], 0.4),
+    "--pn-app-selected": mix(background, accent, 0.2),
+    "--pn-app-selected-list": mix(background, accent, 0.16),
+    "--pn-app-badge": mix(background, accent, 0.16),
+    "--pn-app-badge-active": mix(background, accent, 0.28),
+    "--pn-app-titlebar-hover": mix(background, accent, 0.12),
+    "--pn-app-control": mix(background, accent, 0.25),
+    "--pn-app-titlebar-from": mix(background, accent, 0.06),
+    "--pn-app-titlebar-to": mix(background, accent, 0.1),
+  };
+}
+
+function block(selector: string, tokens: Record<string, string>): string {
+  return `${selector}{${Object.entries(tokens)
+    .map(([name, value]) => `${name}:${value}`)
+    .join(";")}}`;
+}
+
+export interface ThemeSettings {
+  /** 사용자가 바꾼 기본 색과 만든 내 색이다. 없는 기본 색은 기본값을 쓰고, 없는 내 색 칸은 비어 있다. */
+  notes: Partial<Record<NoteColor, ThemeColors>>;
+  /** 사용자가 바꾼 앱 색이다. 없으면 원래 디자인이다. */
+  app: ThemeColors | null;
+}
+
+export const EMPTY_THEME: ThemeSettings = { notes: {}, app: null };
+
+/** 메모 색의 실제 값(바탕색, 강조색)이다. 바꾸지 않았으면 기본 색이다. */
+export function noteColors(settings: ThemeSettings, color: NoteColor): Required<ThemeColors> {
+  const custom = settings.notes[color];
+  const background = normalizeHex(custom?.background ?? "") ?? defaultBackground(color);
+  return { background, accent: noteTokens({ background, accent: custom?.accent })["--pn-accent"] };
+}
+
+/**
+ * 테마 전체의 CSS다. 메모 색은 늘 만들고, 앱 색은 바꿨을 때만 만든다.
+ * `[data-note-color]`는 메모 창, 색 점, 색 버튼에 쓴다. 그 밖의 화면은 `:root`의 앱 색을 쓴다.
+ */
+export function themeCss(settings: ThemeSettings): string {
+  const parts = NOTE_COLORS.map((color) => {
+    const custom = settings.notes[color];
+    return block(
+      `[data-note-color="${color}"]`,
+      noteTokens({ background: custom?.background ?? defaultBackground(color), accent: custom?.accent }),
+    );
+  });
+  if (settings.app) parts.unshift(block(":root", appTokens(settings.app)));
+  return parts.join("\n");
+}
+
+/** 설정 값을 읽어 올바른 색만 남긴다. 손상된 값은 무시하고 기본 색을 쓴다. */
+export function parseTheme(notesJson: string | null, appJson: string | null): ThemeSettings {
+  const clean = (value: unknown): ThemeColors | null => {
+    if (typeof value !== "object" || value === null) return null;
+    const { background, accent } = value as Record<string, unknown>;
+    const bg = typeof background === "string" ? normalizeHex(background) : null;
+    if (!bg) return null;
+    const ac = typeof accent === "string" ? normalizeHex(accent) : null;
+    return ac ? { background: bg, accent: ac } : { background: bg };
+  };
+  const notes: ThemeSettings["notes"] = {};
+  try {
+    const parsed = notesJson ? (JSON.parse(notesJson) as Record<string, unknown>) : {};
+    for (const color of NOTE_COLORS) {
+      const value = clean(parsed[color]);
+      if (value) notes[color] = value;
+    }
+  } catch {
+    // 손상된 설정은 무시한다
+  }
+  let app: ThemeColors | null = null;
+  try {
+    app = appJson ? clean(JSON.parse(appJson)) : null;
+  } catch {
+    app = null;
+  }
+  return { notes, app };
+}

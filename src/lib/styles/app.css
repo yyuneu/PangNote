@@ -88,92 +88,9 @@
   background: var(--pn-bg);
 }
 
-/* 메모 색상: 에셋 시트의 여섯 가지다. 독립 메모 창의 머리띠와 바탕, 목록의 색 점에 쓴다.
-   강조색도 함께 바꾼다. 메모 관리 창의 편집 영역과 메모 창 안의 버튼, 체크박스, 마감일 배지, 달력, 테두리가
-   메모 색상을 따른다. 사이드바와 메모 목록은 앱의 색(라벤더)을 유지한다. */
-[data-note-color="lavender"] {
-  --note-head: #e9defb;
-  --note-body: #f7f2fe;
-  --note-line: #dccdf5;
-  --note-dot: #c8b6e6;
-  --pn-accent: #9b7edb;
-  --pn-accent-strong: #8767cf;
-  --pn-accent-text: #6b4fc0;
-  --pn-accent-soft: #ede6fb;
-  --pn-accent-line: #c8b6e6;
-  --pn-hover: #efe8fc;
-  --pn-border: #e7def7;
-}
-
-[data-note-color="rose"] {
-  --note-head: #fbd2dc;
-  --note-body: #fdebef;
-  --note-line: #f4c0cd;
-  --note-dot: #f3b6b4;
-  --pn-accent: #cf6680;
-  --pn-accent-strong: #bd5470;
-  --pn-accent-text: #9a3450;
-  --pn-accent-soft: #fbe1e8;
-  --pn-accent-line: #eeb0bf;
-  --pn-hover: #fadbe3;
-  --pn-border: #f3d6de;
-}
-
-[data-note-color="butter"] {
-  --note-head: #fae9b4;
-  --note-body: #fdf6dc;
-  --note-line: #eedb9b;
-  --note-dot: #f6dc8e;
-  --pn-accent: #b07f12;
-  --pn-accent-strong: #99690b;
-  --pn-accent-text: #6e4e08;
-  --pn-accent-soft: #f9edc9;
-  --pn-accent-line: #e5c97a;
-  --pn-hover: #f8e9bd;
-  --pn-border: #efe0b4;
-}
-
-[data-note-color="sage"] {
-  --note-head: #d6eecf;
-  --note-body: #edf7e9;
-  --note-line: #c1e0b9;
-  --note-dot: #b8d7bc;
-  --pn-accent: #5e9e6b;
-  --pn-accent-strong: #4c8a59;
-  --pn-accent-text: #35704a;
-  --pn-accent-soft: #dff0e2;
-  --pn-accent-line: #a7d0ae;
-  --pn-hover: #d9ecdb;
-  --pn-border: #d1e7d4;
-}
-
-[data-note-color="sky"] {
-  --note-head: #cee2f9;
-  --note-body: #e9f2fd;
-  --note-line: #b8d3f2;
-  --note-dot: #a8cbef;
-  --pn-accent: #5b8fd6;
-  --pn-accent-strong: #4679c2;
-  --pn-accent-text: #2f5f9e;
-  --pn-accent-soft: #dfeafb;
-  --pn-accent-line: #a7c4ec;
-  --pn-hover: #d8e6fa;
-  --pn-border: #d1e0f5;
-}
-
-[data-note-color="white"] {
-  --note-head: #f3f0f8;
-  --note-body: #ffffff;
-  --note-line: #e7def7;
-  --note-dot: #ffffff;
-  --pn-accent: #9b7edb;
-  --pn-accent-strong: #8767cf;
-  --pn-accent-text: #6b4fc0;
-  --pn-accent-soft: #ede6fb;
-  --pn-accent-line: #c8b6e6;
-  --pn-hover: #f3eefc;
-  --pn-border: #e7def7;
-}
+/* 메모 색의 변수([data-note-color])는 src/lib/theme/theme.ts가 만들어 <style id="pn-theme">에 넣는다.
+   사용자가 바꾼 색과 파생 색(글자, 테두리, 올림, 선택)을 함께 계산한다. 메모 창, 색 점, 색 버튼에 쓴다.
+   메모 관리 창은 편집 영역까지 모두 :root의 앱 색을 쓴다. */
 
 html,
 body,
@@ -207,7 +124,7 @@ input {
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 999px;
-  background: var(--pn-lavender);
+  background: var(--pn-accent-line);
   background-clip: content-box;
 }
 

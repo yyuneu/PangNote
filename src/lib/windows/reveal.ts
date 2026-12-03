@@ -1,5 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { themeReady } from "../theme/store";
+
 /** 준비를 기다리는 최대 시간이다. 넘으면 준비가 덜 되어도 보이게 한다. */
 const READY_TIMEOUT = 1200;
 
@@ -12,7 +14,7 @@ const READY_TIMEOUT = 1200;
  */
 export async function revealWhenReady(ready: Promise<unknown>): Promise<void> {
   const timeout = new Promise((resolve) => setTimeout(resolve, READY_TIMEOUT));
-  await Promise.race([Promise.allSettled([ready, document.fonts.ready]), timeout]);
+  await Promise.race([Promise.allSettled([ready, document.fonts.ready, themeReady]), timeout]);
   try {
     await getCurrentWindow().show();
   } catch {

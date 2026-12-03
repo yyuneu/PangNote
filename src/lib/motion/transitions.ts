@@ -80,6 +80,19 @@ export function fadeIn(_node: Element, { duration = 140 }: { duration?: number }
   return { duration, easing: quintOut, css: (t) => `opacity: ${t}` }
 }
 
+/**
+ * 높이가 0에서 제 높이로 펼쳐진다. 접었다 펴는 영역에 쓴다. 안의 내용은 그 자리에 그대로 있고 잘린 부분이 드러난다.
+ */
+export function expand(node: Element, { duration = 280 }: { duration?: number } = {}): TransitionConfig {
+  if (prefersReducedMotion()) return NONE
+  const height = (node as HTMLElement).offsetHeight
+  return {
+    duration,
+    easing: quintOut,
+    css: (t) => `overflow: hidden; height: ${(t * height).toFixed(1)}px; opacity: ${Math.min(1, t * 1.6).toFixed(3)}`,
+  }
+}
+
 /** 투명도만 바뀐다. 화면 전체를 덮는 막처럼 넓은 요소의 등장과 퇴장에 쓴다. */
 export function fadeSoft(_node: Element, { duration = 180 }: { duration?: number } = {}): TransitionConfig {
   if (prefersReducedMotion()) return NONE

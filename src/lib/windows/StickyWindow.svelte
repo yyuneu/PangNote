@@ -27,6 +27,8 @@
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import { dragRegion } from "../ui/dragRegion";
   import { revealWhenReady } from "./reveal";
+  import { setStickyIconColor } from "../theme/icons";
+  import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
 
   let {
@@ -46,6 +48,13 @@
 
   let noteEditor = $state<NoteEditor | null>(null);
   let color = $state<NoteColor>("lavender");
+
+  // 메모 창의 작업 표시줄·창 전환 아이콘을 메모 색으로 그린다. 색이나 테마가 바뀌면 다시 그린다.
+  $effect(() => {
+    const next = color;
+    void setStickyIconColor(next, currentTheme()).catch(() => {});
+    return onThemeChange((settings) => void setStickyIconColor(next, settings).catch(() => {}));
+  });
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let menuOpen = $state(false);

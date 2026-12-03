@@ -275,7 +275,7 @@
     <div class="folder-menu" class:above={menuAbove} style:top="{menuTop}px">
       <PopoverMenu bind:open={menuOpen} placement={menuAbove ? "above" : "below"} label={`${target.name} 폴더 메뉴`}>
         <div class="menu-label">폴더 색상</div>
-        <ColorSwatches value={target.color} onselect={(color) => void oncolorfolder(target.id, color)} />
+        <ColorSwatches value={target.color} customizable={false} onselect={(color) => void oncolorfolder(target.id, color)} />
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" onclick={() => startRename(target)}>
           <Pencil size={16} />
