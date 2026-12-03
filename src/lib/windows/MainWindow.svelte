@@ -602,7 +602,7 @@
         onselect={selectNote}
       />
 
-      <section class="editor-pane" data-note-color={current?.color ?? "lavender"}>
+      <section class="editor-pane">
         {#if error}
           <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
         {/if}
@@ -784,7 +784,6 @@
 {#if versionsOpen && current}
   <VersionHistory
     noteId={current.id}
-    noteColor={current.color}
     onrestore={restoreVersion}
     onclose={() => (versionsOpen = false)}
   />

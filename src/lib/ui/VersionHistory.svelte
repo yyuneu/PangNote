@@ -9,7 +9,6 @@
     describeError,
     getNoteVersion,
     listNoteVersions,
-    type NoteColor,
     type NoteVersion,
     type NoteVersionDetail,
   } from "../ipc/notes";
@@ -21,12 +20,10 @@
 
   let {
     noteId,
-    noteColor,
     onrestore,
     onclose,
   }: {
     noteId: string;
-    noteColor: NoteColor;
     /** 고른 버전으로 되돌린다. 저장과 다시 읽기는 부모가 맡는다. */
     onrestore: (versionId: number) => Promise<void>;
     onclose: () => void;
@@ -140,11 +137,10 @@
   });
 </script>
 
-<!-- 메모의 버전 기록이다. 메모의 색을 따른다. -->
+<!-- 메모의 버전 기록이다. 앱 색을 따른다. -->
 <div class="backdrop" in:fadeSoft={{ duration: 200 }} out:fadeSoft>
   <div
     class="dialog"
-    data-note-color={noteColor}
     role="dialog"
     aria-modal="true"
     aria-labelledby="versions-title"
