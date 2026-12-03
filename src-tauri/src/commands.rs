@@ -39,15 +39,16 @@ const VISIBLE_INSET: (i32, i32) = (60, 20);
 /// 창은 숨긴 채 만들고 화면이 내용을 그린 뒤 스스로 보이게 한다. 화면이 실패해도 이 시간이 지나면 보이게 한다.
 const REVEAL_FALLBACK: Duration = Duration::from_millis(2500);
 
-/// 메모 창의 바탕색이다. 화면의 `--note-body`와 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
+/// 메모 창의 바탕색이다. 화면의 기본 메모 색(`--note-body`)과 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
+/// 사용자가 바꾼 색과 내 색 칸의 값은 화면만 알고 있으므로 기본값을 쓴다. 창은 내용을 그린 뒤에 보이므로 차이가 드러나지 않는다.
 fn note_background(color: &str) -> Color {
     match color {
-        "rose" => Color(0xfd, 0xeb, 0xef, 0xff),
-        "butter" => Color(0xfd, 0xf6, 0xdc, 0xff),
-        "sage" => Color(0xed, 0xf7, 0xe9, 0xff),
-        "sky" => Color(0xe9, 0xf2, 0xfd, 0xff),
-        "white" => Color(0xff, 0xff, 0xff, 0xff),
-        _ => Color(0xf7, 0xf2, 0xfe, 0xff),
+        "rose" => Color(0xf5, 0xd5, 0xce, 0xff),
+        "butter" => Color(0xf4, 0xd7, 0xb0, 0xff),
+        "sage" => Color(0xc1, 0xc9, 0xa1, 0xff),
+        "sky" => Color(0xbf, 0xd4, 0xe3, 0xff),
+        "white" => Color(0xe6, 0xdb, 0xd1, 0xff),
+        _ => Color(0xd9, 0xc3, 0xd6, 0xff),
     }
 }
 

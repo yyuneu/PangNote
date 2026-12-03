@@ -114,6 +114,75 @@ fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
     assert!(doc("with-text").contains("내용"));
 }
 
+/// 다섯 번째 마이그레이션까지 적용된 DB를 만든다. 내 색 칸이 생기기 전의 형식이다.
+fn version_5_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_1_db(path);
+    for (version, sql) in [
+        (2, include_str!("../migrations/0002_empty_doc.sql")),
+        (3, include_str!("../migrations/0003_settings.sql")),
+        (4, include_str!("../migrations/0004_note_index.sql")),
+        (
+            5,
+            include_str!("../migrations/0005_folders_versions_search.sql"),
+        ),
+    ] {
+        conn.execute_batch(sql).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 't')",
+            [version],
+        )
+        .unwrap();
+    }
+    conn
+}
+
+#[test]
+fn 내_색_칸을_더해도_기존_메모와_버전_기록과_창_상태가_남는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_5_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, folder_id) VALUES
+            ('a', '첫째', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 4, 't', 't', 1, 'sage', 'f');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '첫째', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    // 색과 내용, 리비전, 폴더는 그대로다.
+    assert_eq!(note.color, "sage");
+    assert_eq!(note.revision, 4);
+    assert!(note.favorite);
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.doc.contains("내용"));
+    // 올린 뒤에는 내 색 칸을 정할 수 있다.
+    block_on(storage.set_note_color("a".into(), "custom1".into())).unwrap();
+    assert_eq!(storage.get_note("a").unwrap().color, "custom1");
+    storage.shutdown();
+}
+
 #[test]
 fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
     let (_dir, path) = temp_db();
@@ -567,6 +636,19 @@ fn 즐겨찾기와_색상은_리비전을_바꾸지_않는다() {
 
     let invalid = block_on(storage.set_note_color(note.id.clone(), "red".into()));
     assert!(invalid.is_err());
+    // 사용자가 만든 색을 담는 칸은 여섯 개다. 목록과 조회 모두 칸의 이름을 돌려준다.
+    block_on(storage.set_note_color(note.id.clone(), "custom6".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "custom6");
+    let list = storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap();
+    assert_eq!(list[0].color, "custom6");
+    assert!(block_on(storage.set_note_color(note.id.clone(), "custom7".into())).is_err());
+    // 기본 색을 고르면 칸에서 벗어난다.
+    block_on(storage.set_note_color(note.id.clone(), "sky".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "sky");
+    // 색을 바꿔도 리비전은 그대로다.
+    assert_eq!(storage.get_note(&note.id).unwrap().revision, 1);
     let missing = block_on(storage.set_note_favorite("없는-id".into(), true));
     assert!(matches!(missing, Err(StorageError::NotFound)));
 
@@ -730,6 +812,8 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
     block_on(storage.set_folder_color(work.id.clone(), "sage".into())).unwrap();
     assert!(block_on(storage.rename_folder(work.id.clone(), "  ".into())).is_err());
     assert!(block_on(storage.set_folder_color(work.id.clone(), "red".into())).is_err());
+    // 폴더는 기본 색만 받는다.
+    assert!(block_on(storage.set_folder_color(work.id.clone(), "custom1".into())).is_err());
     // 없는 폴더로는 옮기지 않는다
     assert!(block_on(storage.set_note_folder(loose.id.clone(), Some("없는-id".into()))).is_err());
 

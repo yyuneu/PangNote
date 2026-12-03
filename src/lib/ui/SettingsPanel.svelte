@@ -4,6 +4,7 @@
   import Info from "@lucide/svelte/icons/info";
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import Menu from "@lucide/svelte/icons/menu";
+  import Palette from "@lucide/svelte/icons/palette";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
@@ -25,12 +26,14 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import ThemeColorEditor from "./ThemeColorEditor.svelte";
   import Toggle from "./Toggle.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
   const SECTIONS = [
     { id: "general", label: "일반", icon: Menu },
+    { id: "theme", label: "테마", icon: Palette },
     { id: "shortcuts", label: "단축키", icon: Keyboard },
     { id: "backup", label: "백업", icon: DatabaseBackup },
     { id: "about", label: "정보", icon: Info },
@@ -268,6 +271,17 @@
               </div>
               <span class="always">항상 켜짐</span>
             </div>
+          {:else if section === "theme"}
+            <div class="block first" use:enter={{ index: 0 }}>
+              <strong class="block-title">앱 색</strong>
+              <span class="muted">사이드바, 목록, 버튼, 메뉴와 작업 표시줄 아이콘의 색이에요. 고르면 바로 미리 보여요.</span>
+              <div class="theme-editor">
+                <ThemeColorEditor kind="app" />
+              </div>
+            </div>
+            <p class="text" use:enter={{ index: 1 }}>
+              메모마다 다른 색은 메모의 더보기 메뉴에서 골라요. 거기서 색을 직접 바꿀 수도 있어요.
+            </p>
           {:else if section === "shortcuts"}
             <ul class="keys">
               {#each SHORTCUTS as item, index (item.name)}
@@ -570,6 +584,10 @@
     padding: 16px 0 0;
   }
 
+  .block.first {
+    padding-top: 6px;
+  }
+
   .muted {
     margin: 0;
   }
@@ -703,6 +721,14 @@
     overflow-wrap: anywhere;
     content-visibility: auto;
     contain-intrinsic-size: auto 300px;
+  }
+
+  .theme-editor {
+    max-width: 380px;
+    margin-top: 4px;
+    padding: 14px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md);
   }
 
   .error,

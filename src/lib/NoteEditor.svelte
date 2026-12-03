@@ -1519,8 +1519,8 @@
 
   /* 오늘이 마감이면 메모 색으로 채우고, 지났으면 붉은색으로 알린다. */
   .body :global(.pn-due[data-state="today"]) {
-    background: var(--pn-accent-text);
-    color: #ffffff;
+    background: var(--pn-accent);
+    color: var(--pn-on-accent);
   }
 
   .body :global(.pn-due[data-state="overdue"]) {

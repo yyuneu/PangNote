@@ -1,0 +1,637 @@
+<script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { onDestroy } from "svelte";
+
+  import { isCustomColor, NOTE_COLOR_NAMES, PRESET_COLORS, type NoteColor } from "../ipc/notes";
+  import { normalizeHex } from "../theme/color";
+  import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
+  import {
+    APP_DEFAULT,
+    appTokens,
+    NOTE_PRESETS,
+    noteColors,
+    noteTokens,
+    type ThemeColors,
+    type ThemeSettings,
+  } from "../theme/theme";
+  import { expand, popIn } from "../motion/transitions";
+  import ColorPicker from "./ColorPicker.svelte";
+
+  let {
+    kind,
+    color = "lavender",
+    compact = false,
+    onremoved,
+  }: {
+    /** 메모 색 하나를 고칠지, 앱 화면의 색을 고칠지다. */
+    kind: "note" | "app";
+    color?: NoteColor;
+    /** 메뉴 안처럼 좁은 곳에 놓는다. 미리 정한 색 목록을 줄인다. */
+    compact?: boolean;
+    /** 내 색 칸을 지운 뒤에 부른다. 그 색을 쓰던 메모에 다른 색을 정하게 한다. */
+    onremoved?: () => void;
+  } = $props();
+
+  /** 내 색 칸인지 여부다. 기본값이 없으므로 복원 대신 지운다. */
+  const custom = $derived(kind === "note" && isCustomColor(color));
+  /** 펼쳐 둔 색 선택기다. 한 번에 하나만 펼친다. */
+  let picking = $state<"background" | "accent" | null>(null);
+
+  /** 화면에 보이는 값이다. 사용자가 입력 중인 글자를 그대로 둔다. */
+  let backgroundText = $state("");
+  let accentText = $state("");
+  /** 강조색을 바탕색에서 자동으로 만들지 여부다. */
+  let autoAccent = $state(true);
+  /** 앱 색을 원래 디자인 그대로 쓸지 여부다. 계산한 색이 아니라 `app.css`의 값을 쓴다. */
+  let useDefault = $state(false);
+  let saving = $state(false);
+  /** 열고 나서 값을 바꿨고 아직 저장하지 않았는지 여부다. */
+  let dirty = $state(false);
+  /** 방금 한 일의 안내다. 값을 다시 바꾸면 사라진다. */
+  let notice = $state<"saved" | "restored" | null>(null);
+  /** 저장된 테마가 바뀔 때마다 늘어난다. 저장된 값에 기대는 표시를 다시 계산하게 한다. */
+  let themeVersion = $state(0);
+  let error = $state<string | null>(null);
+  let loadedFor = "";
+
+  const background = $derived(normalizeHex(backgroundText));
+  const accent = $derived(autoAccent ? null : normalizeHex(accentText));
+  const valid = $derived(background !== null && (autoAccent || accent !== null));
+  /** 지금 값으로 만든 강조색이다. 자동일 때 입력 칸에 보여 준다. */
+  const effectiveAccent = $derived(
+    background === null
+      ? APP_DEFAULT.accent
+      : kind === "app"
+        ? appTokens({ background, accent: accent ?? undefined })["--pn-accent"]
+        : noteTokens({ background, accent: accent ?? undefined })["--pn-accent"],
+  );
+  /** 저장 버튼의 상태다. 저장할 것이 없으면 "저장됨"으로 보인다. */
+  const saveState = $derived(saving ? "saving" : dirty ? "dirty" : "clean");
+
+  /** 저장된 값으로 입력 칸을 채운다. 앱 색을 바꾼 적이 없으면 원래 디자인의 두 색을 보여 준다. */
+  function load(settings: ThemeSettings): void {
+    if (kind === "app") {
+      const app = settings.app;
+      useDefault = app === null;
+      backgroundText = app?.background ?? APP_DEFAULT.background;
+      autoAccent = app !== null && !app.accent;
+      accentText = app ? (app.accent ?? "") : APP_DEFAULT.accent;
+    } else {
+      const stored = settings.notes[color];
+      useDefault = false;
+      backgroundText = noteColors(settings, color).background;
+      autoAccent = !stored?.accent;
+      accentText = stored?.accent ?? "";
+    }
+    dirty = false;
+    error = null;
+  }
+
+  /** 사용자가 값을 바꿨음을 기록한다. 바꾸기 전에는 미리보기를 하지 않아 화면이 그대로다. */
+  function touch(): void {
+    dirty = true;
+    notice = null;
+    useDefault = false;
+  }
+
+  // 고칠 대상이 바뀌면 저장된 값을 다시 읽는다.
+  $effect(() => {
+    const key = `${kind}:${color}`;
+    if (key !== loadedFor) {
+      loadedFor = key;
+      notice = null;
+      load(currentTheme());
+    }
+  });
+  // 다른 창에서 저장하면 맞춘다. 고치는 중인 값은 그대로 둔다. 방금 저장했다는 안내도 지우지 않는다.
+  const stop = onThemeChange((settings) => {
+    themeVersion += 1;
+    if (!saving && !dirty) load(settings);
+  });
+
+  /** 지금 입력한 값으로 만든 테마 전체다. */
+  function draft(): ThemeSettings | null {
+    const base = currentTheme();
+    if (kind === "app" && useDefault) return { ...base, app: null };
+    if (!valid || background === null) return null;
+    const colors: ThemeColors = accent ? { background, accent } : { background };
+    if (kind === "app") return { ...base, app: colors };
+    return { ...base, notes: { ...base.notes, [color]: colors } };
+  }
+
+  // 입력하는 대로 화면 전체에 미리 보여 준다. 한 프레임에 한 번만 입힌다. 저장하지 않으면 닫을 때 되돌린다.
+  let frame = 0;
+  $effect(() => {
+    void background;
+    void accent;
+    void autoAccent;
+    void useDefault;
+    if (!dirty) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const next = draft();
+      if (next) applyTheme(next);
+    });
+  });
+
+  onDestroy(() => {
+    cancelAnimationFrame(frame);
+    stop();
+    if (dirty) applyTheme(currentTheme());
+  });
+
+  async function commit(next: ThemeSettings, done: "saved" | "restored"): Promise<boolean> {
+    if (saving) return false;
+    saving = true;
+    error = null;
+    try {
+      await saveTheme(next);
+      load(next);
+      notice = done;
+      return true;
+    } catch (cause) {
+      error = (cause as { message?: string })?.message ?? String(cause);
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
+
+  function save(): void {
+    const next = draft();
+    if (next) void commit(next, "saved");
+  }
+
+  /**
+   * 기본 색으로 되돌리고 저장한다. 메모 색은 저장소 소유자가 준 기본 색, 앱 색은 원래 디자인이다.
+   * 내 색 칸은 기본값이 없으므로 칸을 비운다.
+   */
+  async function restore(): Promise<void> {
+    const base = currentTheme();
+    const next: ThemeSettings =
+      kind === "app"
+        ? { ...base, app: null }
+        : { ...base, notes: Object.fromEntries(Object.entries(base.notes).filter(([key]) => key !== color)) };
+    if ((await commit(next, "restored")) && custom) onremoved?.();
+  }
+
+  interface Preset {
+    label: string;
+    hex: string;
+    /** 견본 위 체크 표시의 색이다. 견본 색 위에서 잘 보이는 글자색을 쓴다. */
+    tick: string;
+    isDefault: boolean;
+  }
+
+  function preset(label: string, hex: string, isDefault = false): Preset {
+    return { label, hex, tick: noteTokens({ background: hex })["--pn-text"], isDefault };
+  }
+
+  const presets: Preset[] = $derived([
+    ...(kind === "app" ? [preset("기본", APP_DEFAULT.background, true)] : []),
+    ...PRESET_COLORS.map((c) => preset(NOTE_COLOR_NAMES[c], NOTE_PRESETS[c])),
+  ]);
+
+  function usePreset(item: Preset): void {
+    touch();
+    backgroundText = item.hex;
+    if (item.isDefault) {
+      // 원래 디자인이다. 강조색도 원래 값이다.
+      useDefault = true;
+      autoAccent = false;
+      accentText = APP_DEFAULT.accent;
+    } else {
+      autoAccent = true;
+    }
+  }
+
+  function pressed(item: Preset): boolean {
+    return item.isDefault ? useDefault : !useDefault && background === item.hex;
+  }
+
+  /** 저장된 값이 기본 색인지 여부다. 기본이면 복원할 것이 없다. */
+  const isDefault = $derived(
+    themeVersion >= 0 && !dirty && (kind === "app" ? currentTheme().app === null : !currentTheme().notes[color]),
+  );
+</script>
+
+<div class="editor" class:compact>
+  {#if !compact}
+    <div class="presets" role="group" aria-label="기본 색상">
+      {#each presets as item (item.label)}
+        <button
+          type="button"
+          class="preset"
+          data-keep-open
+          title={item.label}
+          aria-label={`${item.label} ${item.hex}`}
+          aria-pressed={pressed(item)}
+          style:--swatch={item.hex}
+          style:--tick={item.tick}
+          onclick={() => usePreset(item)}
+        >
+          {#if pressed(item)}
+            <span class="tick" in:popIn={{ y: 0, scale: 0.3, duration: 360 }}><Check size={15} strokeWidth={3} /></span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="row">
+    <span class="row-label">바탕색</span>
+    <span class="field" class:invalid={background === null}>
+      <button
+        type="button"
+        class="chip"
+        data-keep-open
+        aria-label="바탕색 고르기"
+        aria-expanded={picking === "background"}
+        style:--chip={background ?? "#ffffff"}
+        onclick={() => (picking = picking === "background" ? null : "background")}
+      ></button>
+      <input
+        class="hex"
+        type="text"
+        maxlength="7"
+        spellcheck="false"
+        aria-label="바탕색 HEX"
+        value={backgroundText}
+        oninput={(event) => {
+          touch();
+          backgroundText = event.currentTarget.value;
+        }}
+      />
+    </span>
+  </div>
+  {#if picking === "background"}
+    <div class="picker" transition:expand={{ duration: 260 }}>
+      <ColorPicker
+        label="바탕색"
+        value={background ?? "#ffffff"}
+        onchange={(hex) => {
+          touch();
+          backgroundText = hex;
+        }}
+      />
+    </div>
+  {/if}
+
+  <div class="row">
+    <span class="row-label">강조색</span>
+    <span class="field" class:invalid={!autoAccent && accent === null} class:auto={autoAccent}>
+      <button
+        type="button"
+        class="chip"
+        data-keep-open
+        aria-label="강조색 고르기"
+        aria-expanded={picking === "accent"}
+        style:--chip={accent ?? effectiveAccent}
+        onclick={() => (picking = picking === "accent" ? null : "accent")}
+      ></button>
+      <input
+        class="hex"
+        type="text"
+        maxlength="7"
+        spellcheck="false"
+        aria-label="강조색 HEX"
+        placeholder={effectiveAccent}
+        value={autoAccent ? "" : accentText}
+        oninput={(event) => {
+          touch();
+          accentText = event.currentTarget.value;
+          autoAccent = event.currentTarget.value.trim() === "";
+        }}
+      />
+    </span>
+    <button
+      type="button"
+      class="auto-toggle"
+      data-keep-open
+      aria-pressed={autoAccent}
+      title="바탕색에서 자동으로 만들어요"
+      onclick={() => {
+        const next = !autoAccent;
+        if (!next) accentText = effectiveAccent;
+        touch();
+        autoAccent = next;
+      }}
+    >
+      자동
+    </button>
+  </div>
+  {#if picking === "accent"}
+    <div class="picker" transition:expand={{ duration: 260 }}>
+      <ColorPicker
+        label="강조색"
+        value={accent ?? effectiveAccent}
+        onchange={(hex) => {
+          touch();
+          autoAccent = false;
+          accentText = hex;
+        }}
+      />
+    </div>
+  {/if}
+
+  <!-- 지금 상태를 한 줄로 알린다. 저장했는지, 아직인지가 늘 보인다. -->
+  <div class="status" aria-live="polite">
+    {#if !valid && !useDefault}
+      <p class="message bad" role="alert" in:popIn={{ y: -3, duration: 220 }}>#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce</p>
+    {:else if error}
+      <p class="message bad" role="alert" in:popIn={{ y: -3, duration: 220 }}>{error}</p>
+    {:else if dirty}
+      <p class="message pending" in:popIn={{ y: -3, duration: 220 }}>
+        <span class="dot" aria-hidden="true"></span>
+        미리 보는 중이에요. 저장을 눌러야 유지돼요.
+      </p>
+    {:else if notice}
+      <p class="message good" in:popIn={{ y: -3, duration: 220 }}>
+        <Check size={13} strokeWidth={3} />
+        {notice === "saved" ? "저장했어요. 다시 실행해도 유지돼요." : custom ? "색을 지웠어요." : "기본 색상으로 되돌렸어요."}
+      </p>
+    {:else if kind === "note"}
+      <p class="message">이 색을 쓰는 모든 메모가 바뀌어요.</p>
+    {/if}
+  </div>
+
+  <div class="actions">
+    <button type="button" class="pn-button small" data-keep-open disabled={saving || isDefault} onclick={restore}>
+      {#if custom}
+        <Trash2 size={14} />
+        내 색 지우기
+      {:else}
+        <RotateCcw size={14} />
+        기본 색상 복원
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="pn-button-primary small save"
+      class:done={saveState === "clean"}
+      data-keep-open
+      disabled={saveState !== "dirty" || (!valid && !useDefault)}
+      onclick={save}
+    >
+      {#key saveState}
+        <span class="save-label" in:popIn={{ y: 0, scale: 0.7, duration: 300 }}>
+          {#if saveState === "clean"}
+            <Check size={14} strokeWidth={3} />
+            저장됨
+          {:else if saveState === "saving"}
+            저장 중
+          {:else}
+            저장
+          {/if}
+        </span>
+      {/key}
+    </button>
+  </div>
+</div>
+
+<style>
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  /* 미리 정한 색: 고른 색에는 체크 표시와 테마 강조색의 고리가 생긴다. */
+  .preset {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--pn-border);
+    border-radius: 9px;
+    background: var(--swatch);
+    color: var(--tick);
+    cursor: pointer;
+    transition:
+      scale 300ms var(--pn-ease-spring),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .preset:hover {
+    scale: 1.1;
+  }
+
+  .preset:active {
+    scale: 0.92;
+  }
+
+  .preset[aria-pressed="true"] {
+    box-shadow:
+      0 0 0 2px var(--pn-surface),
+      0 0 0 4px var(--pn-accent);
+  }
+
+  .tick {
+    display: grid;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .row-label {
+    flex: none;
+    width: 44px;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+  }
+
+  .field {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px 0 4px;
+    border: 1px solid var(--pn-border);
+    border-radius: 9px;
+    background: var(--pn-surface);
+    transition:
+      border-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .field:focus-within {
+    border-color: var(--pn-accent);
+    box-shadow: 0 0 0 3px var(--pn-accent-soft);
+  }
+
+  .field.invalid {
+    border-color: var(--pn-danger);
+  }
+
+  .field.auto .hex::placeholder {
+    color: var(--pn-text-secondary);
+  }
+
+  /* 색 고르기: 지금 색을 담은 둥근 견본이다. 누르면 아래에 앱의 색 선택기가 펼쳐진다. */
+  .chip {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--pn-border);
+    border-radius: 7px;
+    background: var(--chip);
+    cursor: pointer;
+    transition:
+      scale 300ms var(--pn-ease-spring),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .chip:hover {
+    scale: 1.1;
+  }
+
+  .chip:active {
+    scale: 0.92;
+  }
+
+  .chip[aria-expanded="true"] {
+    box-shadow:
+      0 0 0 2px var(--pn-surface),
+      0 0 0 3.5px var(--pn-accent);
+  }
+
+  .picker {
+    padding: 2px 0;
+  }
+
+  .hex {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--pn-text);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-transform: lowercase;
+  }
+
+  .auto-toggle {
+    flex: none;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--pn-border);
+    border-radius: 8px;
+    background: var(--pn-surface);
+    color: var(--pn-text-subtle);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft),
+      border-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .auto-toggle:hover {
+    border-color: var(--pn-accent-line);
+    color: var(--pn-text);
+    scale: 1.05;
+  }
+
+  .auto-toggle:active {
+    scale: 0.94;
+  }
+
+  .auto-toggle[aria-pressed="true"] {
+    border-color: var(--pn-accent-line);
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font-weight: 600;
+  }
+
+  /* 안내가 바뀌어도 아래 버튼이 움직이지 않게 높이를 잡아 둔다. */
+  .status {
+    min-height: 18px;
+  }
+
+  .message {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--pn-text-subtle);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .message.bad {
+    color: var(--pn-danger);
+  }
+
+  .message.good,
+  .message.pending {
+    color: var(--pn-accent-text);
+    font-weight: 600;
+  }
+
+  .dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--pn-accent);
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .small {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
+  /* 저장 버튼: 저장할 것이 있으면 진한 강조색, 없으면 옅은 "저장됨"이다. 글자가 바뀌어도 폭은 그대로다. */
+  .save {
+    width: 82px;
+    padding: 0;
+  }
+
+  .save.done:disabled {
+    background: var(--pn-accent-soft);
+    box-shadow: none;
+    color: var(--pn-accent-text);
+    opacity: 1;
+  }
+
+  .save-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .compact .row-label {
+    width: 40px;
+  }
+</style>
