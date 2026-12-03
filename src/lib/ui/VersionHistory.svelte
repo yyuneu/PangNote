@@ -327,6 +327,18 @@
     color: var(--pn-text);
     text-align: left;
     cursor: pointer;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  /* 고르지 않은 버전은 올리면 옅게 물든다. 고른 버전은 뒤의 표시가 이미 알려 준다. */
+  .version:not([aria-current="true"]):hover {
+    background: var(--pn-hover);
+  }
+
+  .version:active {
+    scale: 0.98;
   }
 
   .version + .version {
