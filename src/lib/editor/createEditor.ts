@@ -1,4 +1,5 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -11,9 +12,26 @@ export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
 /** 기본 확장에 없는 단축키를 추가한다. 취소선의 기본 단축키는 Ctrl+Shift+S다. */
 const ExtraShortcuts = Extension.create({
   name: "extraShortcuts",
+  // 기본 키맵(Backspace의 입력 규칙 되돌리기)보다 먼저, 체크박스 처리(1000)보다는 나중에 실행한다.
+  priority: 500,
   addKeyboardShortcuts() {
     return {
       "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+      // 구분선 바로 뒤 줄의 맨 앞에서 Backspace를 누르면 구분선을 지운다.
+      // 기본 동작은 ---를 친 직후라면 입력 규칙을 되돌려 구분선을 --- 글자로 바꾼다.
+      Backspace: ({ editor }) => {
+        const { selection, doc } = editor.state;
+        if (!(selection instanceof TextSelection) || !selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0 || !$from.parent.isTextblock) return false;
+        const before = $from.before();
+        const previous = doc.resolve(before).nodeBefore;
+        if (previous?.type.name !== "horizontalRule") return false;
+        return editor.commands.command(({ tr }) => {
+          tr.delete(before - previous.nodeSize, before);
+          return true;
+        });
+      },
     };
   },
 });
