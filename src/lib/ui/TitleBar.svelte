@@ -98,7 +98,9 @@
     background: transparent;
     color: var(--pn-text);
     cursor: default;
-    transition: background-color 120ms var(--pn-ease-out);
+    transition:
+      background-color 160ms var(--pn-ease-soft),
+      color 160ms var(--pn-ease-soft);
   }
 
   .controls button:hover {
