@@ -110,6 +110,15 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
             }
         }
         "hardBreak" => preview.separate(),
+        // 파일·폴더 링크는 표시 이름으로 미리보기와 검색에 들어간다.
+        "fileLink" => {
+            let name = object
+                .get("attrs")
+                .and_then(|attrs| attrs.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            preview.push(name);
+        }
         "paragraph" => {
             if let Some(attrs) = object.get("attrs") {
                 index_paragraph(attrs, index);
@@ -192,6 +201,17 @@ mod tests {
         let source = r#"{"type":"doc","content":[{"type":"paragraph","content":[
             {"type":"text","text":"가"},{"type":"hardBreak"},{"type":"text","text":"나"}]}]}"#;
         assert_eq!(index_doc(source).preview, "가 나");
+    }
+
+    #[test]
+    fn 파일_링크는_표시_이름으로_찾는다() {
+        let source = r#"{"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"인쇄 데이터: "},
+            {"type":"fileLink","attrs":{"path":"D:\\자료\\표지_최종.pdf","name":"표지_최종.pdf","kind":"file"}},
+            {"type":"text","text":" 확인"}]}]}"#;
+        let index = index_doc(source);
+        assert_eq!(index.preview, "인쇄 데이터: 표지_최종.pdf 확인");
+        assert_eq!(index.text, "인쇄 데이터: 표지_최종.pdf 확인");
     }
 
     #[test]

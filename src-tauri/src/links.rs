@@ -1,0 +1,446 @@
+//! 메모의 파일·폴더·네트워크 경로 링크를 연다.
+//!
+//! 원본을 복사하지 않고 경로만 참조한다. 경로는 셸 명령 문자열에 넣지 않고 Windows 셸 API
+//! (`ShellExecuteW`, `SHOpenFolderAndSelectItems`)에 하나의 인자로 넘긴다. 실행 파일은 열지 않고
+//! 파일 탐색기에서 위치만 보여 준다. 네트워크가 느려도 앱이 멈추지 않게 모든 파일 시스템 접근은
+//! 별도 스레드에서 하고, 존재 확인은 정해진 시간까지만 기다린다. 경로를 주기적으로 확인하지 않는다.
+
+use std::time::Duration;
+
+use serde::Serialize;
+
+/// 경로의 최대 글자 수다. 긴 경로와 네트워크 경로를 담을 만큼 넉넉하다.
+const MAX_PATH_CHARS: usize = 2048;
+/// 연결되지 않은 NAS처럼 응답이 없는 경로를 기다리는 최대 시간이다.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 열면 실행되는 형식이다. 이런 파일은 실행하지 않고 파일 탐색기에서 위치만 보여 준다.
+const EXECUTABLE_EXTENSIONS: &[&str] = &[
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "ws",
+    "msi",
+    "msp",
+    "mst",
+    "scr",
+    "hta",
+    "cpl",
+    "pif",
+    "lnk",
+    "url",
+    "reg",
+    "jar",
+    "appref-ms",
+    "application",
+    "gadget",
+    "inf",
+    "msc",
+    "scf",
+    "settingcontent-ms",
+    "library-ms",
+    "appx",
+    "msix",
+    "appinstaller",
+];
+
+/// 경로 검사에서 거절한 이유다.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PathError {
+    Empty,
+    TooLong,
+    InvalidChar,
+    NotAbsolute,
+    /// `https:`, `shell:`처럼 다른 프로그램이 처리하는 주소다.
+    Url,
+}
+
+impl PathError {
+    pub fn message(&self) -> &'static str {
+        match self {
+            PathError::Empty => "경로를 입력해 주세요.",
+            PathError::TooLong => "경로가 너무 길어요.",
+            PathError::InvalidChar => "경로에 쓸 수 없는 문자가 있어요.",
+            PathError::Url => {
+                "인터넷 주소나 다른 프로그램의 주소는 연결할 수 없어요. 파일, 폴더, 네트워크 경로를 적어 주세요."
+            }
+            PathError::NotAbsolute => {
+                "D:\\폴더\\파일.pdf나 \\\\NAS\\공유 폴더처럼 드라이브나 네트워크 위치부터 적어 주세요."
+            }
+        }
+    }
+}
+
+/// 링크로 쓸 수 있는 경로인지 검사하고 정리한 경로를 돌려준다.
+///
+/// 드라이브로 시작하는 절대 경로(`D:\…`, `Z:\…`)와 네트워크 경로(`\\서버\공유…`)만 받는다.
+/// 상대 경로, URL(`http:`, `shell:` 등), 장치 경로(`\\?\`, `\\.\`), 제어 문자와 Windows 경로에 쓸 수 없는
+/// 문자가 든 값은 거절한다. 그래서 다른 프로그램이나 명령을 실행하는 주소로 이어지지 않는다.
+pub fn validate(raw: &str) -> Result<String, PathError> {
+    let path = raw.trim().replace('/', "\\");
+    if path.is_empty() {
+        return Err(PathError::Empty);
+    }
+    // 두 글자 이상의 이름 뒤에 콜론이 오면 URL이다. 드라이브 문자는 한 글자다.
+    if let Some((scheme, _)) = path.split_once(':')
+        && scheme.len() > 1
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    {
+        return Err(PathError::Url);
+    }
+    if path.chars().count() > MAX_PATH_CHARS {
+        return Err(PathError::TooLong);
+    }
+    if path
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err(PathError::InvalidChar);
+    }
+    let bytes = path.as_bytes();
+    let drive_letter = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    // 콜론은 드라이브 문자 바로 뒤에만 올 수 있다. URL과 대체 데이터 스트림을 막는다.
+    if !path
+        .match_indices(':')
+        .all(|(at, _)| drive_letter && at == 1)
+    {
+        return Err(PathError::InvalidChar);
+    }
+    if drive_letter {
+        // D:파일처럼 드라이브의 현재 폴더를 기준으로 하는 경로는 받지 않는다.
+        return if bytes.get(2) == Some(&b'\\') {
+            Ok(path)
+        } else {
+            Err(PathError::NotAbsolute)
+        };
+    }
+    if let Some(rest) = path.strip_prefix("\\\\") {
+        let mut parts = rest.split('\\');
+        let server = parts.next().unwrap_or("");
+        let share = parts.next().unwrap_or("");
+        if !server.is_empty() && !share.is_empty() && server != "." {
+            return Ok(path);
+        }
+    }
+    Err(PathError::NotAbsolute)
+}
+
+/// 열면 실행되는 형식의 파일인지 확인한다.
+pub fn is_executable(path: &str) -> bool {
+    // Windows는 이름 끝의 점과 공백을 지우고 연다. "a.exe. "도 a.exe로 실행되므로 먼저 지운 뒤 확장자를 본다.
+    let name = path
+        .rsplit('\\')
+        .next()
+        .unwrap_or(path)
+        .trim_end_matches([' ', '.']);
+    name.rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .is_some_and(|ext| EXECUTABLE_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// 링크를 연 결과다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenOutcome {
+    /// 기본 연결 프로그램이나 파일 탐색기로 열었다.
+    Opened,
+    /// 실행 파일이라 열지 않고 파일 탐색기에서 위치만 보여 주었다.
+    Revealed,
+}
+
+const NOT_FOUND: &str = "파일이나 폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌지 않았는지, 저장장치나 NAS가 연결되어 있는지 확인해 주세요.";
+const NO_ACCESS: &str = "이 경로에 접근할 권한이 없어요.";
+const NETWORK: &str =
+    "네트워크 위치에 연결할 수 없어요. NAS나 공유 폴더가 켜져 있고 연결되어 있는지 확인해 주세요.";
+const NOT_READY: &str = "저장장치가 연결되어 있지 않아요. 연결한 뒤 다시 눌러 주세요.";
+const TIMEOUT: &str = "응답이 없어요. 네트워크 연결을 확인한 뒤 다시 눌러 주세요.";
+const NO_APP: &str = "이 파일을 열 프로그램이 없어요.";
+
+/// Windows 오류 코드를 사용자에게 보여 줄 문구로 바꾼다.
+fn os_error_message(code: i32) -> String {
+    match code {
+        2 | 3 => NOT_FOUND.into(),
+        5 => NO_ACCESS.into(),
+        // 장치 준비 안 됨, 이동식 저장장치 분리
+        21 | 1167 => NOT_READY.into(),
+        // 네트워크 경로·이름을 찾을 수 없음, 네트워크에 연결할 수 없음 등
+        51 | 53 | 54 | 59 | 64 | 67 | 1222 | 1231 | 1311 => NETWORK.into(),
+        _ => format!("열지 못했어요. (오류 {code})"),
+    }
+}
+
+/// 경로가 있는지 확인한다. 응답이 없는 네트워크 경로를 오래 기다리지 않도록 별도 스레드에서 확인하고
+/// 정해진 시간이 지나면 기다리지 않는다. 확인하던 스레드는 응답이 오면 스스로 끝난다.
+fn check_exists(path: &str) -> Result<bool, String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let target = path.to_owned();
+    std::thread::Builder::new()
+        .name("pangnote-link-check".into())
+        .spawn(move || {
+            let _ = sender.send(std::fs::metadata(&target).map(|meta| meta.is_dir()));
+        })
+        .map_err(|error| error.to_string())?;
+    match receiver.recv_timeout(CHECK_TIMEOUT) {
+        Ok(Ok(is_dir)) => Ok(is_dir),
+        Ok(Err(error)) => Err(match error.kind() {
+            std::io::ErrorKind::NotFound => NOT_FOUND.into(),
+            std::io::ErrorKind::PermissionDenied => NO_ACCESS.into(),
+            _ => error
+                .raw_os_error()
+                .map(os_error_message)
+                .unwrap_or_else(|| NETWORK.into()),
+        }),
+        Err(_) => Err(TIMEOUT.into()),
+    }
+}
+
+/// 링크를 연다. 파일은 기본 연결 프로그램으로, 폴더와 네트워크 위치는 파일 탐색기로 연다.
+/// 실행 파일은 실행하지 않고 파일 탐색기에서 위치만 보여 준다. 시간이 걸릴 수 있으므로 화면 스레드에서 부르지 않는다.
+pub fn open(raw: &str) -> Result<OpenOutcome, String> {
+    let path = validate(raw).map_err(|error| error.message().to_owned())?;
+    let is_dir = check_exists(&path)?;
+    if !is_dir && is_executable(&path) {
+        shell::reveal(&path)?;
+        return Ok(OpenOutcome::Revealed);
+    }
+    shell::open(&path)?;
+    Ok(OpenOutcome::Opened)
+}
+
+/// 파일이나 폴더를 고르는 Windows 기본 선택 창을 띄운다. 고르지 않고 닫으면 `None`이다.
+/// `owner`는 선택 창이 앞에 놓일 창의 핸들이다. 선택 창을 닫을 때까지 돌아오지 않는다.
+pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String> {
+    shell::pick(folder, owner)
+}
+
+#[cfg(windows)]
+mod shell {
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
+        CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{
+        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
+        FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, ILCreateFromPathW, ILFree,
+        SHOpenFolderAndSelectItems, SIGDN_FILESYSPATH, ShellExecuteW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HRESULT, HSTRING, PCWSTR, w};
+
+    use super::{NO_APP, os_error_message};
+
+    /// 이 스레드에서 COM을 쓰는 동안 초기화해 두고 끝나면 해제한다. 셸 API는 단일 스레드 아파트를 요구한다.
+    struct Com {
+        initialized: bool,
+    }
+
+    impl Com {
+        fn new() -> Self {
+            let result =
+                unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            Com {
+                initialized: result.is_ok(),
+            }
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.initialized {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    /// 화면 스레드와 섞이지 않게 새 스레드에서 실행하고 결과를 기다린다.
+    fn on_own_thread<T: Send + 'static>(
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        std::thread::Builder::new()
+            .name("pangnote-shell".into())
+            .spawn(move || {
+                let _com = Com::new();
+                work()
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "열지 못했어요.".to_owned())?
+    }
+
+    pub fn open(path: &str) -> Result<(), String> {
+        let target = HSTRING::from(path);
+        on_own_thread(move || {
+            let result = unsafe {
+                ShellExecuteW(
+                    None,
+                    w!("open"),
+                    &target,
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            // 32 이하는 오류 코드다
+            let code = result.0 as isize;
+            if code > 32 {
+                Ok(())
+            } else if code == 31 {
+                Err(NO_APP.into())
+            } else {
+                Err(os_error_message(code as i32))
+            }
+        })
+    }
+
+    /// 파일 탐색기에서 그 파일이 든 폴더를 열고 파일을 선택해 둔다.
+    pub fn reveal(path: &str) -> Result<(), String> {
+        let target = HSTRING::from(path);
+        on_own_thread(move || unsafe {
+            let item = ILCreateFromPathW(&target);
+            if item.is_null() {
+                return Err(super::NOT_FOUND.into());
+            }
+            let result = SHOpenFolderAndSelectItems(item, None, 0);
+            ILFree(Some(item));
+            result.map_err(|error| os_error_message(error.code().0 & 0xFFFF))
+        })
+    }
+
+    pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String> {
+        on_own_thread(move || unsafe {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| e.message())?;
+            let mut options = dialog.GetOptions().map_err(|e| e.message())?;
+            // 파일 시스템 경로가 있는 항목만 고르게 한다. 네트워크 위치는 \\서버\공유 경로로 돌려준다.
+            options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
+            options |= if folder {
+                FOS_PICKFOLDERS
+            } else {
+                FOS_FILEMUSTEXIST
+            };
+            dialog.SetOptions(options).map_err(|e| e.message())?;
+            let title = if folder {
+                w!("링크할 폴더 선택")
+            } else {
+                w!("링크할 파일 선택")
+            };
+            dialog.SetTitle(title).map_err(|e| e.message())?;
+            let owner = owner.map(|handle| HWND(handle as *mut core::ffi::c_void));
+            if let Err(error) = dialog.Show(owner) {
+                if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                    return Ok(None);
+                }
+                return Err(error.message());
+            }
+            let item = dialog.GetResult().map_err(|e| e.message())?;
+            let name = item
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .map_err(|e| e.message())?;
+            let path = name.to_string().map_err(|e| e.to_string());
+            CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
+            path.map(Some)
+        })
+    }
+}
+
+#[cfg(not(windows))]
+mod shell {
+    pub fn open(_path: &str) -> Result<(), String> {
+        Err("Windows에서만 열 수 있어요.".into())
+    }
+
+    pub fn reveal(_path: &str) -> Result<(), String> {
+        Err("Windows에서만 열 수 있어요.".into())
+    }
+
+    pub fn pick(_folder: bool, _owner: Option<isize>) -> Result<Option<String>, String> {
+        Err("Windows에서만 고를 수 있어요.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 드라이브와_네트워크_경로를_받는다() {
+        for path in [
+            r"D:\Documents\report.pdf",
+            r"D:\Projects\Pangnote",
+            r"\\NAS\Shared\Documents",
+            r"Z:\Projects",
+            r"\\192.168.0.10\Shared",
+            r"D:\자료\인쇄 가이드\표지 최종.pdf",
+            r"C:\",
+        ] {
+            assert_eq!(validate(path).as_deref(), Ok(path), "{path}");
+        }
+        // 앞뒤 공백을 지우고 슬래시를 역슬래시로 바꾼다
+        assert_eq!(
+            validate("  D:/자료/a.txt ").as_deref(),
+            Ok(r"D:\자료\a.txt")
+        );
+    }
+
+    #[test]
+    fn 실행으로_이어질_수_있는_값은_거절한다() {
+        for (path, error) in [
+            ("", PathError::Empty),
+            ("   ", PathError::Empty),
+            ("report.pdf", PathError::NotAbsolute),
+            (r"Documents\report.pdf", PathError::NotAbsolute),
+            ("D:report.pdf", PathError::NotAbsolute),
+            (r"\\NAS", PathError::NotAbsolute),
+            (r"\\.\PhysicalDrive0", PathError::NotAbsolute),
+            (r"\\?\C:\Windows", PathError::InvalidChar),
+            ("https://example.com/a.pdf", PathError::Url),
+            ("shell:startup", PathError::Url),
+            ("ms-settings:privacy", PathError::Url),
+            ("file:C:/Windows", PathError::Url),
+            (r"C:\a.txt:stream", PathError::InvalidChar),
+            ("C:\\a\"b", PathError::InvalidChar),
+            ("C:\\a|calc", PathError::InvalidChar),
+            ("C:\\a\nb", PathError::InvalidChar),
+            ("C:\\a*", PathError::InvalidChar),
+        ] {
+            assert_eq!(validate(path), Err(error), "{path:?}");
+        }
+        assert_eq!(
+            validate(&format!("C:\\{}", "a".repeat(3000))),
+            Err(PathError::TooLong)
+        );
+    }
+
+    #[test]
+    fn 실행_파일을_알아본다() {
+        assert!(is_executable(r"D:\설치\setup.EXE"));
+        assert!(is_executable(r"\\NAS\공유\run.bat"));
+        assert!(is_executable(r"C:\바로 가기.lnk"));
+        assert!(is_executable(r"C:\a.exe. "));
+        assert!(!is_executable(r"D:\문서\보고서.pdf"));
+        assert!(!is_executable(r"D:\폴더.exe\보고서.pdf"));
+        assert!(!is_executable(r"D:\Projects"));
+    }
+
+    #[test]
+    fn 없는_경로는_멈추지_않고_알린다() {
+        let dir = std::env::temp_dir().join(format!("pangnote-link-{}", std::process::id()));
+        let missing = dir.join("없는 파일.pdf");
+        let error = open(missing.to_str().unwrap()).unwrap_err();
+        assert_eq!(error, NOT_FOUND);
+    }
+}
