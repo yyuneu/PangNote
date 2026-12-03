@@ -44,6 +44,7 @@
   ].filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index);
 
   let section = $state<SectionId>("general");
+  const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
   let info = $state<AppInfo | null>(null);
   let autostart = $state<boolean | null>(null);
   let backups = $state<BackupInfo[] | null>(null);
@@ -229,14 +230,19 @@
     </aside>
 
     <div class="main">
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
-        <X size={18} />
-      </button>
+      <!-- 제목과 닫기 버튼은 스크롤해도 제자리에 있다. -->
+      <header class="head">
+        {#key section}
+          <h3 in:fadeIn>{sectionLabel}</h3>
+        {/key}
+        <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+          <X size={18} />
+        </button>
+      </header>
 
       {#key section}
         <div class="page" in:fadeIn>
           {#if section === "general"}
-            <h3>일반</h3>
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
                 <strong>앱 시작 시 실행</strong>
@@ -263,7 +269,6 @@
               <span class="always">항상 켜짐</span>
             </div>
           {:else if section === "shortcuts"}
-            <h3>단축키</h3>
             <ul class="keys">
               {#each SHORTCUTS as item, index (item.name)}
                 <li use:enter={{ index: Math.min(index, 8) }}>
@@ -273,7 +278,6 @@
               {/each}
             </ul>
           {:else if section === "backup"}
-            <h3>백업</h3>
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
                 <strong>자동 백업</strong>
@@ -324,7 +328,6 @@
               </div>
             </div>
           {:else}
-            <h3>정보</h3>
             <div class="about" use:enter={{ index: 0 }}>
               <strong>pangnote</strong>
               <span class="muted">버전 {info?.version ?? ""}</span>
@@ -484,25 +487,37 @@
   }
 
   .main {
-    position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
-    overflow-y: auto;
+  }
+
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 12px 8px 26px;
   }
 
   .close {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    z-index: 1;
+    flex: none;
   }
 
+  /* 내용만 스크롤한다. 바탕을 불투명하게 두어 스크롤할 때 다시 그리지 않고 밀어 올린다. */
   .page {
-    padding: 22px 26px 26px;
+    flex: 1;
+    min-height: 0;
+    padding: 2px 26px 26px;
+    background: var(--pn-surface);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   h3 {
-    margin: 0 0 10px;
+    margin: 0;
     font-size: 18px;
     font-weight: 700;
   }
