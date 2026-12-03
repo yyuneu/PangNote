@@ -119,13 +119,65 @@ export function listFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }):
  * 자리가 바뀐 요소를 이전 자리에서 새 자리로 미끄러지게 한다. 이미 새 자리에 그려진 요소에 쓴다.
  * 체크박스가 생겨 본문 글자가 옆으로 밀릴 때 글자가 툭 튀지 않게 한다.
  */
-export function slideFrom(element: Element | null | undefined, dx: number, dy = 0): void {
+export function slideFrom(element: Element | null | undefined, dx: number, dy = 0, duration = 280): void {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
   element.animate(
     [{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` }, { transform: 'none' }],
-    { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
   )
+}
+
+/**
+ * 선을 가운데에서 양옆으로 긋는다. 구분선을 새로 넣었을 때 쓴다.
+ * 길이는 넘치는 곡선으로 통통하게 늘고, 투명도는 부드러운 곡선으로 바뀐다(색과 투명도에 넘치는 곡선을 쓰면 깜빡인다).
+ */
+export function drawLine(element: Element | null | undefined, delay = 0): void {
+  if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
+  element.animate([{ transform: 'scaleX(0.08)' }, { transform: 'scaleX(1)' }], {
+    duration: 560,
+    delay,
+    fill: 'backwards',
+    easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+  })
+  element.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: 240,
+    delay,
+    fill: 'backwards',
+    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+  })
+}
+
+/** 화면에서의 선의 자리와 크기다. */
+export interface LineBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * 지워진 선이 가운데로 줄어들며 사라진다. 선은 이미 문서에서 빠졌으므로 같은 자리에 같은 모양의 그림을 잠깐 올린다.
+ * `host`는 그림을 붙일 곳이고 `rect`는 지워지기 전 선의 화면 위치다. 끝나면 그림을 치운다.
+ */
+export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void {
+  if (typeof host.animate !== 'function' || prefersReducedMotion()) return
+  const ghost = document.createElement('div')
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.style.cssText = `position:absolute;left:0;top:0;width:${rect.width}px;height:${rect.height}px;border-radius:999px;background:${color};pointer-events:none;`
+  host.append(ghost)
+  // 붙인 곳의 기준 위치를 모르므로 붙인 뒤의 자리를 재어 원래 선의 자리로 옮긴다.
+  const origin = ghost.getBoundingClientRect()
+  const place = `translate(${(rect.left - origin.left).toFixed(1)}px, ${(rect.top - origin.top).toFixed(1)}px)`
+  const animation = ghost.animate(
+    [
+      { transform: `${place} scaleX(1)`, opacity: 1 },
+      { transform: `${place} scaleX(0.08)`, opacity: 0 },
+    ],
+    { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+  )
+  const remove = () => ghost.remove()
+  animation.finished.then(remove, remove)
 }
 
 /**
