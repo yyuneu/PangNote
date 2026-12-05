@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomPaper } from "../ipc/seneca";
-import { defaultValue, findPaper, findWeight, PAPERS } from "./catalog";
+import { defaultValue, findPaper, findPrinter, findWeight, PAPERS } from "./catalog";
 import {
   activeGroups,
+  applyBasis,
   applyPick,
   compute,
   customPaperId,
@@ -437,6 +438,7 @@ describe("마지막 입력의 저장", () => {
         flaps: true,
         flap: "1234.5678901",
       },
+      basis: "printallday",
     };
     const json = serializeState(state);
     expect(new TextEncoder().encode(json).length).toBeLessThanOrEqual(4096);
@@ -480,5 +482,92 @@ describe("계산 기록", () => {
     expect(readSnapshot("null")).toBeNull();
     expect(readSnapshot('{"version":2,"state":{"groups":[{}]}}')).toBeNull();
     expect(readSnapshot('{"version":1,"state":{"groups":[]}}')).toBeNull();
+  });
+});
+
+describe("기준 인쇄소", () => {
+  const soda = findPrinter("sodaprint");
+
+  it("처음에는 기준이 없다", () => {
+    expect(defaultState().basis).toBeNull();
+  });
+
+  it("기준을 고르면 기본값을 쓰던 두께와 안내된 보정이 바뀐다", () => {
+    const next = applyBasis(basic(), "sodaprint", []);
+    expect(next.basis).toBe("sodaprint");
+    expect(next.groups[0].thickness).toBe("90");
+    expect(next.groups[0].source).toBeNull();
+    expect(thicknessOrigin(next.groups[0], [], soda)).toEqual({ kind: "default", source: "sodaSpine" });
+    expect(next.allowance).toBe("0.5");
+    // 소다프린트의 도련은 확인하지 못했으므로 그대로 둔다.
+    expect(next.cover.bleed).toBe("3");
+    const { spine } = compute(next);
+    expect(spine.ok && spine.result.spineMm).toBe(11.3);
+  });
+
+  it("안내를 확인한 인쇄소는 도련도 함께 넣고, 확인하지 못한 인쇄소는 보정을 바꾸지 않는다", () => {
+    const printallday = applyBasis(basic(), "printallday", []);
+    expect(printallday.allowance).toBe("0.5");
+    expect(printallday.cover.bleed).toBe("4");
+    const typed: CalcState = { ...basic(), allowance: "1.2" };
+    const pfa = applyBasis(typed, "pfa", []);
+    expect(pfa.allowance).toBe("1.2");
+    expect(pfa.cover.bleed).toBe("3");
+    expect(pfa.groups[0].thickness).toBe("95");
+  });
+
+  it("직접 넣은 두께와 따로 고른 출처는 그대로 둔다", () => {
+    const state = basic();
+    const typed = typeThickness(state.groups[0], "88");
+    const sourced = pickSource(state.groups[0], "wowpress");
+    const custom = pickCustom(emptyGroup(), CUSTOM);
+    const next = applyBasis({ ...state, mixed: true, groups: [typed, sourced, custom] }, "sodaprint", [CUSTOM]);
+    expect(next.groups[0]).toBe(typed);
+    expect(next.groups[1]).toBe(sourced);
+    expect(next.groups[2]).toBe(custom);
+  });
+
+  it("기준을 풀면 원래 순서의 기본값으로 돌아가고 보정은 그대로다", () => {
+    const next = applyBasis(applyBasis(basic(), "sodaprint", []), null, []);
+    expect(next.basis).toBeNull();
+    expect(next.groups[0].thickness).toBe("95");
+    expect(thicknessOrigin(next.groups[0], [])).toEqual({ kind: "default", source: "pfa" });
+    expect(next.allowance).toBe("0.5");
+    expect(applyBasis(basic(), "없는인쇄소", []).basis).toBeNull();
+  });
+
+  it("기준이 있으면 고르는 용지의 두께도 그 인쇄소의 값이다", () => {
+    const picked = applyPick(emptyGroup(), { kind: "catalog", paper: "snow", gsm: 100 }, soda);
+    expect(picked.thickness).toBe("96");
+    expect(defaultThickness(picked, [], soda)).toBe(96);
+    expect(restoreThickness(typeThickness(picked, "1"), [], soda).thickness).toBe("96");
+    // 그 인쇄소에 없는 평량은 원래 순서의 기본값이다.
+    const missing = pickCatalog(emptyGroup(), "vent-nouveau", 122, soda);
+    expect(missing.thickness).toBe("170");
+    expect(thicknessOrigin(missing, [], soda)).toEqual({ kind: "default", source: "doosung" });
+  });
+
+  it("기준을 저장하고 다시 읽는다. 모르는 기준은 버린다", () => {
+    const state = applyBasis(basic(), "printallday", []);
+    expect(parseState(serializeState(state))).toEqual(state);
+    const raw = JSON.parse(serializeState(state)) as Record<string, unknown>;
+    expect(parseState(JSON.stringify({ ...raw, basis: "없는인쇄소" })).basis).toBeNull();
+    expect(parseState(JSON.stringify({ ...raw, basis: 3 })).basis).toBeNull();
+    delete raw.basis;
+    expect(parseState(JSON.stringify(raw)).basis).toBeNull();
+  });
+
+  it("기록은 기준과 함께 남고 다시 읽어도 같은 결과다", () => {
+    const state = applyBasis(basic(), "sodaprint", []);
+    const loaded = readSnapshot(makeSnapshot(state)!.snapshot)!;
+    expect(loaded.basis).toBe("sodaprint");
+    expect(compute(loaded).spine).toEqual(compute(state).spine);
+  });
+
+  it("계산 내역에 기준 인쇄소와 값의 출처를 적는다", () => {
+    const lines = reportLines(applyBasis(basic(), "sodaprint", []), [])!;
+    expect(lines[2]).toBe("기준 인쇄소: 소다프린트");
+    expect(lines[3]).toContain("장당 90 μm(소다프린트 책등높이계산법)");
+    expect(reportLines(basic(), [])!.some((line) => line.startsWith("기준 인쇄소"))).toBe(false);
   });
 });

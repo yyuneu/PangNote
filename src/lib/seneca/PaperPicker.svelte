@@ -19,6 +19,7 @@
     weightStatus,
     type CatalogPaper,
     type PaperCategory,
+    type PrinterBasis,
   } from "./catalog";
   import { formatInput, formatUm } from "./engine";
   import Sheet from "./Sheet.svelte";
@@ -28,6 +29,7 @@
     current,
     currentGsm,
     papers,
+    basis,
     favorites,
     recents,
     onselect,
@@ -38,6 +40,8 @@
     current: string | null;
     currentGsm: number | null;
     papers: readonly CustomPaper[];
+    /** 기준으로 고른 인쇄소다. 목록에 보이는 두께도 이 기준을 따른다. */
+    basis: PrinterBasis | null;
     favorites: readonly PaperRef[];
     recents: readonly PaperRef[];
     onselect: (pick: PaperPick) => void;
@@ -62,7 +66,7 @@
 
   /** 카탈로그 용지의 줄이다. 평량의 목록과 두께를 확인하지 못한 용지인지를 함께 보인다. */
   function catalogRow(paper: CatalogPaper): Row {
-    const known = paper.weights.filter((weight) => defaultValue(weight) !== null);
+    const known = paper.weights.filter((weight) => defaultValue(weight, basis) !== null);
     return {
       key: paper.id,
       title: paper.name,
@@ -86,7 +90,7 @@
     const paper = findPaper(target.paper);
     if (!paper) return null;
     const weight = target.gsm > 0 ? findWeight(paper, target.gsm) : null;
-    const value = weight ? defaultValue(weight) : null;
+    const value = weight ? defaultValue(weight, basis) : null;
     return {
       key: `${target.paper}:${target.gsm}`,
       title: weight ? `${paper.name} ${weight.gsm}g` : paper.name,

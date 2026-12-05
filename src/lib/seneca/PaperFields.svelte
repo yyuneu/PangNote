@@ -18,6 +18,7 @@
     SOURCE_KIND_LABELS,
     sourceOf,
     thicknessRange,
+    type PrinterBasis,
   } from "./catalog";
   import { formatInput, formatUm, type IssueReason } from "./engine";
   import NumberField from "./NumberField.svelte";
@@ -36,6 +37,7 @@
   let {
     group,
     papers,
+    basis,
     favorite,
     issue,
     onchange,
@@ -45,6 +47,8 @@
     group: GroupState;
     /** 사용자 용지다. 고른 용지가 사용자 용지일 때 그 두께와 제지사를 읽는다. */
     papers: readonly CustomPaper[];
+    /** 기준으로 고른 인쇄소다. 고르지 않았으면 `null`이다. */
+    basis: PrinterBasis | null;
     /** 고른 용지와 평량이 즐겨찾기에 있는지다. */
     favorite: boolean;
     /** 두께 칸이 잘못된 까닭이다. 잘못되지 않았으면 `null`이다. */
@@ -68,14 +72,14 @@
   });
   const weight = $derived(catalogWeight(group));
   const values = $derived(weight ? orderedValues(weight) : []);
-  const chosen = $derived(weight ? defaultValue(weight) : null);
+  const chosen = $derived(weight ? defaultValue(weight, basis) : null);
   const range = $derived(weight ? thicknessRange(weight) : null);
-  const origin = $derived(thicknessOrigin(group, papers));
-  const fallback = $derived(defaultThickness(group, papers));
+  const origin = $derived(thicknessOrigin(group, papers, basis));
+  const fallback = $derived(defaultThickness(group, papers, basis));
   const weightOptions = $derived(
     (paper?.weights ?? []).map((item) => {
       // 칸에는 평량만 보이고, 펼친 목록에서 평량마다 기본 두께를 함께 본다.
-      const value = defaultValue(item);
+      const value = defaultValue(item, basis);
       return { value: item.gsm, label: `${item.gsm} g/m²`, note: value ? `${formatUm(value.um)} μm` : "두께 미확인" };
     }),
   );
@@ -97,6 +101,9 @@
     if (origin.kind === "user") return "직접 입력한 값으로 계산해요.";
     if (origin.kind === "source") return `${sourceOf(origin.source).name}의 값이에요.`;
     if (origin.source === null) return "용지에 넣어 둔 값이에요.";
+    if (basis && !basis.sources.includes(origin.source)) {
+      return `${basis.name}에는 이 평량의 값이 없어 ${sourceOf(origin.source).name}의 값을 써요.`;
+    }
     return `${sourceOf(origin.source).name} · ${SOURCE_KIND_LABELS[sourceOf(origin.source).kind]}`;
   });
   /** 잘못 넣은 값을 알린다. 아직 비워 둔 칸은 잘못으로 보지 않고 안내만 한다. */
@@ -132,7 +139,7 @@
           options={weightOptions}
           value={group.gsm}
           labelledby="{uid}-weight"
-          onchange={(gsm) => onchange(pickCatalog(group, paper.id, gsm))}
+          onchange={(gsm) => onchange(pickCatalog(group, paper.id, gsm, basis))}
         />
       </div>
     {:else if group.gsm !== null}
@@ -177,7 +184,7 @@
       class="sn-link restore"
       title={fallback === null ? "확인한 기본값이 없어요" : `기본값 ${formatInput(fallback)} μm로 되돌리기`}
       disabled={fallback === null || origin.kind === "default"}
-      onclick={() => onchange(restoreThickness(group, papers))}
+      onclick={() => onchange(restoreThickness(group, papers, basis))}
     >
       <RotateCcw size={14} />
       기본값
@@ -217,7 +224,7 @@
                 class="source"
                 role="radio"
                 aria-checked={picked}
-                onclick={() => onchange(entry === chosen ? restoreThickness(group, papers) : pickSource(group, entry.source))}
+                onclick={() => onchange(entry === chosen ? restoreThickness(group, papers, basis) : pickSource(group, entry.source))}
               >
                 <span class="radio" aria-hidden="true">
                   {#if picked}<Check size={12} strokeWidth={3} />{/if}
@@ -238,7 +245,7 @@
           {/each}
         </ul>
         <p class="sn-hint">
-          {chosen ? defaultReason(chosen) : "믿을 수 있는 값이 없어 기본값을 두지 않았어요. 직접 입력해 주세요."}
+          {chosen ? defaultReason(chosen, basis) : "믿을 수 있는 값이 없어 기본값을 두지 않았어요. 직접 입력해 주세요."}
           출처마다 값이 다르면 평균하지 않고 그대로 보여 줘요.
         </p>
         {#if paper?.note}<p class="sn-hint">{paper.note}</p>{/if}

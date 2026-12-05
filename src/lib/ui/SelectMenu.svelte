@@ -11,6 +11,7 @@
     labelledby,
     disabled = false,
     icon,
+    compact = false,
     onchange,
   }: {
     /** `note`는 목록에서만 항목의 오른쪽에 보이는 덧붙임이다. 칸에는 `label`만 보인다. */
@@ -21,6 +22,8 @@
     disabled?: boolean;
     /** 칸의 앞에 놓는 아이콘이다. */
     icon?: Snippet;
+    /** 제목 줄에 놓는 작은 칸이다. 테두리가 없고 내용만큼만 자리를 쓴다. */
+    compact?: boolean;
     onchange: (value: T) => void;
   } = $props();
 
@@ -140,7 +143,7 @@
   여럿 가운데 하나를 고르는 칸이다. 운영체제의 선택 상자는 펼쳐지는 목록의 모양과 움직임을 바꿀 수 없어 직접 그린다.
   목록은 칸에서 펼쳐지며 나타나고, 방향키와 Home, End로 옮기고 Enter로 고른다.
 -->
-<div class="field" bind:this={field}>
+<div class="field" class:compact bind:this={field}>
   <button
     type="button"
     class="trigger"
@@ -225,6 +228,22 @@
       border-color 200ms var(--pn-ease-soft),
       background-color 200ms var(--pn-ease-soft),
       box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .field.compact {
+    flex: 0 1 auto;
+  }
+
+  .compact .trigger {
+    gap: 5px;
+    height: 28px;
+    padding: 0 6px 0 8px;
+    border-color: transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    font-weight: 600;
   }
 
   .trigger:hover:not(:disabled),

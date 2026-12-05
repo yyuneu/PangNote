@@ -109,6 +109,49 @@ export function sourceOf(id: SourceId): CatalogSource {
   return SOURCE_BY_ID.get(id) as CatalogSource;
 }
 
+/**
+ * 기준으로 고를 수 있는 인쇄소다. 고르면 그 인쇄소가 낸 두께를 기본값으로 먼저 쓴다.
+ * 제본 보정과 도련은 인쇄소의 안내문에서 확인한 것만 적는다. 확인하지 못했으면 `null`이며 그 값은 바꾸지 않는다.
+ */
+export interface PrinterBasis {
+  id: string;
+  name: string;
+  /** 이 인쇄소가 낸 두께의 출처다. 앞에 있는 출처를 먼저 쓴다. */
+  sources: readonly SourceId[];
+  /** 책등에 더하라고 안내한 여유다. 단위는 밀리미터다. */
+  allowanceMm: number | null;
+  /** 네 변에 주라고 안내한 도련이다. 단위는 밀리미터다. */
+  bleedMm: number | null;
+  /** 보정과 도련을 확인한 주소다. 확인하지 못했으면 `null`이다. */
+  guideUrl: string | null;
+}
+
+export const PRINTERS: readonly PrinterBasis[] = [
+  { id: "pfa", name: "프파", sources: ["pfa"], allowanceMm: null, bleedMm: null, guideUrl: null },
+  { id: "wowpress", name: "와우프레스", sources: ["wowpress"], allowanceMm: null, bleedMm: null, guideUrl: null },
+  {
+    id: "sodaprint",
+    name: "소다프린트",
+    // 책등을 구할 때 쓰라고 낸 표가 먼저다. 그 표에 없는 평량은 용지 평량 표의 값이다.
+    sources: ["sodaSpine", "sodaWeight"],
+    allowanceMm: 0.5,
+    bleedMm: null,
+    guideUrl: "https://www.sodaprint.kr/sub_html/pop_guide.php?cate_code=16270112",
+  },
+  {
+    id: "printallday",
+    name: "프린트올데이",
+    sources: ["printallday"],
+    allowanceMm: 0.5,
+    bleedMm: 4,
+    guideUrl: "https://printallday.com/create-a-paperback-cover/",
+  },
+];
+
+export function findPrinter(id: string | null): PrinterBasis | null {
+  return PRINTERS.find((printer) => printer.id === id) ?? null;
+}
+
 /** 출처 한 곳이 낸 두께다. */
 export interface ThicknessValue {
   source: SourceId;
@@ -844,18 +887,43 @@ export function orderedValues(item: CatalogWeight): ThicknessValue[] {
   return [...item.values].sort((a, b) => rank(a) - rank(b));
 }
 
+/** 기준 인쇄소가 이 평량에 낸 두께다. 없거나 의심스러운 값이면 `null`이다. */
+export function basisValue(item: CatalogWeight, basis: PrinterBasis): ThicknessValue | null {
+  for (const source of basis.sources) {
+    const entry = item.values.find((value) => value.source === source);
+    if (entry && !entry.doubt) return entry;
+  }
+  return null;
+}
+
 /**
- * 평량의 기본 두께다. 제지사, 유통사, 인쇄소의 순서로 고른다.
+ * 평량의 기본 두께다. 기준 인쇄소를 골랐으면 그 인쇄소의 값이 먼저다.
+ * 그 값이 없거나 기준을 고르지 않았으면 제지사, 유통사, 인쇄소의 순서로 고른다.
  * 값이 없거나 의심스러운 값뿐이면 `null`이다. 그때는 사용자가 두께를 넣어야 한다.
  */
-export function defaultValue(item: CatalogWeight): ThicknessValue | null {
+export function defaultValue(item: CatalogWeight, basis: PrinterBasis | null = null): ThicknessValue | null {
+  const preferred = basis ? basisValue(item, basis) : null;
+  if (preferred) return preferred;
   const first = orderedValues(item)[0];
   return first && !first.doubt ? first : null;
 }
 
+/** 기준 인쇄소가 두께를 낸 평량의 수다. */
+export function basisCoverage(basis: PrinterBasis): number {
+  return PAPERS.reduce(
+    (sum, paper) => sum + paper.weights.filter((item) => basisValue(item, basis) !== null).length,
+    0,
+  );
+}
+
 /** 기본값으로 고른 까닭이다. 화면과 기록에 보인다. */
-export function defaultReason(entry: ThicknessValue): string {
+export function defaultReason(entry: ThicknessValue, basis: PrinterBasis | null = null): string {
   const source = sourceOf(entry.source);
+  if (basis) {
+    return basis.sources.includes(entry.source)
+      ? `기준으로 고른 ${basis.name}의 값이라 기본값으로 써요.`
+      : `${basis.name}에는 이 평량의 값이 없어 다른 출처의 값을 써요.`;
+  }
   if (source.kind === "manufacturer") return "제지사가 공개한 값이라 기본값으로 써요.";
   if (source.kind === "distributor") return "제지사 값이 없어 공식 유통사가 공개한 값을 써요.";
   return "제지사와 유통사가 공개한 값이 없어 인쇄소의 참고값을 써요.";

@@ -9,11 +9,13 @@ import type { CustomPaper } from "../ipc/seneca";
 import {
   defaultValue,
   findPaper,
+  findPrinter,
   findWeight,
   SOURCES,
   sourceOf,
   type CatalogPaper,
   type CatalogWeight,
+  type PrinterBasis,
   type SourceId,
 } from "./catalog";
 import {
@@ -81,6 +83,8 @@ export interface CalcState {
   /** 제본 보정값 입력란의 글자다. 단위는 밀리미터다. */
   allowance: string;
   cover: CoverState;
+  /** 기준으로 고른 인쇄소의 식별자다. 고르지 않았으면 `null`이며 제지사, 유통사, 인쇄소의 순서로 기본값을 고른다. */
+  basis: string | null;
 }
 
 /** 처음 열었을 때 고른 용지다. 내지에 가장 흔히 쓰는 백색모조지 80g이다. */
@@ -97,7 +101,7 @@ export function defaultCover(): CoverState {
 
 export function defaultState(): CalcState {
   const first = pickCatalog(emptyGroup(), FIRST_PAPER, FIRST_GSM);
-  return { groups: [{ ...first, count: "" }], mixed: false, allowance: "0", cover: defaultCover() };
+  return { groups: [{ ...first, count: "" }], mixed: false, allowance: "0", cover: defaultCover(), basis: null };
 }
 
 /** 사용자 용지를 가리키는 값인지 본다. */
@@ -109,12 +113,18 @@ export function customPaperId(paper: string | null): string | null {
  * 묶음에 카탈로그의 용지와 평량을 고른다. 두께는 기본값으로 채운다.
  * 평량을 주지 않았거나 그 용지에 없는 평량이면 지금 평량에 가장 가까운 평량을 고른다.
  * 두께를 확인하지 못한 평량이면 두께를 비운다. 사용자가 직접 넣어야 한다.
+ * 기준 인쇄소를 주면 그 인쇄소의 값이 기본값이다.
  */
-export function pickCatalog(group: GroupState, paperId: string, gsm: number | null = null): GroupState {
+export function pickCatalog(
+  group: GroupState,
+  paperId: string,
+  gsm: number | null = null,
+  basis: PrinterBasis | null = null,
+): GroupState {
   const paper = findPaper(paperId);
   if (!paper) return group;
-  const weight = chooseWeight(paper, gsm ?? group.gsm);
-  const value = weight ? defaultValue(weight) : null;
+  const weight = chooseWeight(paper, gsm ?? group.gsm, basis);
+  const value = weight ? defaultValue(weight, basis) : null;
   return {
     ...group,
     paper: paper.id,
@@ -126,9 +136,9 @@ export function pickCatalog(group: GroupState, paperId: string, gsm: number | nu
 }
 
 /** 용지의 평량 가운데 바라는 평량과 가장 가까운 것을 고른다. 바라는 평량이 없으면 두께를 아는 첫 평량이다. */
-function chooseWeight(paper: CatalogPaper, wanted: number | null): CatalogWeight | null {
+function chooseWeight(paper: CatalogPaper, wanted: number | null, basis: PrinterBasis | null): CatalogWeight | null {
   if (paper.weights.length === 0) return null;
-  if (wanted === null) return paper.weights.find((weight) => defaultValue(weight) !== null) ?? paper.weights[0];
+  if (wanted === null) return paper.weights.find((weight) => defaultValue(weight, basis) !== null) ?? paper.weights[0];
   return paper.weights.reduce((best, weight) =>
     Math.abs(weight.gsm - wanted) < Math.abs(best.gsm - wanted) ? weight : best,
   );
@@ -154,8 +164,8 @@ export type PaperPick =
   | { kind: "none" };
 
 /** 고른 용지를 묶음에 넣는다. 용지를 고르지 않으면 넣어 둔 두께는 직접 넣은 값으로 남는다. */
-export function applyPick(group: GroupState, pick: PaperPick): GroupState {
-  if (pick.kind === "catalog") return pickCatalog(group, pick.paper, pick.gsm);
+export function applyPick(group: GroupState, pick: PaperPick, basis: PrinterBasis | null = null): GroupState {
+  if (pick.kind === "catalog") return pickCatalog(group, pick.paper, pick.gsm, basis);
   if (pick.kind === "custom") return pickCustom(group, pick.paper);
   return { ...group, paper: null, name: "", gsm: null, source: group.thickness.trim() === "" ? null : "user" };
 }
@@ -181,18 +191,26 @@ export function catalogWeight(group: GroupState): CatalogWeight | null {
 
 /**
  * 묶음의 기본 두께다. 카탈로그 용지는 기본 출처의 값, 사용자 용지는 넣어 둔 값이다.
- * 확인한 두께가 없으면 `null`이다.
+ * 기준 인쇄소를 주면 카탈로그 용지는 그 인쇄소의 값이 먼저다. 확인한 두께가 없으면 `null`이다.
  */
-export function defaultThickness(group: GroupState, customPapers: readonly CustomPaper[]): number | null {
+export function defaultThickness(
+  group: GroupState,
+  customPapers: readonly CustomPaper[],
+  basis: PrinterBasis | null = null,
+): number | null {
   const customId = customPaperId(group.paper);
   if (customId !== null) return customPapers.find((paper) => paper.id === customId)?.thicknessUm ?? null;
   const weight = catalogWeight(group);
-  return weight ? (defaultValue(weight)?.um ?? null) : null;
+  return weight ? (defaultValue(weight, basis)?.um ?? null) : null;
 }
 
 /** 두께를 기본값으로 되돌린다. 기본값이 없으면 입력란을 비운다. */
-export function restoreThickness(group: GroupState, customPapers: readonly CustomPaper[]): GroupState {
-  const um = defaultThickness(group, customPapers);
+export function restoreThickness(
+  group: GroupState,
+  customPapers: readonly CustomPaper[],
+  basis: PrinterBasis | null = null,
+): GroupState {
+  const um = defaultThickness(group, customPapers, basis);
   return { ...group, source: null, thickness: um === null ? "" : formatInput(um) };
 }
 
@@ -212,7 +230,11 @@ function sameNumber(first: number, second: number): boolean {
   return formatInput(first) === formatInput(second);
 }
 
-export function thicknessOrigin(group: GroupState, customPapers: readonly CustomPaper[]): ThicknessOrigin {
+export function thicknessOrigin(
+  group: GroupState,
+  customPapers: readonly CustomPaper[],
+  basis: PrinterBasis | null = null,
+): ThicknessOrigin {
   const parsed = parseNumber(group.thickness);
   if (parsed === "empty") return { kind: "none" };
   if (parsed === "invalid" || group.source === "user") return { kind: "user" };
@@ -221,9 +243,31 @@ export function thicknessOrigin(group: GroupState, customPapers: readonly Custom
     const entry = weight?.values.find((value) => value.source === group.source);
     return entry && sameNumber(entry.um, parsed) ? { kind: "source", source: entry.source } : { kind: "user" };
   }
-  const fallback = defaultThickness(group, customPapers);
+  const fallback = defaultThickness(group, customPapers, basis);
   if (fallback === null || !sameNumber(fallback, parsed)) return { kind: "user" };
-  return { kind: "default", source: weight ? (defaultValue(weight)?.source ?? null) : null };
+  return { kind: "default", source: weight ? (defaultValue(weight, basis)?.source ?? null) : null };
+}
+
+/**
+ * 기준 인쇄소를 바꾼다. `null`이면 기준을 푼다.
+ * 기본값을 쓰던 묶음의 두께는 새 기준의 기본값으로 바꾼다. 직접 넣은 두께와 따로 고른 출처는 그대로 둔다.
+ * 인쇄소가 안내한 제본 보정과 도련이 있으면 함께 넣는다. 안내를 확인하지 못한 값은 바꾸지 않는다.
+ */
+export function applyBasis(state: CalcState, basisId: string | null, customPapers: readonly CustomPaper[]): CalcState {
+  const before = findPrinter(state.basis);
+  const next = findPrinter(basisId);
+  const groups = state.groups.map((group) =>
+    customPaperId(group.paper) === null && thicknessOrigin(group, customPapers, before).kind === "default"
+      ? restoreThickness(group, customPapers, next)
+      : group,
+  );
+  return {
+    ...state,
+    groups,
+    basis: next?.id ?? null,
+    allowance: next && next.allowanceMm !== null ? formatInput(next.allowanceMm) : state.allowance,
+    cover: next && next.bleedMm !== null ? { ...state.cover, bleed: formatInput(next.bleedMm) } : state.cover,
+  };
 }
 
 /**
@@ -314,8 +358,8 @@ export function historyTitle(state: CalcState, sheets: number): string {
   return clipName(`${paperLabel(first)} 외 ${groups.length - 1}종 · ${sheets}장`);
 }
 
-function originLabel(group: GroupState, customPapers: readonly CustomPaper[]): string {
-  const origin = thicknessOrigin(group, customPapers);
+function originLabel(group: GroupState, customPapers: readonly CustomPaper[], basis: PrinterBasis | null): string {
+  const origin = thicknessOrigin(group, customPapers, basis);
   if (origin.kind === "user" || origin.kind === "none") return "직접 입력";
   if (origin.source !== null) return sourceOf(origin.source).name;
   return customPaperId(group.paper) !== null ? "사용자 지정 용지" : "직접 입력";
@@ -337,13 +381,15 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
   if (!spine.ok) return null;
   const groups = activeGroups(state);
   const result = spine.result;
+  const basis = findPrinter(state.basis);
   const lines = ["세네카 계산", `예상 책등 두께: ${formatMm(result.spineMm)} mm`];
+  if (basis) lines.push(`기준 인쇄소: ${basis.name}`);
   groups.forEach((group, index) => {
     const part = result.groups[index];
     const head = groups.length > 1 ? `내지 ${index + 1}` : "내지";
     const sheets = group.unit === "pages" ? `, ${part.sheets}장` : "";
     lines.push(
-      `${head}: ${paperLabel(group)} · ${countLabel(group)}${sheets} · 장당 ${numberText(group.thickness)} μm(${originLabel(group, customPapers)}) → ${formatMm(part.thicknessMm)} mm`,
+      `${head}: ${paperLabel(group)} · ${countLabel(group)}${sheets} · 장당 ${numberText(group.thickness)} μm(${originLabel(group, customPapers, basis)}) → ${formatMm(part.thicknessMm)} mm`,
     );
   });
   if (groups.length > 1) lines.push(`내지 합계: ${result.sheets}장 · ${formatMm(result.interiorMm)} mm`);
@@ -416,6 +462,7 @@ function toState(raw: unknown): CalcState | null {
     mixed: false,
     allowance: text(value.allowance, "0"),
     cover: parseCover(value.cover),
+    basis: typeof value.basis === "string" ? (findPrinter(value.basis)?.id ?? null) : null,
   };
   return withMixed(state, value.mixed === true && groups.length > 1);
 }

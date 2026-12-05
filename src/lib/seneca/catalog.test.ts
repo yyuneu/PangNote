@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  basisCoverage,
+  basisValue,
   CATALOG_CHECKED,
   CATALOG_VERSION,
   CATEGORIES,
@@ -8,9 +10,12 @@ import {
   defaultReason,
   defaultValue,
   findPaper,
+  findPrinter,
   findWeight,
   orderedValues,
   PAPERS,
+  PRINTERS,
+  type PrinterBasis,
   searchPapers,
   SOURCES,
   sourceOf,
@@ -325,5 +330,73 @@ describe("찾기", () => {
   it("찾는 말이 비었으면 모두 돌려주고 없으면 빈 목록이다", () => {
     expect(searchPapers(PAPERS, "  ")).toHaveLength(PAPERS.length);
     expect(searchPapers(PAPERS, "없는용지")).toEqual([]);
+  });
+});
+
+describe("기준 인쇄소", () => {
+  function printer(id: string): PrinterBasis {
+    const found = findPrinter(id);
+    if (!found) throw new Error(`인쇄소 없음: ${id}`);
+    return found;
+  }
+
+  /** 기준 인쇄소를 골랐을 때의 기본 두께와 그 출처다. */
+  function under(basis: string, id: string, gsm: number): [number, string] | null {
+    const item = findWeight(paper(id), gsm);
+    if (!item) throw new Error(`평량 없음: ${id} ${gsm}`);
+    const chosen = defaultValue(item, printer(basis));
+    return chosen ? [chosen.um, chosen.source] : null;
+  }
+
+  it("인쇄소마다 식별자가 다르고 출처가 카탈로그에 있다", () => {
+    expect(new Set(PRINTERS.map((item) => item.id)).size).toBe(PRINTERS.length);
+    const known = new Set<string>(SOURCES.map((source) => source.id));
+    for (const item of PRINTERS) {
+      expect(item.sources.length).toBeGreaterThan(0);
+      for (const source of item.sources) {
+        expect(known.has(source)).toBe(true);
+        expect(sourceOf(source).kind).toBe("printer");
+      }
+      // 보정이나 도련을 적었으면 확인한 주소가 있어야 한다.
+      if (item.allowanceMm !== null || item.bleedMm !== null) expect(item.guideUrl).toMatch(/^https:\/\//);
+    }
+    expect(findPrinter("auto")).toBeNull();
+    expect(findPrinter(null)).toBeNull();
+  });
+
+  it("고른 인쇄소의 값이 제지사 값보다 먼저다", () => {
+    expect(standard("mojo-white", 80)).toBe(95);
+    expect(under("sodaprint", "mojo-white", 80)).toEqual([90, "sodaSpine"]);
+    expect(under("printallday", "mojo-white", 80)).toEqual([90, "printallday"]);
+    expect(under("wowpress", "mojo-white", 80)).toEqual([95, "wowpress"]);
+    expect(standard("snow", 100)).toBe(91);
+    expect(under("pfa", "snow", 100)).toEqual([92, "pfa"]);
+    expect(under("sodaprint", "snow", 100)).toEqual([96, "sodaSpine"]);
+  });
+
+  it("소다프린트는 책등 표에 없는 평량을 용지 평량 표에서 읽는다", () => {
+    expect(under("sodaprint", "mojo-white", 150)).toEqual([175, "sodaWeight"]);
+  });
+
+  it("고른 인쇄소에 값이 없으면 원래 순서의 기본값을 쓴다", () => {
+    expect(under("sodaprint", "vent-nouveau", 122)).toEqual([170, "doosung"]);
+    expect(under("printallday", "snow", 300)).toEqual([320, "moorimSnow"]);
+    const item = findWeight(paper("vent-nouveau"), 122)!;
+    expect(basisValue(item, printer("sodaprint"))).toBeNull();
+    expect(defaultReason(defaultValue(item, printer("sodaprint"))!, printer("sodaprint"))).toContain("소다프린트에는");
+    expect(defaultReason(defaultValue(item, printer("pfa"))!, printer("pfa"))).toContain("프파의 값");
+  });
+
+  it("의심스러운 값은 고른 인쇄소의 값이어도 기본값으로 쓰지 않는다", () => {
+    expect(under("pfa", "arte", 310)).toBeNull();
+  });
+
+  it("두께를 낸 평량의 수를 센다", () => {
+    expect(basisCoverage(printer("pfa"))).toBe(95);
+    expect(basisCoverage(printer("wowpress"))).toBe(24);
+    expect(basisCoverage(printer("printallday"))).toBe(11);
+    const soda = basisCoverage(printer("sodaprint"));
+    expect(soda).toBeGreaterThanOrEqual(27);
+    expect(soda).toBeLessThanOrEqual(27 + 24);
   });
 });
