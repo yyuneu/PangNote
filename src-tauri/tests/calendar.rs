@@ -313,7 +313,7 @@ fn 캘린더에서_더한_할_일은_메모의_문단으로_저장된다() {
 }
 
 #[test]
-fn 휴지통의_메모는_캘린더에_보이지_않고_되돌리면_다시_보인다() {
+fn 지운_메모는_캘린더에_보이지_않고_되돌리면_다시_보인다() {
     let (_dir, _path, storage) = open();
     let note = block_on(storage.create_note(None)).unwrap();
     save(
@@ -330,7 +330,7 @@ fn 휴지통의_메모는_캘린더에_보이지_않고_되돌리면_다시_보�
     .unwrap();
     assert_eq!(linked.note_id.as_deref(), Some(note.id.as_str()));
 
-    block_on(storage.trash_note(note.id.clone())).unwrap();
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
     let items = december(&storage);
     // 할 일은 사라지고 일정은 남는다. 일정의 메모 연결은 보이지 않는다.
     assert_eq!(titled(&items), [("2026-12-10", "회의")]);
@@ -341,14 +341,14 @@ fn 휴지통의_메모는_캘린더에_보이지_않고_되돌리면_다시_보�
         TaskChange::Done { done: true },
     ));
     assert!(matches!(patch, Err(StorageError::NotFound)));
-    // 휴지통의 메모에는 일정을 연결할 수 없다.
+    // 지운 메모에는 일정을 연결할 수 없다.
     let invalid = block_on(storage.create_event(EventInput {
         note_id: Some(note.id.clone()),
         ..event("새 일정", "2026-12-11")
     }));
     assert!(matches!(invalid, Err(StorageError::NotFound)));
 
-    block_on(storage.restore_note(note.id.clone())).unwrap();
+    block_on(storage.restore_notes(vec![note.id.clone()])).unwrap();
     let items = december(&storage);
     assert_eq!(
         titled(&items),
@@ -358,8 +358,8 @@ fn 휴지통의_메모는_캘린더에_보이지_않고_되돌리면_다시_보�
     assert_eq!(items[1].done, Some(false));
 
     // 메모를 완전히 지우면 할 일은 함께 지워지고 일정은 연결만 끊긴 채 남는다.
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-    block_on(storage.purge_note(note.id.clone())).unwrap();
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+    assert_eq!(block_on(storage.purge_deleted_notes()).unwrap(), 1);
     let items = december(&storage);
     assert_eq!(titled(&items), [("2026-12-10", "회의")]);
     assert_eq!(storage.get_event(&linked.id, None).unwrap().note_id, None);
@@ -1087,7 +1087,7 @@ fn 하루만_옮겨_둔_일정부터_이후를_고치면_새_반복은_원래_�
 }
 
 #[test]
-fn 휴지통에_있는_메모와_연결된_일정을_고쳐도_연결은_남는다() {
+fn 지운_메모와_연결된_일정을_고쳐도_연결은_남는다() {
     let (_dir, _path, storage) = open();
     let note = block_on(storage.create_note(None)).unwrap();
     let linked = block_on(storage.create_event(EventInput {
@@ -1095,8 +1095,8 @@ fn 휴지통에_있는_메모와_연결된_일정을_고쳐도_연결은_남는�
         ..event("자료 준비", "2026-12-10")
     }))
     .unwrap();
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-    // 휴지통에 있는 동안에는 연결이 보이지 않는다. 화면은 연결이 없는 것으로 보낸다.
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+    // 지운 동안에는 연결이 보이지 않는다. 화면은 연결이 없는 것으로 보낸다.
     assert_eq!(storage.get_event(&linked.id, None).unwrap().note_id, None);
     block_on(storage.update_event(
         linked.id.clone(),
@@ -1106,7 +1106,7 @@ fn 휴지통에_있는_메모와_연결된_일정을_고쳐도_연결은_남는�
     ))
     .unwrap();
 
-    block_on(storage.restore_note(note.id.clone())).unwrap();
+    block_on(storage.restore_notes(vec![note.id.clone()])).unwrap();
     let restored = storage.get_event(&linked.id, None).unwrap();
     assert_eq!(restored.title, "자료 준비 (수정)");
     assert_eq!(restored.note_id.as_deref(), Some(note.id.as_str()));

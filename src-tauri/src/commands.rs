@@ -1,6 +1,6 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈과 창 관리 함수에 전달한다.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::window::Color;
@@ -11,9 +11,10 @@ use tauri::{
 
 use crate::autostart;
 use crate::storage::{
-    BackupInfo, CALENDAR_WIDGET, CalendarItem, Event, EventInput, Folder, ListFilter, Note,
-    NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail, NoteWindowState, SaveNote, SaveResult,
-    Scope, Storage, StorageError, TaskChange, TaskPatch, WidgetWindowState, WindowGeometry,
+    BackupInfo, CALENDAR_WIDGET, CalendarItem, DeletedNotes, Event, EventInput, Folder,
+    KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail,
+    NoteWindowState, SaveNote, SaveResult, Scope, Storage, StorageError, TaskChange, TaskPatch,
+    WidgetWindowState, WindowGeometry,
 };
 use crate::taskbar::{self, TaskbarPolicy};
 
@@ -55,6 +56,10 @@ const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 320.0);
 const VISIBLE_INSET: (i32, i32) = (60, 20);
 /// 창은 숨긴 채 만들고 화면이 내용을 그린 뒤 스스로 보이게 한다. 화면이 실패해도 이 시간이 지나면 보이게 한다.
 const REVEAL_FALLBACK: Duration = Duration::from_millis(2500);
+/// 지우려는 메모의 창이 닫히기를 기다리는 시간이다. 창은 닫히기 전에 변경을 저장한다.
+const CLOSE_WAIT: Duration = Duration::from_millis(3000);
+/// 창이 닫혔는지 확인하는 간격이다.
+const CLOSE_POLL: Duration = Duration::from_millis(25);
 
 /// 메모 창의 바탕색이다. 화면의 기본 메모 색(`--note-body`)과 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
 /// 사용자가 바꾼 색과 내 색 칸의 값은 화면만 알고 있으므로 기본값을 쓴다. 창은 내용을 그린 뒤에 보이므로 차이가 드러나지 않는다.
@@ -107,7 +112,7 @@ pub async fn create_note(
     Ok(note)
 }
 
-/// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
+/// 메모를 조회한다. 지운 메모도 조회한다.
 #[tauri::command]
 pub async fn get_note(storage: State<'_, Storage>, id: String) -> Result<Note, StorageError> {
     storage.get_note(&id)
@@ -398,46 +403,144 @@ pub async fn list_fonts() -> Result<Vec<crate::fonts::FontFamily>, StorageError>
         .map_err(StorageError::Other)
 }
 
-/// 메모를 휴지통으로 옮긴다. 독립 창에서 편집 중인 메모는 옮기지 않는다.
+/// 메모를 지운다. 여러 메모를 한 번에 지우며, 하나라도 지울 수 없으면 아무것도 지우지 않는다.
+/// 내용은 보관 기간 동안 남아 있어 되돌릴 수 있다.
+///
+/// 독립 창에서 열려 있는 메모는 그 창을 먼저 닫는다. 창은 닫히기 전에 변경을 저장하고, 저장하지 못하면
+/// 닫히지 않는다. 닫히지 않은 창이 있으면 아무것도 지우지 않고 그 메모의 식별자를 돌려준다.
+/// 모두 지웠으면 빈 목록을 돌려준다.
 #[tauri::command]
-pub async fn trash_note(
+pub async fn delete_notes(
     app: AppHandle,
     storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    if app.get_webview_window(&note_window_label(&id)).is_some() {
-        return Err(StorageError::Other(
-            "독립 창에서 열려 있는 메모는 휴지통으로 옮길 수 없다".into(),
-        ));
+    ids: Vec<String>,
+) -> Result<Vec<String>, StorageError> {
+    let has_window = |id: &String| app.get_webview_window(&note_window_label(id)).is_some();
+    let open: Vec<String> = ids.iter().filter(|id| has_window(id)).cloned().collect();
+    close_note_windows(&app, &open).await;
+    let blocked: Vec<String> = open.iter().filter(|id| has_window(id)).cloned().collect();
+    if !blocked.is_empty() {
+        reopen_note_windows(&app, &storage, &open).await;
+        return Ok(blocked);
     }
-    storage.trash_note(id).await?;
-    // 휴지통의 메모에 있는 할 일은 캘린더에 보이지 않는다.
+    if let Err(error) = storage.delete_notes(ids, open.clone()).await {
+        // 지우지 못했으면 닫은 창을 다시 연다.
+        reopen_note_windows(&app, &storage, &open).await;
+        return Err(error);
+    }
+    // 지운 메모의 할 일은 캘린더에 보이지 않는다.
     notify_calendar(&app);
-    Ok(())
+    Ok(Vec::new())
+}
+
+/// 지운 메모를 되돌린다. 실제로 되돌린 메모의 식별자를 돌려준다.
+/// 지울 때 닫았던 메모 창은 같은 자리에 다시 연다.
+#[tauri::command]
+pub async fn restore_notes(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, StorageError> {
+    let restored = storage.restore_notes(ids).await?;
+    after_restore(&app, &storage, &restored);
+    Ok(restored)
+}
+
+/// 보관 중인 지운 메모의 수와 보관하는 날 수다.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedNotesInfo {
+    #[serde(flatten)]
+    counts: DeletedNotes,
+    keep_days: u32,
 }
 
 #[tauri::command]
-pub async fn restore_note(
-    app: AppHandle,
-    storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    storage.restore_note(id).await?;
-    notify_calendar(&app);
-    Ok(())
+pub async fn deleted_notes(storage: State<'_, Storage>) -> Result<DeletedNotesInfo, StorageError> {
+    Ok(DeletedNotesInfo {
+        counts: storage.deleted_notes()?,
+        keep_days: KEEP_DELETED_DAYS,
+    })
 }
 
-/// 휴지통의 메모를 완전히 지운다. 되돌릴 수 없다.
+/// 보관 중인 지운 메모를 모두 되돌린다. 되돌린 수를 돌려준다.
 #[tauri::command]
-pub async fn purge_note(
+pub async fn restore_deleted_notes(
     app: AppHandle,
     storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    storage.purge_note(id).await?;
+) -> Result<usize, StorageError> {
+    let restored = storage.restore_deleted_notes().await?;
+    after_restore(&app, &storage, &restored);
+    notify_main_window(&app);
+    Ok(restored.len())
+}
+
+/// 보관 중인 지운 메모를 모두 완전히 지운다. 지운 수를 돌려준다. 되돌릴 수 없다.
+/// 화면이 사용자에게 확인을 받은 뒤에만 부른다.
+#[tauri::command]
+pub async fn purge_deleted_notes(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+) -> Result<usize, StorageError> {
+    let purged = storage.purge_deleted_notes().await?;
     // 지운 메모에 연결되어 있던 일정은 연결만 끊긴다.
     notify_calendar(&app);
-    Ok(())
+    Ok(purged)
+}
+
+/// 메모 창에 닫기를 요청하고 닫히기를 기다린다. 창은 사용자가 닫을 때와 같이 변경을 저장한 뒤에 닫힌다.
+/// 저장하지 못한 창은 닫히지 않으므로 정해진 시간만 기다린다.
+async fn close_note_windows(app: &AppHandle, ids: &[String]) {
+    for id in ids {
+        if let Some(window) = app.get_webview_window(&note_window_label(id)) {
+            let _ = window.close();
+        }
+    }
+    let deadline = Instant::now() + CLOSE_WAIT;
+    while Instant::now() < deadline
+        && ids
+            .iter()
+            .any(|id| app.get_webview_window(&note_window_label(id)).is_some())
+    {
+        tokio::time::sleep(CLOSE_POLL).await;
+    }
+}
+
+/// 지우려고 닫았던 메모 창을 다시 연다. 아직 열려 있는 창은 그대로 둔다. 실패한 창은 건너뛴다.
+async fn reopen_note_windows(app: &AppHandle, storage: &Storage, ids: &[String]) {
+    for id in ids {
+        if app.get_webview_window(&note_window_label(id)).is_some() {
+            continue;
+        }
+        let Ok(note) = storage.get_note(id) else {
+            continue;
+        };
+        let state = storage.get_note_window(id).ok().flatten();
+        if open_note_window_for(app, id, &note.color, state.as_ref()).is_ok() {
+            let _ = storage.set_note_window_open(id.clone(), true).await;
+        }
+    }
+}
+
+/// 되돌린 메모 가운데 지울 때 창이 열려 있던 메모의 창을 다시 열고, 캘린더를 다시 그리게 한다.
+fn after_restore(app: &AppHandle, storage: &Storage, restored: &[String]) {
+    if restored.is_empty() {
+        return;
+    }
+    for state in storage
+        .list_open_note_windows()
+        .unwrap_or_default()
+        .iter()
+        .filter(|state| restored.contains(&state.note_id))
+    {
+        let color = storage
+            .get_note(&state.note_id)
+            .map(|note| note.color)
+            .unwrap_or_default();
+        let _ = open_note_window_for(app, &state.note_id, &color, Some(state));
+    }
+    // 되돌린 메모의 할 일이 캘린더에 다시 보인다.
+    notify_calendar(app);
 }
 
 /// 기간 안의 할 일과 일정을 조회한다. 날짜는 `YYYY-MM-DD` 형식이며 두 끝 날짜를 포함한다.
@@ -589,7 +692,7 @@ pub async fn open_note_window(
     storage: State<'_, Storage>,
     id: String,
 ) -> Result<(), StorageError> {
-    // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다. 휴지통의 메모는 열지 않는다.
+    // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다. 지운 메모는 열지 않는다.
     let note = storage.get_note(&id)?;
     if note.deleted_at.is_some() {
         return Err(StorageError::NotFound);

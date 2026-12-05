@@ -1,16 +1,21 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Search from "@lucide/svelte/icons/search";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import Star from "@lucide/svelte/icons/star";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import X from "@lucide/svelte/icons/x";
+  import { tick } from "svelte";
 
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
   import type { NoteSummary, NoteView } from "../ipc/notes";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
-  import { listFlip, popIn, popOut } from "../motion/transitions";
+  import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
   import { splitMatches } from "./highlight";
+  import { currentAfterRemoval } from "./selection";
 
   let {
     notes,
@@ -19,9 +24,18 @@
     inFolder,
     listKey,
     limit,
+    selecting,
+    selectedIds,
+    busy,
     query = $bindable(""),
     searchInput = $bindable(null),
     onselect,
+    onpick,
+    onselecting,
+    onselectall,
+    onclear,
+    ondelete,
+    onundo = null,
   }: {
     notes: NoteSummary[];
     view: NoteView;
@@ -35,10 +49,25 @@
     listKey: string;
     /** 한 번에 불러오는 메모의 수다. 이만큼 불러오면 더 있을 수 있다고 알린다. */
     limit: number;
+    /** 여러 메모를 고르는 중인지 여부다. */
+    selecting: boolean;
+    /** 고른 메모다. */
+    selectedIds: readonly string[];
+    /** 전환이나 삭제가 진행 중인지 여부다. 그동안에는 삭제를 받지 않는다. */
+    busy: boolean;
     /** 검색어다. 입력을 멈추면 부모가 목록을 다시 읽는다. */
     query?: string;
     searchInput?: HTMLInputElement | null;
     onselect: (id: string) => void;
+    /** 고르는 중에 누른 메모, 또는 Ctrl이나 Shift를 누른 채 누른 메모다. `range`는 기준 메모부터 그 메모까지다. */
+    onpick: (id: string, mode: "toggle" | "range") => void;
+    onselecting: (on: boolean) => void;
+    onselectall: () => void;
+    onclear: () => void;
+    /** 지울 메모다. 항목의 삭제 버튼, Delete 키, 고른 메모의 삭제 버튼이 부른다. */
+    ondelete: (ids: string[]) => Promise<boolean>;
+    /** 방금 지운 메모를 되돌린다. 되돌릴 것이 없으면 null이다. 목록에 포커스가 있을 때 Ctrl+Z가 부른다. */
+    onundo?: (() => void) | null;
   } = $props();
 
   const NOT_READY = "아직 준비 중이에요";
@@ -50,7 +79,6 @@
     tasks: "최근 수정순",
     scheduled: "마감일순",
     favorites: "최근 수정순",
-    trash: "최근 삭제순",
   };
 
   const EMPTY_LABEL: Record<NoteView, string> = {
@@ -58,9 +86,17 @@
     tasks: "남은 할 일이 없어요",
     scheduled: "예정된 항목이 없어요",
     favorites: "즐겨찾기한 메모가 없어요",
-    trash: "휴지통이 비어 있어요",
   };
 
+  const chosen = $derived(new Set(selectedIds));
+  const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
+
+  let pane: HTMLElement;
+  /**
+   * 목록에서 삭제를 시작했을 때, 지운 뒤에 포커스를 둘 메모다. 지운 항목의 아래(없으면 위)에 남는 메모다.
+   * 편집 화면에 열린 메모로 옮기지 않는다. Delete를 한 번 더 눌렀을 때 보고 있던 메모가 지워지지 않게 한다.
+   */
+  let refocus: { id: string | null } | null = null;
   let scroller: HTMLElement;
   let indicator: HTMLElement;
   let slider: SlidingIndicator | undefined;
@@ -121,12 +157,101 @@
       const today = todayLocal();
       return `${formatDueDate(note.nextDue, today)} · ${formatDday(note.nextDue, today)}`;
     }
-    if (view === "trash" && note.deletedAt) return `삭제 ${formatUpdatedAt(note.deletedAt)}`;
     return formatUpdatedAt(note.updatedAt);
   }
+
+  /** 항목을 누른다. 고르는 중이거나 Ctrl, Shift를 누르고 있으면 메모를 열지 않고 고른다. */
+  function clickRow(event: MouseEvent, id: string): void {
+    if (event.shiftKey) onpick(id, "range");
+    else if (selecting || event.ctrlKey || event.metaKey) onpick(id, "toggle");
+    else onselect(id);
+  }
+
+  function remove(ids: string[]): void {
+    if (ids.length === 0 || busy) return;
+    const order = notes.map((note) => note.id);
+    const from = ids.reduce((last, id) => (order.indexOf(id) > order.indexOf(last) ? id : last), ids[0]);
+    const target = { id: currentAfterRemoval(order, ids, from) };
+    refocus = target;
+    // 묻는 창에서 취소했거나 지우지 못했으면 포커스를 옮기지 않는다.
+    void ondelete(ids).then((deleted) => {
+      if (!deleted && refocus === target) refocus = null;
+    });
+  }
+
+  /** 글자를 넣는 곳에서 온 키인지다. 검색 칸의 Delete와 Ctrl+A는 글자에 쓴다. */
+  function fromTextField(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && target.closest("input, textarea, [contenteditable]") !== null;
+  }
+
+  /**
+   * 목록 안에 포커스가 있을 때의 키다. 편집기와 검색 칸의 키는 건드리지 않는다.
+   * 키를 누르고 있어도 한 번만 받는다. Delete를 누르고 있다고 메모가 연달아 지워지지 않는다.
+   */
+  function onPaneKeydown(event: KeyboardEvent): void {
+    if (fromTextField(event.target) || event.repeat || event.isComposing) return;
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.key === "Delete" && !mod && !event.altKey && !event.shiftKey) {
+      const row = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-note]") : null;
+      const ids = selecting ? [...selectedIds] : row?.dataset.note ? [row.dataset.note] : [];
+      if (ids.length === 0) return;
+      event.preventDefault();
+      remove(ids);
+    } else if (event.key === "Escape" && selecting) {
+      event.preventDefault();
+      event.stopPropagation();
+      onselecting(false);
+    } else if (mod && !event.altKey && !event.shiftKey && (event.code === "KeyA" || event.key.toLowerCase() === "a")) {
+      if (notes.length === 0) return;
+      event.preventDefault();
+      onselectall();
+    } else if (mod && !event.altKey && !event.shiftKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
+      // 실행 취소 버튼은 탭 순서의 끝에 있어 키보드로는 제때 닿기 어렵다.
+      if (onundo === null) return;
+      event.preventDefault();
+      onundo();
+    }
+  }
+
+  $effect(() => {
+    const node = pane;
+    node.addEventListener("keydown", onPaneKeydown);
+    return () => node.removeEventListener("keydown", onPaneKeydown);
+  });
+
+  // 고르기를 시작하거나 끝내면 누른 버튼이 사라진다. 포커스를 막대의 첫 버튼으로 옮겨 Esc와 Delete를 계속 받는다.
+  let selectingSeen: boolean | undefined;
+  $effect(() => {
+    const first = selectingSeen === undefined;
+    selectingSeen = selecting;
+    // 처음 그릴 때는 옮기지 않는다.
+    if (first) return;
+    void tick().then(() => {
+      if (document.activeElement !== document.body) return;
+      pane.querySelector<HTMLElement>(".bar .text-button")?.focus({ preventScroll: true });
+    });
+  });
+
+  // 지운 항목에 있던 포커스는 그 자리에 남는 항목으로 옮긴다. 다른 곳에 포커스가 있으면 건드리지 않는다.
+  $effect(() => {
+    void rows;
+    const target = refocus;
+    if (target === null) return;
+    void tick().then(() => {
+      const active = document.activeElement;
+      // 지운 항목은 사라지는 애니메이션 동안 화면에 남아 있다. 그 안의 포커스는 이미 잃은 것으로 본다.
+      const row = active instanceof HTMLElement ? active.closest("li.row") : null;
+      const leavingId = row?.querySelector<HTMLElement>("[data-note]")?.dataset.note;
+      const leaving = leavingId !== undefined && !rows.some((note) => note.id === leavingId);
+      if (active !== null && active !== document.body && document.contains(active) && !leaving) return;
+      refocus = null;
+      if (target.id === null) return;
+      scroller.querySelector<HTMLElement>(`[data-note="${CSS.escape(target.id)}"]`)?.focus({ preventScroll: true });
+    });
+  });
 </script>
 
-<section class="list-pane" aria-label="메모 목록">
+<section class="list-pane" aria-label="메모 목록" bind:this={pane}>
   <div class="search-row">
     <label class="search" data-help="search">
       <Search size={16} />
@@ -150,9 +275,45 @@
     </button>
   </div>
 
-  <div class="sort">
-    {SORT_LABEL[view]}
-    <ChevronDown size={14} />
+  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다. -->
+  <div class="bar">
+    {#if selecting}
+      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
+        <span class="count" aria-live="polite">{selectedIds.length}개 선택</span>
+        <button type="button" class="text-button" onclick={() => (allChosen ? onclear() : onselectall())}>
+          {allChosen ? "선택 해제" : "전체 선택"}
+        </button>
+        <button
+          type="button"
+          class="pn-icon-button bar-button danger"
+          aria-label="고른 메모 삭제"
+          title="고른 메모 삭제 (Delete)"
+          disabled={busy || selectedIds.length === 0}
+          onclick={() => remove([...selectedIds])}
+        >
+          <Trash2 size={16} />
+        </button>
+        <button
+          type="button"
+          class="pn-icon-button bar-button"
+          aria-label="선택 끝내기"
+          title="선택 끝내기 (Esc)"
+          onclick={() => onselecting(false)}
+        >
+          <X size={16} />
+        </button>
+      </div>
+    {:else}
+      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
+        <span class="sort">
+          {SORT_LABEL[view]}
+          <ChevronDown size={14} />
+        </span>
+        {#if notes.length > 0}
+          <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>선택</button>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <!-- 스크롤 영역이 선택 표시의 기준이다. 표시가 목록과 함께 스크롤된다. -->
@@ -166,14 +327,21 @@
     {:else}
       <ul class="items">
         {#each rows as note, index (note.id)}
-          <li class:lazy={index >= LAZY_FROM} animate:listFlip out:popOut={{ y: 0, scale: 0.94 }}>
+          <li
+            class="row"
+            class:lazy={index >= LAZY_FROM}
+            class:chosen={selecting && chosen.has(note.id)}
+            animate:listFlip
+            out:popOut={{ y: 0, scale: 0.94 }}
+          >
             <button
               type="button"
               class="note"
               data-note={note.id}
               aria-current={note.id === selectedId ? "true" : undefined}
+              aria-pressed={selecting ? chosen.has(note.id) : undefined}
               use:enter={{ index }}
-              onclick={() => onselect(note.id)}
+              onclick={(event) => clickRow(event, note.id)}
             >
               <span class="content">
                 <span class="head">
@@ -193,6 +361,25 @@
                 <span class="meta">{meta(note)}</span>
               </span>
             </button>
+            <!-- 삭제 버튼과 고름 표시는 같은 자리에 놓인다. 고르기를 시작해도 내용이 밀리지 않는다. -->
+            {#if selecting}
+              <span class="check" class:on={chosen.has(note.id)} aria-hidden="true">
+                {#if chosen.has(note.id)}<Check size={12} strokeWidth={3} />{/if}
+              </span>
+            {:else}
+              <!-- 키보드로는 항목에서 Delete를 누른다. 항목마다 Tab이 두 번 멈추지 않게 한다. -->
+              <button
+                type="button"
+                class="row-delete"
+                tabindex="-1"
+                aria-label={`${note.title || "제목 없음"} 메모 삭제`}
+                title="메모 삭제 (Delete)"
+                disabled={busy}
+                onclick={() => remove([note.id])}
+              >
+                <Trash2 size={15} />
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -263,14 +450,70 @@
     height: 36px;
   }
 
-  .sort {
+  .bar {
     animation: rise-soft 0.6s var(--pn-ease-soft) 180ms backwards;
+    flex: none;
+    height: 36px;
+    padding: 4px 8px 0 18px;
+  }
+
+  .bar-inner {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 100%;
+  }
+
+  .sort {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 12px 18px 8px;
+    margin-right: auto;
     color: var(--pn-text-subtle);
     font-size: 13px;
+  }
+
+  .count {
+    margin-right: auto;
+    color: var(--pn-accent-text);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .text-button {
+    flex: none;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--pn-radius-sm);
+    background: transparent;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
+  }
+
+  .text-button:hover {
+    background: var(--pn-hover);
+    color: var(--pn-text);
+  }
+
+  .bar-button {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+
+  /* 지우는 동작은 강조색이 아니라 위험 색으로 구분한다. */
+  .bar-button.danger:not(:disabled) {
+    color: var(--pn-danger);
+  }
+
+  .bar-button.danger:hover:not(:disabled) {
+    background: var(--pn-danger-soft);
   }
 
   .empty {
@@ -312,6 +555,86 @@
     margin-top: 2px;
   }
 
+  .row {
+    position: relative;
+  }
+
+  /* 항목의 삭제 버튼이다. 날짜가 있는 줄의 오른쪽에 놓이고, 항목에 올리거나 포커스가 있을 때만 보인다. */
+  .row-delete {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pn-text-subtle);
+    opacity: 0;
+    cursor: pointer;
+    transition:
+      opacity 160ms var(--pn-ease-soft),
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
+  }
+
+  .row:hover .row-delete,
+  .row:focus-within .row-delete {
+    opacity: 1;
+  }
+
+  .row-delete:hover:not(:disabled) {
+    background: var(--pn-danger-soft);
+    color: var(--pn-danger);
+  }
+
+  .row-delete:disabled {
+    cursor: default;
+  }
+
+  /* 화면 밖에서 미뤄 그리는 항목은 양옆으로 8px씩 넓다. 같은 자리에 오도록 그만큼 안으로 들인다. */
+  .lazy .row-delete {
+    right: 16px;
+  }
+
+  .lazy .check {
+    right: 19px;
+  }
+
+  /* 고른 메모의 표시다. 삭제 버튼과 같은 자리에 놓인다. */
+  .check {
+    position: absolute;
+    right: 11px;
+    bottom: 11px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--pn-accent-line);
+    border-radius: 6px;
+    background: var(--pn-surface);
+    color: var(--pn-on-accent);
+    pointer-events: none;
+    transition:
+      background-color 160ms var(--pn-ease-soft),
+      border-color 160ms var(--pn-ease-soft);
+  }
+
+  .check.on {
+    border-color: var(--pn-accent);
+    background: var(--pn-accent);
+  }
+
+  /* 고른 메모는 테두리로, 편집 화면에 열린 메모는 바탕으로 구분한다. */
+  .row.chosen .note {
+    box-shadow: inset 0 0 0 1.5px var(--pn-accent-line);
+  }
+
   /* 화면 밖의 항목은 보일 때까지 배치와 그리기를 건너뛴다. 크기는 처음 그린 뒤 기억한다. */
   li.lazy {
     content-visibility: auto;
@@ -333,7 +656,9 @@
     color: var(--pn-text);
     text-align: left;
     cursor: pointer;
-    transition: background-color 120ms var(--pn-ease-out);
+    transition:
+      background-color 120ms var(--pn-ease-out),
+      box-shadow 160ms var(--pn-ease-soft);
   }
 
   /* 누르면 줄고, 선택되지 않은 항목은 올리면 커진다. 버튼이 아니라 내용만 키워 목록 밖으로 넘치지 않게 한다. */

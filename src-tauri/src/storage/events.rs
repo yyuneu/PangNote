@@ -67,7 +67,7 @@ pub struct Event {
     pub start_time: Option<String>,
     pub end_time: Option<String>,
     pub color: String,
-    /// 연결된 메모다. 메모가 휴지통에 있거나 지워졌으면 `None`이다.
+    /// 연결된 메모다. 지운 메모이거나 완전히 지워졌으면 `None`이다.
     pub note_id: Option<String>,
     pub repeat: Option<Repeat>,
     /// 반복 일정을 날짜로 조회했을 때, 규칙이 정한 그 일정의 원래 날짜다.
@@ -113,7 +113,7 @@ struct Row {
     repeat: Option<Repeat>,
 }
 
-// 연결된 메모는 휴지통에 없을 때만 돌려준다.
+// 연결된 메모는 지우지 않은 메모일 때만 돌려준다.
 const SELECT: &str =
     "SELECT e.id, e.title, e.description, e.date, e.start_time, e.end_time, e.color,
         n.id, e.freq, e.interval, e.weekdays, e.until_date, e.count
@@ -260,7 +260,7 @@ fn align_start(input: &mut EventInput) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// 연결할 메모가 있는지 확인한다. 휴지통의 메모에는 연결하지 않는다.
+/// 연결할 메모가 있는지 확인한다. 지운 메모에는 연결하지 않는다.
 fn require_note(tx: &Transaction<'_>, note_id: Option<&str>) -> Result<(), StorageError> {
     let Some(note_id) = note_id else {
         return Ok(());
@@ -403,7 +403,7 @@ pub fn update(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_note(&tx, input.note_id.as_deref())?;
     let row = find(&tx, id)?;
-    // 휴지통에 있는 메모와의 연결은 화면에 보이지 않아 입력에 없다. 일정을 고쳐도 그 연결을 끊지 않는다.
+    // 지운 메모와의 연결은 화면에 보이지 않아 입력에 없다. 일정을 고쳐도 그 연결을 끊지 않는다.
     if input.note_id.is_none() {
         input.note_id = hidden_note(&tx, id)?;
     }
@@ -548,7 +548,7 @@ fn moved_days(
     Ok(dates::require(date)?.to_days() - dates::require(&shown)?.to_days())
 }
 
-/// 휴지통에 있어 화면에 보이지 않는 메모 연결이다.
+/// 지운 메모라서 화면에 보이지 않는 메모 연결이다.
 fn hidden_note(tx: &Transaction<'_>, id: &str) -> Result<Option<String>, StorageError> {
     Ok(tx
         .query_row(

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
@@ -5,6 +7,7 @@ use super::error::StorageError;
 use super::index::{DocIndex, index_doc};
 use super::tasks;
 use super::versions;
+use super::windows;
 
 /// 새 메모의 본문이다. 편집기의 문서는 블록을 하나 이상 가져야 하므로 빈 문단 하나를 둔다.
 const EMPTY_DOC: &str = r#"{"type":"doc","content":[{"type":"paragraph"}]}"#;
@@ -18,6 +21,10 @@ pub const CUSTOM_COLORS: &[&str] = &[
     "custom1", "custom2", "custom3", "custom4", "custom5", "custom6",
 ];
 
+/// 지운 메모를 보관하는 날 수다. 이 기간이 지나면 완전히 지운다.
+pub const KEEP_DELETED_DAYS: u32 = 30;
+/// 한 번에 지우거나 되돌리는 메모의 최대 수다.
+const MAX_BATCH: usize = 1000;
 /// 글꼴 이름의 최대 글자 수다. Windows의 글꼴 이름보다 넉넉하다.
 const MAX_FONT_CHARS: usize = 128;
 /// 검색어의 최대 글자 수다.
@@ -39,7 +46,7 @@ pub struct Note {
     pub doc: String,
     pub created_at: String,
     pub updated_at: String,
-    /// 휴지통으로 옮긴 시각이다. 휴지통에 없으면 `None`이다.
+    /// 지운 시각이다. 지우지 않은 메모는 `None`이다.
     pub deleted_at: Option<String>,
     pub favorite: bool,
     pub color: String,
@@ -71,14 +78,13 @@ pub struct NoteSummary {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteView {
-    /// 휴지통에 없는 모든 메모
+    /// 지우지 않은 모든 메모
     All,
     /// 완료하지 않은 체크박스가 있는 메모
     Tasks,
     /// 완료하지 않은 문단에 마감일이 있는 메모. 마감일이 이른 순서다.
     Scheduled,
     Favorites,
-    Trash,
 }
 
 /// 목록 조회 조건이다.
@@ -86,7 +92,7 @@ pub enum NoteView {
 #[serde(rename_all = "camelCase")]
 pub struct ListFilter {
     pub view: NoteView,
-    /// 이 폴더의 메모만 조회한다. 휴지통 보기에서는 쓰지 않는다.
+    /// 이 폴더의 메모만 조회한다.
     #[serde(default)]
     pub folder_id: Option<String>,
     /// 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다.
@@ -112,7 +118,15 @@ pub struct NoteCounts {
     pub tasks: i64,
     pub scheduled: i64,
     pub favorites: i64,
-    pub trash: i64,
+}
+
+/// 보관 중인 지운 메모의 수다.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedNotes {
+    pub total: i64,
+    /// 그 가운데 자동으로 지우지 않는 메모의 수다. 휴지통 화면이 있던 때에 휴지통으로 옮긴 메모다.
+    pub kept: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -162,7 +176,7 @@ pub(super) fn insert_empty(
 }
 
 /// 기준 리비전이 저장된 리비전과 같을 때만 메모를 갱신한다.
-/// 휴지통에 있는 메모는 저장하지 않는다. 마지막 버전 기록이 오래되었으면 새 버전을 남긴다.
+/// 지운 메모는 저장하지 않는다. 마지막 버전 기록이 오래되었으면 새 버전을 남긴다.
 pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, StorageError> {
     // 문서에서 파생되는 값은 원본과 같은 트랜잭션에서 저장한다.
     let index = index_doc(&input.doc);
@@ -242,7 +256,7 @@ pub(super) fn write_content(
 ///
 /// 리비전을 올리면 그 메모를 편집 중인 창의 다음 저장이 충돌로 막힌다. 편집 중인 창은 같은 변경을
 /// 자기 문서에 적용해 다시 저장하므로 리비전을 그대로 두어도 내용이 어긋나지 않는다.
-/// 휴지통의 메모는 고치지 않는다.
+/// 지운 메모는 고치지 않는다.
 pub(super) fn write_patched_doc(
     tx: &Transaction<'_>,
     id: &str,
@@ -271,7 +285,7 @@ pub(super) fn write_patched_doc(
     Ok(())
 }
 
-/// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
+/// 메모를 조회한다. 지운 메모도 조회한다.
 pub fn get(conn: &Connection, id: &str) -> Result<Note, StorageError> {
     conn.query_row(
         &format!("SELECT {NOTE_COLUMNS} FROM notes WHERE id = ?1"),
@@ -303,12 +317,8 @@ pub fn list(
             "deleted_at IS NULL AND favorite = 1",
             "updated_at DESC, id DESC",
         ),
-        NoteView::Trash => ("deleted_at IS NOT NULL", "deleted_at DESC, id DESC"),
     };
-    let folder = filter
-        .folder_id
-        .as_deref()
-        .filter(|_| filter.view != NoteView::Trash);
+    let folder = filter.folder_id.as_deref();
     let query = normalize_query(filter.query.as_deref());
     let pattern = query.as_deref().map(like_pattern);
 
@@ -331,7 +341,7 @@ pub fn list(
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-/// 메모 한 건의 요약을 조회한다. 휴지통에 있는 메모는 찾지 않는다.
+/// 메모 한 건의 요약을 조회한다. 지운 메모는 찾지 않는다.
 /// 목록은 최근 메모만 읽는다. 캘린더에서 목록 밖의 메모를 열 때 그 항목을 목록에 더하는 데 쓴다.
 pub fn summary(conn: &Connection, id: &str) -> Result<NoteSummary, StorageError> {
     conn.query_row(
@@ -407,8 +417,7 @@ pub fn counts(conn: &Connection) -> Result<NoteCounts, StorageError> {
             COUNT(*) FILTER (WHERE deleted_at IS NULL),
             COUNT(*) FILTER (WHERE deleted_at IS NULL AND open_tasks > 0),
             COUNT(*) FILTER (WHERE deleted_at IS NULL AND next_due IS NOT NULL),
-            COUNT(*) FILTER (WHERE deleted_at IS NULL AND favorite = 1),
-            COUNT(*) FILTER (WHERE deleted_at IS NOT NULL)
+            COUNT(*) FILTER (WHERE deleted_at IS NULL AND favorite = 1)
          FROM notes",
         [],
         |row| {
@@ -417,7 +426,6 @@ pub fn counts(conn: &Connection) -> Result<NoteCounts, StorageError> {
                 tasks: row.get(1)?,
                 scheduled: row.get(2)?,
                 favorites: row.get(3)?,
-                trash: row.get(4)?,
             })
         },
     )?)
@@ -493,37 +501,128 @@ pub fn set_folder(
     )?)
 }
 
-/// 메모를 휴지통으로 옮긴다. 내용은 지우지 않는다.
-pub fn trash(conn: &mut Connection, id: &str) -> Result<(), StorageError> {
+/// 메모를 지운다. 내용은 남기고 지운 시각과 완전히 지울 시각만 적는다. 보관 기간 안에는 되돌릴 수 있다.
+///
+/// 여러 메모를 한 트랜잭션으로 지운다. 하나라도 지울 수 없으면(없는 메모, 이미 지운 메모) 아무것도 지우지 않는다.
+/// `reopen`은 지우면서 닫은 메모 창이다. 되돌릴 때 다시 열도록 열려 있던 것으로 남긴다.
+/// 나머지 메모의 창은 닫힌 것으로 적는다.
+pub fn delete(
+    conn: &mut Connection,
+    ids: &[String],
+    reopen: &[String],
+) -> Result<(), StorageError> {
+    let ids = unique(ids)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    changed_one(tx.execute(
-        "UPDATE notes SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE id = ?1 AND deleted_at IS NULL",
-        [id],
-    )?)?;
-    // 휴지통의 메모는 다음 실행 때 독립 창으로 다시 열지 않는다.
-    tx.execute(
-        "UPDATE note_windows SET is_open = 0 WHERE note_id = ?1",
-        [id],
-    )?;
+    {
+        let mut mark = tx.prepare(
+            "UPDATE notes
+             SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                 purge_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2)
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )?;
+        let mut close = tx.prepare("UPDATE note_windows SET is_open = 0 WHERE note_id = ?1")?;
+        let keep = format!("+{KEEP_DELETED_DAYS} days");
+        for id in &ids {
+            // 실패하면 트랜잭션을 커밋하지 않고 버리므로 앞에서 지운 것도 되돌아간다.
+            changed_one(mark.execute(params![id, keep])?)?;
+            if reopen.contains(id) {
+                windows::set_open(&tx, id, true)?;
+            } else {
+                close.execute([id])?;
+            }
+        }
+    }
     tx.commit()?;
     Ok(())
 }
 
-/// 휴지통의 메모를 되돌린다.
-pub fn restore(conn: &Connection, id: &str) -> Result<(), StorageError> {
-    changed_one(conn.execute(
-        "UPDATE notes SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL",
-        [id],
+/// 지운 메모를 되돌린다. 실제로 되돌린 메모의 식별자를 돌려준다.
+///
+/// 이미 되돌렸거나 완전히 지워진 메모는 건너뛴다. 같은 요청을 다시 받아도 결과가 같다.
+/// 메모에 달려 있던 할 일, 일정과의 연결, 폴더, 버전 기록, 창 상태는 지울 때 건드리지 않으므로 그대로 돌아온다.
+pub fn restore(conn: &mut Connection, ids: &[String]) -> Result<Vec<String>, StorageError> {
+    let ids = unique(ids)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut restored = Vec::new();
+    {
+        let mut unmark = tx.prepare(
+            "UPDATE notes SET deleted_at = NULL, purge_at = NULL
+             WHERE id = ?1 AND deleted_at IS NOT NULL",
+        )?;
+        for id in ids {
+            if unmark.execute([&id])? == 1 {
+                restored.push(id);
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(restored)
+}
+
+/// 보관 중인 지운 메모를 모두 되돌린다. 되돌린 메모의 식별자를 돌려준다.
+pub fn restore_all(conn: &mut Connection) -> Result<Vec<String>, StorageError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let restored = {
+        let mut statement = tx.prepare(
+            "UPDATE notes SET deleted_at = NULL, purge_at = NULL
+             WHERE deleted_at IS NOT NULL
+             RETURNING id",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<Vec<String>, _>>()?
+    };
+    tx.commit()?;
+    Ok(restored)
+}
+
+/// 보관 중인 지운 메모의 수다.
+pub fn deleted_counts(conn: &Connection) -> Result<DeletedNotes, StorageError> {
+    Ok(conn.query_row(
+        "SELECT
+            COUNT(*) FILTER (WHERE deleted_at IS NOT NULL),
+            COUNT(*) FILTER (WHERE deleted_at IS NOT NULL AND purge_at IS NULL)
+         FROM notes",
+        [],
+        |row| {
+            Ok(DeletedNotes {
+                total: row.get(0)?,
+                kept: row.get(1)?,
+            })
+        },
     )?)
 }
 
-/// 휴지통의 메모를 완전히 지운다. 휴지통에 없는 메모는 지우지 않는다. 버전 기록도 함께 지워진다.
-pub fn purge(conn: &Connection, id: &str) -> Result<(), StorageError> {
-    changed_one(conn.execute(
-        "DELETE FROM notes WHERE id = ?1 AND deleted_at IS NOT NULL",
-        [id],
+/// 보관 중인 지운 메모를 모두 완전히 지운다. 지운 수를 돌려준다. 되돌릴 수 없다.
+/// 사용자가 확인한 뒤에만 부른다. 지우지 않은 메모는 건드리지 않는다.
+pub fn purge_all(conn: &Connection) -> Result<usize, StorageError> {
+    Ok(conn.execute("DELETE FROM notes WHERE deleted_at IS NOT NULL", [])?)
+}
+
+/// 보관 기간이 지난 메모를 완전히 지운다. 지운 수를 돌려준다.
+/// 완전히 지울 시각이 없는 메모(이전 휴지통의 메모)는 지우지 않는다.
+pub fn purge_expired(conn: &Connection) -> Result<usize, StorageError> {
+    Ok(conn.execute(
+        "DELETE FROM notes
+         WHERE deleted_at IS NOT NULL
+           AND purge_at IS NOT NULL
+           AND purge_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        [],
     )?)
+}
+
+/// 식별자의 중복을 없앤다. 비어 있거나 너무 많으면 거부한다.
+fn unique(ids: &[String]) -> Result<Vec<String>, StorageError> {
+    if ids.is_empty() || ids.len() > MAX_BATCH {
+        return Err(StorageError::Other(
+            "한 번에 처리할 수 없는 메모의 수다".into(),
+        ));
+    }
+    let mut seen = HashSet::new();
+    Ok(ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect())
 }
 
 /// 모든 메모의 목록용 파생 값을 문서로부터 다시 만든다. 마이그레이션 버전 4에서 사용한다.

@@ -61,6 +61,11 @@ const MIGRATIONS: &[Migration] = &[
         // 기존 메모의 마감일 문단을 캘린더 색인에 채운다.
         after: Some(tasks::reindex_all),
     },
+    Migration {
+        version: 9,
+        sql: include_str!("../../migrations/0009_note_purge.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);

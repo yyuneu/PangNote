@@ -109,7 +109,7 @@ pub fn reindex_all(tx: &Transaction<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// 마감일이 기간 안에 있는 문단을 조회한다. 휴지통에 있는 메모의 문단은 제외한다. 두 끝 날짜를 포함한다.
+/// 마감일이 기간 안에 있는 문단을 조회한다. 지운 메모의 문단은 제외한다. 두 끝 날짜를 포함한다.
 pub fn list_range(conn: &Connection, from: &str, to: &str) -> Result<Vec<TaskRow>, StorageError> {
     let mut statement = conn.prepare_cached(
         "SELECT t.note_id, t.block_id, t.title, t.due, t.checked, n.title,
@@ -136,7 +136,7 @@ pub fn list_range(conn: &Connection, from: &str, to: &str) -> Result<Vec<TaskRow
 /// 메모의 문단 하나를 바꾸거나 메모의 끝에 할 일을 더한다. 한 트랜잭션에서 문서와 색인을 함께 고친다.
 ///
 /// `note_id`가 `None`이면 새 메모를 만들어 거기에 더한다. 할 일을 더할 때만 쓸 수 있다.
-/// 휴지통의 메모와 없는 문단은 `NotFound`다.
+/// 지운 메모와 없는 문단은 `NotFound`다.
 pub fn apply(
     conn: &mut Connection,
     note_id: Option<&str>,
