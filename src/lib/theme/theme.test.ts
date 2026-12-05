@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { CUSTOM_COLORS, NOTE_COLORS } from "../ipc/notes";
-import { contrast, ensureContrast, isDark, mix, normalizeHex } from "./color";
+import { CUSTOM_COLORS, NOTE_COLORS, PRESET_COLORS } from "../ipc/notes";
+import { contrast, ensureContrast, isDark, mix, normalizeHex, typedHex } from "./color";
 import {
   APP_SAVED_LIMIT,
   appTokens,
@@ -13,7 +13,10 @@ import {
   parseTheme,
   READABLE_CONTRAST,
   sameColors,
+  startColors,
   themeCss,
+  WHITE_BLUE,
+  widgetPresets,
   withSaved,
 } from "./theme";
 
@@ -27,6 +30,22 @@ describe("HEX 검사", () => {
   it("잘못된 값은 받지 않는다", () => {
     for (const value of ["", "#", "#12345", "#1234567", "#ggg000", "red", "rgb(0,0,0)", "#12 34 56", "javascript:1"]) {
       expect(normalizeHex(value), value).toBeNull();
+    }
+  });
+
+  it("입력 칸에 한글 상태로 친 글자는 같은 글쇠의 영문자로 읽는다", () => {
+    expect(typedHex("#ㄹㄹㄹㄹㄹㄹ")).toBe("#ffffff");
+    expect(typedHex("ㄹㄹㄹ")).toBe("#ffffff");
+    expect(typedHex("#0068ㅠ7")).toBe("#0068b7");
+    // a, b, f를 이어 치면 "뮬", e, b, f, a를 이어 치면 "듊"이 된다.
+    expect(typedHex("뮬ㅊㅇㄷ")).toBe("#abfcde");
+    expect(typedHex("12듊")).toBe("#12ebfa");
+    expect(typedHex("#F5D5CE")).toBe("#f5d5ce");
+  });
+
+  it("HEX에 없는 글쇠의 한글은 받지 않는다", () => {
+    for (const value of ["ㄱㄱㄱ", "가나다", "ㄹㄹㄹㄹㄹ", "#ㄹㄹㄹㄹㄹㄹㄹ", "닭ㄹㄹㄹㄹ", ""]) {
+      expect(typedHex(value), value).toBeNull();
     }
   });
 });
@@ -166,6 +185,43 @@ describe("앱 색으로 담아 둔 내 색", () => {
     expect(sameColors({ background: "#abcdef" }, { background: "#abcdef" })).toBe(true);
     expect(sameColors({ background: "#abcdef" }, { background: "#abcdef", accent: "#123456" })).toBe(false);
     expect(sameColors({ background: "#abcdef", text: "#111111" }, { background: "#abcdef", text: "#222222" })).toBe(false);
+  });
+});
+
+describe("위젯의 기본 색", () => {
+  it("메모의 기본 색 여섯 가지와 화이트 블루로 일곱 가지다", () => {
+    const presets = widgetPresets(EMPTY_THEME);
+    expect(presets.map((preset) => preset.id)).toEqual([...PRESET_COLORS, "white-blue"]);
+    for (const color of PRESET_COLORS) {
+      expect(presets.find((preset) => preset.id === color)?.colors).toEqual({ background: NOTE_PRESETS[color] });
+    }
+    expect(presets[6].colors).toEqual(WHITE_BLUE);
+    expect(new Set(presets.map((preset) => preset.label)).size).toBe(7);
+  });
+
+  it("사용자가 바꾼 메모 색은 바꾼 값으로 보인다", () => {
+    const changed = { background: "#102030", accent: "#405060", text: "#ffffff" };
+    const presets = widgetPresets({ ...EMPTY_THEME, notes: { rose: changed, custom1: { background: "#abcdef" } } });
+    expect(presets).toHaveLength(7);
+    expect(presets.find((preset) => preset.id === "rose")?.colors).toEqual(changed);
+    expect(presets.find((preset) => preset.id === "sage")?.colors).toEqual({ background: NOTE_PRESETS.sage });
+  });
+
+  it("색을 따로 정하기 시작할 때는 앱의 색에서 출발한다", () => {
+    expect(startColors(EMPTY_THEME)).toEqual({ background: "#f8f5fe", accent: "#9b7edb" });
+    const app = { background: "#1f1d2b", text: "#ffffff" };
+    const started = startColors({ ...EMPTY_THEME, app });
+    expect(started).toEqual(app);
+    expect(started).not.toBe(app);
+  });
+
+  it("기본 색으로 앱 화면의 색을 만들면 글자와 강조색이 읽힌다", () => {
+    for (const { label, colors } of widgetPresets(EMPTY_THEME)) {
+      const tokens = appTokens(colors);
+      expect(contrast(tokens["--pn-text"], tokens["--pn-bg"]), label).toBeGreaterThanOrEqual(READABLE_CONTRAST);
+      expect(contrast(tokens["--pn-text"], tokens["--pn-surface"]), label).toBeGreaterThanOrEqual(READABLE_CONTRAST);
+      expect(contrast(tokens["--pn-accent"], tokens["--pn-bg"]), label).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 
