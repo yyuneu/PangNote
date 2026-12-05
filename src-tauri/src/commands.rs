@@ -12,10 +12,11 @@ use tauri::{
 
 use crate::autostart;
 use crate::storage::{
-    BackupInfo, CALENDAR_WIDGET, CalendarItem, DeletedNotes, Event, EventInput, Folder,
-    KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail,
-    NoteWindowState, SaveNote, SaveResult, Scope, Storage, StorageError, TaskChange, TaskPatch,
-    WidgetWindowState, WindowGeometry,
+    BackupInfo, CALENDAR_WIDGET, CalendarItem, CustomPaper, CustomPaperInput, DeletedNotes, Event,
+    EventInput, Folder, HistoryEntry, HistoryInput, KEEP_DELETED_DAYS, ListFilter, Note,
+    NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail, NoteWindowState, PaperRef,
+    PrinterPreset, PrinterPresetInput, SENECA_WIDGET, SaveNote, SaveResult, Scope, SenecaData,
+    Storage, StorageError, TaskChange, TaskPatch, WidgetWindowState, WindowGeometry,
 };
 use crate::taskbar::{self, TaskbarPolicy};
 
@@ -29,6 +30,10 @@ pub const NOTE_WINDOW_PREFIX: &str = "note-";
 pub const CALENDAR_WINDOW: &str = "calendar";
 /// 캘린더 위젯을 창마다 따로 묶을 때 앱 사용자 모델 ID의 끝에 붙는 이름이다.
 const CALENDAR_WINDOW_ID: &str = "widget";
+/// 세네카 계산기 창의 라벨이다. 창은 하나만 연다.
+pub const SENECA_WINDOW: &str = "seneca";
+/// 세네카 계산기를 창마다 따로 묶을 때 앱 사용자 모델 ID의 끝에 붙는 이름이다.
+const SENECA_WINDOW_ID: &str = "widget";
 
 /// 다른 창에서 메모가 만들어지거나 저장되었음을 메모 관리 창에 알리는 이벤트다.
 const NOTES_CHANGED: &str = "notes-changed";
@@ -53,6 +58,8 @@ const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
 const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (230.0, 250.0);
+const SENECA_WINDOW_SIZE: (f64, f64) = (440.0, 760.0);
+const SENECA_WINDOW_MIN_SIZE: (f64, f64) = (360.0, 420.0);
 /// 위젯 창의 크기를 화면에서 정할 때 받아들이는 가장 큰 값이다.
 const WIDGET_WINDOW_MAX_SIZE: (f64, f64) = (1600.0, 1200.0);
 /// 위젯 창이 일정 창을 띄우는 동안 차지하는 크기다. 일정 창과 그 안의 날짜 선택 창이 들어간다.
@@ -285,6 +292,7 @@ pub async fn restore_backup(
     }
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());
+    let _ = app.emit_to(SENECA_WINDOW, DATA_RESTORED, ());
     notify_calendar(&app);
     Ok(())
 }
@@ -695,6 +703,14 @@ pub async fn set_taskbar_policy(
                 taskbar::CALENDAR_KIND,
                 CALENDAR_WINDOW_ID,
             );
+        } else if label == SENECA_WINDOW {
+            taskbar::reapply(
+                &window,
+                before,
+                policy,
+                taskbar::SENECA_KIND,
+                SENECA_WINDOW_ID,
+            );
         }
     }
     let _ = app.emit(TASKBAR_POLICY_CHANGED, policy);
@@ -832,7 +848,9 @@ pub async fn save_widget_window_geometry(
     room: State<'_, WidgetRoom>,
 ) -> Result<(), StorageError> {
     let kind = widget_kind_of(&window)?;
-    let geometry = match room.get() {
+    // 키워 둔 크기를 기억하는 것은 캘린더 위젯뿐이다. 다른 위젯의 크기로 저장하지 않는다.
+    let kept = (kind == CALENDAR_WIDGET).then(|| room.get()).flatten();
+    let geometry = match kept {
         Some(before) => Some(before),
         None => current_geometry(&window)?,
     };
@@ -851,7 +869,7 @@ pub fn resize_widget_window(
     width: f64,
     height: f64,
 ) -> Result<(), StorageError> {
-    widget_kind_of(&window)?;
+    require_calendar_window(&window)?;
     if !width.is_finite() || !height.is_finite() {
         return Err(StorageError::Other("창의 크기가 올바르지 않다".into()));
     }
@@ -872,7 +890,7 @@ pub fn expand_widget_window(
     window: WebviewWindow,
     room: State<'_, WidgetRoom>,
 ) -> Result<(), StorageError> {
-    widget_kind_of(&window)?;
+    require_calendar_window(&window)?;
     if room.get().is_some() {
         return Ok(());
     }
@@ -903,7 +921,7 @@ pub fn restore_widget_window(
     window: WebviewWindow,
     room: State<'_, WidgetRoom>,
 ) -> Result<(), StorageError> {
-    widget_kind_of(&window)?;
+    require_calendar_window(&window)?;
     let Some(before) = room.take() else {
         return Ok(());
     };
@@ -928,6 +946,108 @@ pub async fn mark_widget_window_closed(
         return Ok(());
     }
     storage.set_widget_window_open(kind, false).await
+}
+
+/// 세네카 계산기를 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
+#[tauri::command]
+pub async fn open_seneca_widget(app: AppHandle) -> Result<(), StorageError> {
+    show_seneca_widget(&app).await
+}
+
+/// 세네카 계산기가 보관하는 사용자의 자료를 모두 반환한다. 계산기를 열 때 한 번 부른다.
+#[tauri::command]
+pub async fn seneca_load(storage: State<'_, Storage>) -> Result<SenecaData, StorageError> {
+    storage.load_seneca()
+}
+
+/// 사용자 용지를 만들거나 고친다. `id`가 없으면 새로 만든다.
+#[tauri::command]
+pub async fn seneca_save_paper(
+    storage: State<'_, Storage>,
+    id: Option<String>,
+    input: CustomPaperInput,
+) -> Result<CustomPaper, StorageError> {
+    storage.save_seneca_paper(id, input).await
+}
+
+#[tauri::command]
+pub async fn seneca_delete_paper(
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    storage.delete_seneca_paper(id).await
+}
+
+/// 인쇄소별 프리셋을 만들거나 고친다. `id`가 없으면 새로 만든다.
+#[tauri::command]
+pub async fn seneca_save_preset(
+    storage: State<'_, Storage>,
+    id: Option<String>,
+    input: PrinterPresetInput,
+) -> Result<PrinterPreset, StorageError> {
+    storage.save_seneca_preset(id, input).await
+}
+
+#[tauri::command]
+pub async fn seneca_delete_preset(
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    storage.delete_seneca_preset(id).await
+}
+
+/// 용지와 평량의 쌍을 즐겨찾기에 넣거나 뺀다.
+#[tauri::command]
+pub async fn seneca_set_favorite(
+    storage: State<'_, Storage>,
+    target: PaperRef,
+    favorite: bool,
+) -> Result<(), StorageError> {
+    storage.set_seneca_favorite(target, favorite).await
+}
+
+/// 용지와 평량의 쌍을 최근에 쓴 것으로 기록한다.
+#[tauri::command]
+pub async fn seneca_touch_recent(
+    storage: State<'_, Storage>,
+    target: PaperRef,
+) -> Result<(), StorageError> {
+    storage.touch_seneca_recent(target).await
+}
+
+/// 계산 기록을 저장한다.
+#[tauri::command]
+pub async fn seneca_add_history(
+    storage: State<'_, Storage>,
+    input: HistoryInput,
+) -> Result<HistoryEntry, StorageError> {
+    storage.add_seneca_history(input).await
+}
+
+#[tauri::command]
+pub async fn seneca_rename_history(
+    storage: State<'_, Storage>,
+    id: String,
+    title: String,
+) -> Result<(), StorageError> {
+    storage.rename_seneca_history(id, title).await
+}
+
+#[tauri::command]
+pub async fn seneca_set_history_favorite(
+    storage: State<'_, Storage>,
+    id: String,
+    favorite: bool,
+) -> Result<(), StorageError> {
+    storage.set_seneca_history_favorite(id, favorite).await
+}
+
+#[tauri::command]
+pub async fn seneca_delete_history(
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    storage.delete_seneca_history(id).await
 }
 
 /// 메모 관리 창을 앞으로 가져온다. 닫혀 있으면 다시 만든다.
@@ -1063,6 +1183,44 @@ pub fn open_calendar_widget_for(
     Ok(())
 }
 
+/// 세네카 계산기를 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다. 명령과 알림 영역의 메뉴가 함께 쓴다.
+pub async fn show_seneca_widget(app: &AppHandle) -> Result<(), StorageError> {
+    let storage = app.state::<Storage>();
+    let state = storage.get_widget_window(SENECA_WIDGET)?;
+    open_seneca_widget_for(app, &state).map_err(window_error)?;
+    storage.set_widget_window_open(SENECA_WIDGET, true).await
+}
+
+/// 세네카 계산기 창을 만든다. 저장된 위치, 크기, 항상 위 고정 여부를 되돌린다.
+/// 이미 열려 있으면 그 창을 그대로 앞으로 가져온다. 창은 하나만 만든다.
+///
+/// 캘린더 위젯과 같은 방식으로 숨긴 채 투명한 창으로 만들고, 화면이 내용을 그리면 보이게 한다.
+pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(SENECA_WINDOW) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        return window.set_focus();
+    }
+    let policy = TaskbarPolicy::load(&app.state::<Storage>());
+    let url = WebviewUrl::App("index.html?widget=seneca".into());
+    let window = WebviewWindowBuilder::new(app, SENECA_WINDOW, url)
+        .title("pangnote 세네카 계산기")
+        .inner_size(SENECA_WINDOW_SIZE.0, SENECA_WINDOW_SIZE.1)
+        .min_inner_size(SENECA_WINDOW_MIN_SIZE.0, SENECA_WINDOW_MIN_SIZE.1)
+        .decorations(false)
+        .transparent(true)
+        // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
+        .shadow(false)
+        .skip_taskbar(!policy.seneca)
+        .always_on_top(state.pinned)
+        .visible(false)
+        .build()?;
+    taskbar::assign(&window, policy, taskbar::SENECA_KIND, SENECA_WINDOW_ID);
+    place(&window, state.geometry)?;
+    reveal_later(window);
+    Ok(())
+}
+
 /// 저장된 위치로만 창을 옮긴다. 크기는 창을 만들 때의 기본 크기를 그대로 둔다.
 /// 저장된 크기보다 커진 창이 화면을 넘어가면 넘어간 만큼 안으로 옮긴다.
 fn place_position(window: &WebviewWindow, geometry: Option<WindowGeometry>) -> tauri::Result<()> {
@@ -1140,10 +1298,21 @@ fn current_geometry(window: &WebviewWindow) -> Result<Option<WindowGeometry>, St
 
 /// 창의 라벨에서 위젯의 종류를 얻는다. 위젯 창이 아니면 거부한다.
 fn widget_kind_of(window: &WebviewWindow) -> Result<&'static str, StorageError> {
+    match window.label() {
+        CALENDAR_WINDOW => Ok(CALENDAR_WIDGET),
+        SENECA_WINDOW => Ok(SENECA_WIDGET),
+        _ => Err(StorageError::Other("위젯 창에서만 사용할 수 있다".into())),
+    }
+}
+
+/// 캘린더 위젯 창인지 확인한다. 종류에 맞춘 크기 변경과 일정 창을 위한 키우기는 캘린더 위젯만 쓴다.
+fn require_calendar_window(window: &WebviewWindow) -> Result<(), StorageError> {
     if window.label() == CALENDAR_WINDOW {
-        Ok(CALENDAR_WIDGET)
+        Ok(())
     } else {
-        Err(StorageError::Other("위젯 창에서만 사용할 수 있다".into()))
+        Err(StorageError::Other(
+            "캘린더 위젯 창에서만 사용할 수 있다".into(),
+        ))
     }
 }
 

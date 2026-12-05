@@ -1,4 +1,4 @@
-//! 위젯 창(독립 메모 창, 캘린더 위젯)이 작업 표시줄에 나오는지와 어떻게 묶이는지를 정한다.
+//! 위젯 창(독립 메모 창, 캘린더 위젯, 세네카 계산기)이 작업 표시줄에 나오는지와 어떻게 묶이는지를 정한다.
 //!
 //! Windows는 앱 사용자 모델 ID(AppUserModelID)가 같은 창을 작업 표시줄에서 한 단추로 묶는다.
 //! 창에 이 값을 따로 주지 않으면 프로세스의 값을 쓰므로 메모 관리 창과 같은 묶음에 든다.
@@ -21,6 +21,8 @@ pub const SETTING_KEY: &str = "taskbar";
 pub const NOTE_KIND: &str = "note";
 /// 캘린더 위젯의 종류 이름이다.
 pub const CALENDAR_KIND: &str = "calendar";
+/// 세네카 계산기의 종류 이름이다.
+pub const SENECA_KIND: &str = "seneca";
 /// 앱 사용자 모델 ID의 최대 길이다. Windows의 제한이다.
 const MAX_APP_ID_CHARS: usize = 128;
 /// 큰 아이콘 한 변의 최대 크기다. 이보다 큰 그림은 받지 않는다.
@@ -49,6 +51,8 @@ pub struct TaskbarPolicy {
     pub note: bool,
     /// 캘린더 위젯을 작업 표시줄에 표시하는지 여부다.
     pub calendar: bool,
+    /// 세네카 계산기를 작업 표시줄에 표시하는지 여부다.
+    pub seneca: bool,
     pub grouping: Grouping,
     /// 앱 아이콘을 앱 테마의 색으로 그리는지 여부다. 아이콘은 화면이 그리며 이 값은 보관만 한다.
     pub theme_icon: bool,
@@ -61,6 +65,7 @@ impl Default for TaskbarPolicy {
         Self {
             note: true,
             calendar: true,
+            seneca: true,
             grouping: Grouping::Kind,
             theme_icon: true,
             note_icon: true,
@@ -82,10 +87,10 @@ impl TaskbarPolicy {
 
     /// 이 종류의 위젯 창을 작업 표시줄에 표시하는지 여부다.
     pub fn shows(&self, kind: &str) -> bool {
-        if kind == CALENDAR_KIND {
-            self.calendar
-        } else {
-            self.note
+        match kind {
+            CALENDAR_KIND => self.calendar,
+            SENECA_KIND => self.seneca,
+            _ => self.note,
         }
     }
 }
@@ -376,6 +381,7 @@ mod tests {
         let default = TaskbarPolicy {
             note: true,
             calendar: true,
+            seneca: true,
             grouping: Grouping::Kind,
             theme_icon: true,
             note_icon: true,
@@ -394,6 +400,7 @@ mod tests {
         let policy = TaskbarPolicy {
             note: false,
             calendar: false,
+            seneca: false,
             grouping: Grouping::Window,
             theme_icon: false,
             note_icon: true,
@@ -401,7 +408,7 @@ mod tests {
         let stored = serde_json::to_string(&policy).unwrap();
         assert_eq!(
             stored,
-            "{\"note\":false,\"calendar\":false,\"grouping\":\"window\",\"themeIcon\":false,\"noteIcon\":true}"
+            "{\"note\":false,\"calendar\":false,\"seneca\":false,\"grouping\":\"window\",\"themeIcon\":false,\"noteIcon\":true}"
         );
         assert_eq!(TaskbarPolicy::parse(Some(&stored)), policy);
         assert_eq!(
@@ -415,7 +422,7 @@ mod tests {
 
     #[test]
     fn 이전에_저장한_설정은_고른_값을_그대로_둔다() {
-        // 아이콘 연동 항목이 생기기 전에 저장한 값이다. 고른 표시 방식은 그대로이고 없는 항목만 기본값이다.
+        // 아이콘 연동과 세네카 계산기 항목이 생기기 전에 저장한 값이다. 고른 표시 방식은 그대로이고 없는 항목만 기본값이다.
         let old = TaskbarPolicy::parse(Some(
             "{\"note\":false,\"calendar\":false,\"grouping\":\"app\"}",
         ));
@@ -424,6 +431,7 @@ mod tests {
             TaskbarPolicy {
                 note: false,
                 calendar: false,
+                seneca: true,
                 grouping: Grouping::App,
                 theme_icon: true,
                 note_icon: true,
@@ -439,6 +447,10 @@ mod tests {
         let other = TaskbarPolicy::parse(Some("{\"calendar\":false}"));
         assert!(other.shows(NOTE_KIND));
         assert!(!other.shows(CALENDAR_KIND));
+        assert!(other.shows(SENECA_KIND));
+        let third = TaskbarPolicy::parse(Some("{\"seneca\":false}"));
+        assert!(third.shows(CALENDAR_KIND));
+        assert!(!third.shows(SENECA_KIND));
     }
 
     #[test]

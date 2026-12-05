@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "메모 관리 창, 독립 메모 창, 캘린더 위젯의 기본 권한",
+  "description": "메모 관리 창, 독립 메모 창, 캘린더 위젯, 세네카 계산기의 기본 권한",
   "windows": [
     "main",
     "note-*",
-    "calendar"
+    "calendar",
+    "seneca"
   ],
   "permissions": [
     "core:default",
