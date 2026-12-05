@@ -10,7 +10,14 @@
  * 개별 화면은 색을 직접 쓰지 않고 이 변수만 쓴다. 오류·위험 색(`--pn-danger`)은 테마와 관계없이 그대로다.
  */
 import { contrast, ensureContrast, hexToHsl, hslToHex, isDark, mix, normalizeHex } from "./color";
-import { isCustomColor, NOTE_COLORS, type NoteColor, type PresetColor } from "../ipc/notes";
+import {
+  isCustomColor,
+  NOTE_COLOR_NAMES,
+  NOTE_COLORS,
+  PRESET_COLORS,
+  type NoteColor,
+  type PresetColor,
+} from "../ipc/notes";
 
 export interface ThemeColors {
   /** 바탕색이다. */
@@ -221,6 +228,39 @@ export function noteColors(settings: ThemeSettings, color: NoteColor): Required<
   const background = normalizeHex(custom?.background ?? "") ?? defaultBackground(color);
   const tokens = noteTokens({ background, accent: custom?.accent, text: custom?.text });
   return { background, accent: tokens["--pn-accent"], text: tokens["--pn-text"] };
+}
+
+/**
+ * 위젯이 앱의 색을 따르다가 색을 따로 정하기 시작할 때의 값이다. 지금 보이는 앱의 색에서 출발해 그 순간에 색이 바뀌지 않게 한다.
+ * 글자색은 앱에서 직접 정한 때에만 옮긴다. 옮기면 바탕색을 바꿔도 글자색이 따라 바뀌지 않는다.
+ */
+export function startColors(settings: ThemeSettings): ThemeColors {
+  return settings.app ? { ...settings.app } : { background: APP_DEFAULT.background, accent: APP_DEFAULT.accent };
+}
+
+/** 위젯에서 바로 고를 수 있는 색 하나다. */
+export interface WidgetPreset {
+  id: string;
+  label: string;
+  colors: ThemeColors;
+}
+
+/** 흰 카드에 파란 강조색을 쓰는 색이다. 메모의 기본 색에는 없고 위젯의 기본 색에만 있다. */
+export const WHITE_BLUE: ThemeColors = { background: "#f0f0f0", accent: "#0068b7" };
+
+/**
+ * 위젯의 기본 색 일곱 가지다. 메모의 기본 색 여섯 가지와 화이트 블루다.
+ * 메모의 기본 색은 사용자가 바꿨으면 바꾼 값을 쓴다. 메모의 색 메뉴에 보이는 색과 같다.
+ */
+export function widgetPresets(settings: ThemeSettings): WidgetPreset[] {
+  return [
+    ...PRESET_COLORS.map((color) => ({
+      id: color,
+      label: NOTE_COLOR_NAMES[color],
+      colors: settings.notes[color] ?? { background: NOTE_PRESETS[color] },
+    })),
+    { id: "white-blue", label: "화이트 블루", colors: { ...WHITE_BLUE } },
+  ];
 }
 
 /**

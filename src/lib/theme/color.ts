@@ -18,6 +18,35 @@ export function normalizeHex(raw: string): string | null {
   return /^[0-9a-f]{6}$/.test(value) ? `#${value}` : null;
 }
 
+const CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+const JUNGSEONG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+const JONGSEONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+/** 두벌식 자판에서 HEX에 쓰는 글쇠(a~f)에 놓인 한글 자모다. 겹받침 ㄻ은 ㄹ과 ㅁ을 이어 친 것이다. */
+const HEX_KEYS: Record<string, string> = { ㅁ: "a", ㅠ: "b", ㅊ: "c", ㅇ: "d", ㄷ: "e", ㄸ: "e", ㄹ: "f", ㄻ: "fa" };
+
+/**
+ * 색 코드 입력 칸에 한글 입력 상태로 친 글자를 같은 글쇠의 영문자로 바꾼다. 그 밖의 글자는 그대로 둔다.
+ * 흰색(`ffffff`)을 한글 상태로 치면 "ㄹㄹㄹㄹㄹㄹ"이 되어 색으로 읽히지 않는다.
+ */
+export function hexKeys(raw: string): string {
+  let latin = "";
+  for (const char of raw) {
+    const code = char.charCodeAt(0) - 0xac00;
+    // 글자마디는 첫소리, 가운뎃소리, 끝소리로 풀어서 읽는다.
+    const jamo =
+      code >= 0 && code < 11172
+        ? [CHOSEONG[Math.floor(code / 588)], JUNGSEONG[Math.floor((code % 588) / 28)], JONGSEONG[code % 28].trim()]
+        : [char];
+    for (const piece of jamo) latin += HEX_KEYS[piece] ?? piece;
+  }
+  return latin;
+}
+
+/** 색 코드 입력 칸에 친 글자를 HEX로 읽는다. 한글 입력 상태로 친 글자도 받는다. 올바르지 않으면 `null`이다. */
+export function typedHex(raw: string): string | null {
+  return normalizeHex(hexKeys(raw));
+}
+
 export function hexToRgb(hex: string): Rgb {
   const value = normalizeHex(hex) ?? "#000000";
   return {
