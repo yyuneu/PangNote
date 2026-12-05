@@ -73,10 +73,11 @@
   const origin = $derived(thicknessOrigin(group, papers));
   const fallback = $derived(defaultThickness(group, papers));
   const weightOptions = $derived(
-    (paper?.weights ?? []).map((item) => ({
-      value: item.gsm,
-      label: item.values.length === 0 ? `${item.gsm} g/m² · 두께 미확인` : `${item.gsm} g/m²`,
-    })),
+    (paper?.weights ?? []).map((item) => {
+      // 칸에는 평량만 보이고, 펼친 목록에서 평량마다 기본 두께를 함께 본다.
+      const value = defaultValue(item);
+      return { value: item.gsm, label: `${item.gsm} g/m²`, note: value ? `${formatUm(value.um)} μm` : "두께 미확인" };
+    }),
   );
   /** 용지 아래에 보이는 설명이다. 제지사와 분류다. */
   const meta = $derived.by(() => {
