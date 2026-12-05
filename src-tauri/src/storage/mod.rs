@@ -32,8 +32,8 @@ pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
 pub use notes::{
-    CUSTOM_COLORS, DeletedNotes, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteSummary,
-    NoteView, PRESET_COLORS, SaveNote, SaveResult,
+    CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
+    NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
 };
 pub use recurrence::Freq;
 pub use seneca::{

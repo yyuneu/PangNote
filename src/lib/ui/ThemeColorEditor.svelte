@@ -6,7 +6,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onDestroy } from "svelte";
 
-  import { isCustomColor, NOTE_COLOR_NAMES, PRESET_COLORS, type NoteColor } from "../ipc/notes";
+  import { isCustomColor, NOTE_COLOR_NAMES, NOTE_PRESET_COLORS, type NoteColor } from "../ipc/notes";
   import { contrast, typedHex } from "../theme/color";
   import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
   import {
@@ -15,7 +15,7 @@
     appTokens,
     autoText,
     defaultBackground,
-    NOTE_PRESETS,
+    defaultColors,
     noteColors,
     noteTokens,
     READABLE_CONTRAST,
@@ -102,13 +102,14 @@
       autoTextColor = !app?.text;
       textText = app?.text ?? "";
     } else {
-      const stored = settings.notes[color];
+      // 바꾼 적이 없으면 기본값을 보인다. 화이트 블루는 기본값에 강조색이 있다.
+      const stored = settings.notes[color] ?? defaultColors(color);
       useDefault = false;
       backgroundText = noteColors(settings, color).background;
-      autoAccent = !stored?.accent;
-      accentText = stored?.accent ?? "";
-      autoTextColor = !stored?.text;
-      textText = stored?.text ?? "";
+      autoAccent = !stored.accent;
+      accentText = stored.accent ?? "";
+      autoTextColor = !stored.text;
+      textText = stored.text ?? "";
     }
     dirty = false;
     error = null;
@@ -211,18 +212,21 @@
   interface Preset {
     label: string;
     hex: string;
+    /** 함께 정해 둔 강조색이다. 없으면 바탕색에서 만든다. */
+    accent?: string;
     /** 견본 위 체크 표시의 색이다. 견본 색 위에서 잘 보이는 글자색을 쓴다. */
     tick: string;
     isDefault: boolean;
   }
 
-  function preset(label: string, hex: string, isDefault = false): Preset {
-    return { label, hex, tick: noteTokens({ background: hex })["--pn-text"], isDefault };
+  function preset(label: string, colors: ThemeColors, isDefault = false): Preset {
+    const hex = colors.background;
+    return { label, hex, accent: colors.accent, tick: noteTokens({ background: hex })["--pn-text"], isDefault };
   }
 
   const presets: Preset[] = $derived([
-    ...(kind === "app" ? [preset("기본", APP_DEFAULT.background, true)] : []),
-    ...PRESET_COLORS.map((c) => preset(NOTE_COLOR_NAMES[c], NOTE_PRESETS[c])),
+    ...(kind === "app" ? [preset("기본", APP_DEFAULT, true)] : []),
+    ...NOTE_PRESET_COLORS.map((c) => preset(NOTE_COLOR_NAMES[c], defaultColors(c))),
   ]);
 
   function usePreset(item: Preset): void {
@@ -235,6 +239,10 @@
       useDefault = true;
       autoAccent = false;
       accentText = APP_DEFAULT.accent;
+    } else if (item.accent) {
+      // 강조색을 함께 정해 둔 색이다(화이트 블루).
+      autoAccent = false;
+      accentText = item.accent;
     } else {
       autoAccent = true;
     }

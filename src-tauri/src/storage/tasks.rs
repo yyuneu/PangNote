@@ -119,7 +119,7 @@ pub fn reindex_all(tx: &Transaction<'_>) -> Result<(), StorageError> {
 pub fn list_range(conn: &Connection, from: &str, to: &str) -> Result<Vec<TaskRow>, StorageError> {
     let mut statement = conn.prepare_cached(
         "SELECT t.note_id, t.block_id, t.title, t.due, t.checked, n.title,
-                COALESCE(n.custom_color, n.color)
+                COALESCE(n.custom_color, n.extra_color, n.color)
          FROM note_tasks t
          JOIN notes n ON n.id = t.note_id
          WHERE t.due BETWEEN ?1 AND ?2 AND n.deleted_at IS NULL

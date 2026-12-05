@@ -2,12 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { SaveRequest, SaveResponse } from "../save/saveClient";
 
-/** 기본 메모 색이다. */
+/** 처음부터 있던 기본 색이다. 메모, 폴더, 일정에 지정할 수 있다. */
 export const PRESET_COLORS = ["lavender", "rose", "butter", "sage", "sky", "white"] as const;
+/** 나중에 더한 기본 색이다. 메모에만 지정할 수 있고 폴더와 일정에는 쓰지 않는다. */
+export const EXTRA_COLORS = ["whiteblue"] as const;
+/** 메모의 기본 색 일곱 가지다. 색 메뉴의 윗줄에 이 차례로 보인다. */
+export const NOTE_PRESET_COLORS = [...PRESET_COLORS, ...EXTRA_COLORS] as const;
 /** 사용자가 직접 만든 색을 담는 칸이다. 색의 값은 테마 설정에 있고 메모에는 칸 이름만 저장한다. */
 export const CUSTOM_COLORS = ["custom1", "custom2", "custom3", "custom4", "custom5", "custom6"] as const;
 /** 메모에 지정할 수 있는 색상이다. */
-export const NOTE_COLORS = [...PRESET_COLORS, ...CUSTOM_COLORS] as const;
+export const NOTE_COLORS = [...NOTE_PRESET_COLORS, ...CUSTOM_COLORS] as const;
 export type PresetColor = (typeof PRESET_COLORS)[number];
 export type CustomColor = (typeof CUSTOM_COLORS)[number];
 export type NoteColor = (typeof NOTE_COLORS)[number];
@@ -24,6 +28,7 @@ export const NOTE_COLOR_NAMES: Record<NoteColor, string> = {
   sage: "세이지",
   sky: "스카이",
   white: "샌드",
+  whiteblue: "화이트 블루",
   custom1: "내 색 1",
   custom2: "내 색 2",
   custom3: "내 색 3",

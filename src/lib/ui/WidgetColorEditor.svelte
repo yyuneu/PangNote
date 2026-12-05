@@ -78,7 +78,7 @@
     return { colors: item, accent: tokens["--pn-accent"], tick: tokens["--pn-text"] };
   }
 
-  /** 기본 색 일곱 가지다. 메모의 기본 색 여섯 가지와 화이트 블루다. */
+  /** 기본 색 일곱 가지다. 메모의 기본 색과 같다. */
   const presets = $derived(
     themeVersion >= 0 ? widgetPresets(currentTheme()).map((item) => ({ ...item, ...swatch(item.colors) })) : [],
   );
