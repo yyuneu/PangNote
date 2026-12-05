@@ -138,3 +138,36 @@ export function setTaskDue(noteId: string, blockId: string, due: DateString | nu
 export function addTask(noteId: string | null, title: string, due: DateString): Promise<TaskPatch> {
   return invoke<TaskPatch>("change_task", { noteId, blockId: null, change: { type: "append", title, due } });
 }
+
+/** 위젯 창의 저장된 상태다. */
+export interface WidgetWindowState {
+  kind: string;
+  /** 다른 창 위에 항상 표시하는지 여부다. */
+  pinned: boolean;
+  isOpen: boolean;
+}
+
+/** 독립 캘린더 위젯을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다. */
+export function openCalendarWidget(): Promise<void> {
+  return invoke<void>("open_calendar_widget");
+}
+
+/** 이 위젯 창의 저장된 상태를 조회한다. 연 적이 없으면 기본값이다. */
+export function widgetWindowState(): Promise<WidgetWindowState> {
+  return invoke<WidgetWindowState>("widget_window_state");
+}
+
+/** 이 위젯 창을 다른 창 위에 항상 표시할지 정한다. */
+export function setWidgetWindowPinned(pinned: boolean): Promise<void> {
+  return invoke<void>("set_widget_window_pinned", { pinned });
+}
+
+/** 이 위젯 창의 현재 위치와 크기를 저장한다. */
+export function saveWidgetWindowGeometry(): Promise<void> {
+  return invoke<void>("save_widget_window_geometry");
+}
+
+/** 사용자가 이 위젯 창을 닫았음을 기록한다. 다음 실행 때 다시 열지 않는다. */
+export function markWidgetWindowClosed(): Promise<void> {
+  return invoke<void>("mark_widget_window_closed");
+}

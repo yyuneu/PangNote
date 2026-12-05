@@ -10,6 +10,7 @@
   import { onMount, untrack } from "svelte";
 
   import CalendarBoard from "../calendar/CalendarBoard.svelte";
+  import { openCalendarWidget } from "../ipc/calendar";
   import NoteEditor from "../NoteEditor.svelte";
   import {
     countNotes,
@@ -651,7 +652,11 @@
       <p class="notice" in:fadeSoft={{ duration: 300 }}>메모를 불러오고 있어요.</p>
     {:else if calendarOpen}
       <!-- 메모가 하나도 없어도 캘린더는 쓸 수 있다. -->
-      <CalendarBoard bind:modal={calendarModal} onopennote={(id) => void openNoteFromCalendar(id)} />
+      <CalendarBoard
+        bind:modal={calendarModal}
+        onopennote={(id) => void openNoteFromCalendar(id)}
+        onpopout={() => void openCalendarWidget().catch(report)}
+      />
     {:else if noNotesAtAll}
       <div class="blank">
         {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}

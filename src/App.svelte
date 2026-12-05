@@ -3,11 +3,15 @@
 
   import { resolveAppShortcut } from "./lib/shortcuts";
   import HelpOverlay from "./lib/ui/HelpOverlay.svelte";
+  import CalendarWidget from "./lib/windows/CalendarWidget.svelte";
   import MainWindow from "./lib/windows/MainWindow.svelte";
   import StickyWindow from "./lib/windows/StickyWindow.svelte";
 
+  const params = new URLSearchParams(window.location.search);
   // 독립 메모 창은 주소의 note 값으로 표시할 메모를 전달받는다.
-  const standaloneNoteId = new URLSearchParams(window.location.search).get("note");
+  const standaloneNoteId = params.get("note");
+  // 캘린더 위젯 창은 주소의 widget 값으로 구분한다. 편집기가 없으므로 사용법 안내를 띄우지 않는다.
+  const calendarWidget = params.get("widget") === "calendar";
 
   let helpOpen = $state(false);
   let content = $state<MainWindow | StickyWindow | null>(null);
@@ -25,7 +29,7 @@
 
   // 사용법 안내는 두 종류의 창에서 같은 단축키로 여닫는다. 그 밖의 단축키는 각 창이 처리한다.
   function onKeydown(event: KeyboardEvent): void {
-    if (resolveAppShortcut(event) !== "help") return;
+    if (calendarWidget || resolveAppShortcut(event) !== "help") return;
     event.preventDefault();
     if (event.repeat) return;
     if (helpOpen) void closeHelp();
@@ -40,7 +44,9 @@
 
 <!-- 사용법 안내가 열려 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
 <main inert={helpOpen}>
-  {#if standaloneNoteId !== null}
+  {#if calendarWidget}
+    <CalendarWidget />
+  {:else if standaloneNoteId !== null}
     <StickyWindow bind:this={content} noteId={standaloneNoteId} {helpOpen} onhelp={openHelp} />
   {:else}
     <MainWindow bind:this={content} {helpOpen} onhelp={openHelp} />

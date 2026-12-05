@@ -4,6 +4,7 @@
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import NotepadText from "@lucide/svelte/icons/notepad-text";
+  import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
   import Plus from "@lucide/svelte/icons/plus";
   import Repeat from "@lucide/svelte/icons/repeat";
   import { listen } from "@tauri-apps/api/event";
@@ -45,6 +46,7 @@
     view = $bindable("month"),
     modal = $bindable(false),
     onopennote,
+    onpopout,
   }: {
     /** 메모 관리 창 안의 화면인지 바탕화면의 위젯인지다. 위젯은 제목이 없고 여백이 좁다. */
     variant?: "app" | "widget";
@@ -53,6 +55,8 @@
     modal?: boolean;
     /** 메모를 연다. 없으면 메모를 여는 버튼을 보이지 않는다. */
     onopennote?: (noteId: string) => void;
+    /** 캘린더를 바탕화면의 위젯으로 띄운다. 없으면 버튼을 보이지 않는다. */
+    onpopout?: () => void;
   } = $props();
 
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
@@ -378,6 +382,17 @@
       <button type="button" class="segment" aria-pressed={view === "week"} onclick={() => (view = "week")}>주</button>
     </div>
     <span class="spacer"></span>
+    {#if onpopout}
+      <button
+        type="button"
+        class="pn-icon-button small"
+        aria-label="위젯으로 띄우기"
+        title="바탕화면에 위젯으로 띄우기"
+        onclick={onpopout}
+      >
+        <PictureInPicture2 size={17} />
+      </button>
+    {/if}
     <button type="button" class="pn-button-primary add" aria-label="일정 추가" onclick={() => openNew(selected)}>
       <Plus size={17} />
       <span class="add-label">일정 추가</span>
@@ -957,8 +972,18 @@
   /* 작은 칸: 날짜는 가운데에 두고 항목은 색 점으로만 보인다. 오늘은 날짜를 강조색으로 채운다. */
   .compact .cell {
     align-items: center;
-    gap: 1px;
-    padding: 3px 0 0;
+    gap: 0;
+    padding: 1px 0 0;
+  }
+
+  /* 가장 작은 위젯의 낮은 칸에서도 날짜 아래의 색 점이 잘리지 않게 줄인다. */
+  .compact .cell-head {
+    height: 21px;
+  }
+
+  .compact .num {
+    min-width: 20px;
+    height: 20px;
   }
 
   .compact .cell.today::after {
