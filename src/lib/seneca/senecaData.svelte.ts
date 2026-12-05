@@ -65,6 +65,20 @@ export class SenecaData {
 
   async savePaper(id: string | null, input: CustomPaperInput): Promise<CustomPaper> {
     const saved = await senecaSavePaper(id, input);
+    if (id !== null) {
+      // 저장소와 같이, 평량을 고치면 이 용지를 가리키는 즐겨찾기와 최근 기록도 새 평량을 가리킨다.
+      const key = `custom:${saved.id}`;
+      const moved = (items: PaperRef[]): PaperRef[] => {
+        const next: PaperRef[] = [];
+        for (const item of items) {
+          const ref = item.paper === key ? { paper: key, gsm: saved.gsm } : item;
+          if (!next.some((kept) => sameRef(kept, ref))) next.push(ref);
+        }
+        return next;
+      };
+      this.favorites = moved(this.favorites);
+      this.recents = moved(this.recents);
+    }
     const rest = this.papers.filter((paper) => paper.id !== saved.id);
     // 저장소와 같은 차례다. 이름, 평량의 순서다.
     this.papers = [...rest, saved].sort(
