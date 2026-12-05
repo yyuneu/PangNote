@@ -1049,8 +1049,11 @@ fn resize_on_monitor(window: &WebviewWindow, size: PhysicalSize<u32>) -> tauri::
     };
     let area = monitor.work_area();
     let position = window.outer_position()?;
-    let x = slide_into(position.x, size.width, area.position.x, area.size.width);
-    let y = slide_into(position.y, size.height, area.position.y, area.size.height);
+    // 바깥 위치는 보이지 않는 크기 조절 테두리까지 포함한다. 같은 기준인 바깥 크기로 계산한다.
+    let outer = window.outer_size()?;
+    let (width, height) = (outer.width.max(size.width), outer.height.max(size.height));
+    let x = slide_into(position.x, width, area.position.x, area.size.width);
+    let y = slide_into(position.y, height, area.position.y, area.size.height);
     if (x, y) != (position.x, position.y) {
         window.set_position(PhysicalPosition::new(x, y))?;
     }
