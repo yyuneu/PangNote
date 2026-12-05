@@ -26,6 +26,8 @@ pub const NOTE_WINDOW_PREFIX: &str = "note-";
 const NOTES_CHANGED: &str = "notes-changed";
 /// 메모의 색상이 바뀌었음을 모든 창에 알리는 이벤트다.
 const NOTE_COLOR_CHANGED: &str = "note-color-changed";
+/// 메모의 글꼴이 바뀌었음을 모든 창에 알리는 이벤트다. 같은 메모를 보여 주는 창이 본문의 글꼴을 맞춘다.
+const NOTE_FONT_CHANGED: &str = "note-font-changed";
 /// 백업으로 되돌렸음을 메모 관리 창에 알리는 이벤트다. 메모 관리 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
 /// 메모 창이 새로 열렸음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
@@ -68,6 +70,14 @@ fn reveal_later(window: WebviewWindow) {
 struct NoteColorChanged<'a> {
     id: &'a str,
     color: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NoteFontChanged<'a> {
+    id: &'a str,
+    /// 기본 글꼴이면 `None`이다.
+    font: Option<&'a str>,
 }
 
 /// 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다.
@@ -313,6 +323,35 @@ pub async fn set_note_color(
         },
     );
     Ok(())
+}
+
+/// 메모 본문의 글꼴을 바꾼다. `font`가 없으면 기본 글꼴로 되돌린다. 문서 내용은 건드리지 않는다.
+#[tauri::command]
+pub async fn set_note_font(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+    font: Option<String>,
+) -> Result<(), StorageError> {
+    let font = storage.set_note_font(id.clone(), font).await?;
+    // 같은 메모를 보여 주는 다른 창이 글꼴을 맞추도록 알린다. 전송 실패는 무시한다.
+    let _ = app.emit(
+        NOTE_FONT_CHANGED,
+        NoteFontChanged {
+            id: &id,
+            font: font.as_deref(),
+        },
+    );
+    Ok(())
+}
+
+/// Windows에 설치된 글꼴의 목록이다. 글꼴이 많으면 시간이 걸리므로 화면과 저장을 막지 않는 별도 스레드에서 읽는다.
+#[tauri::command]
+pub async fn list_fonts() -> Result<Vec<crate::fonts::FontFamily>, StorageError> {
+    tauri::async_runtime::spawn_blocking(crate::fonts::list)
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
 }
 
 /// 메모를 휴지통으로 옮긴다. 독립 창에서 편집 중인 메모는 옮기지 않는다.
