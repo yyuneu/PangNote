@@ -5,10 +5,17 @@
   import Plus from "@lucide/svelte/icons/plus";
   import { onDestroy } from "svelte";
 
-  import { CUSTOM_COLORS, NOTE_COLOR_NAMES, PRESET_COLORS, type CustomColor, type NoteColor } from "../ipc/notes";
+  import {
+    CUSTOM_COLORS,
+    NOTE_COLOR_NAMES,
+    NOTE_PRESET_COLORS,
+    PRESET_COLORS,
+    type CustomColor,
+    type NoteColor,
+  } from "../ipc/notes";
   import { expand, popIn } from "../motion/transitions";
   import { currentTheme, onThemeChange, saveTheme } from "../theme/store";
-  import { noteColors, type ThemeColors } from "../theme/theme";
+  import { defaultColors, noteColors, type ThemeColors } from "../theme/theme";
   import ThemeColorEditor from "./ThemeColorEditor.svelte";
 
   let {
@@ -20,7 +27,7 @@
     value: NoteColor;
     onselect: (color: NoteColor) => void;
     disabled?: boolean;
-    /** 내 색 칸을 보이고, 고른 색의 바탕색·강조색을 직접 바꿀 수 있게 한다. 폴더처럼 기본 색만 받는 곳에서는 끈다. */
+    /** 내 색 칸을 보이고, 고른 색의 바탕색·강조색을 직접 바꿀 수 있게 한다. 폴더처럼 처음부터 있던 기본 색만 받는 곳에서는 끈다. */
     customizable?: boolean;
   } = $props();
 
@@ -34,6 +41,8 @@
 
   /** 색이 들어 있는 내 색 칸이다. */
   const filled = $derived(themeVersion >= 0 ? CUSTOM_COLORS.filter((slot) => currentTheme().notes[slot]) : []);
+  /** 윗줄에 보일 기본 색이다. 메모는 일곱 가지, 폴더는 여섯 가지다. */
+  const presets = $derived<readonly NoteColor[]>(customizable ? NOTE_PRESET_COLORS : PRESET_COLORS);
   /** 둘째 줄에 보일 칸이다. 빈칸까지 여섯 칸을 모두 보인다. */
   const customSlots = $derived(customizable ? CUSTOM_COLORS : []);
 
@@ -48,8 +57,8 @@
     try {
       const base = currentTheme();
       const { background } = noteColors(base, value);
-      // 직접 정한 강조색과 글자색만 옮긴다. 자동인 값은 새 칸에서도 자동이다.
-      const { accent, text } = base.notes[value] ?? {};
+      // 정해 둔 강조색과 글자색만 옮긴다. 자동인 값은 새 칸에서도 자동이다.
+      const { accent, text } = base.notes[value] ?? defaultColors(value);
       const colors: ThemeColors = { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) };
       await saveTheme({ ...base, notes: { ...base.notes, [slot]: colors } });
       onselect(slot);
@@ -82,13 +91,13 @@
 {/snippet}
 
 <!-- 메모 색상 선택이다. 윗줄은 기본 색, 아랫줄은 내가 만든 색이다. 선택된 색상에 체크 표시가 붙는다. -->
-<div class="swatches" role="group" aria-label="기본 색">
-  {#each PRESET_COLORS as color (color)}
+<div class="swatches" role="group" aria-label="기본 색" style:--columns={presets.length}>
+  {#each presets as color (color)}
     {@render swatch(color)}
   {/each}
 </div>
 {#if customSlots.length > 0}
-  <div class="swatches" role="group" aria-label="내 색">
+  <div class="swatches" role="group" aria-label="내 색" style:--columns={presets.length}>
     {#each customSlots as slot (slot)}
       {#if filled.includes(slot)}
         {@render swatch(slot)}
@@ -149,10 +158,11 @@
 {/if}
 
 <style>
-  /* 여섯 칸이 줄을 가득 채운다. 색 편집 영역을 펼쳐도 메뉴의 폭이 바뀌지 않게 같은 폭으로 둔다. */
+  /* 기본 색의 수만큼 칸을 나눠 줄을 가득 채운다. 내 색의 줄도 같은 수로 나눠 칸의 크기와 자리를 맞춘다.
+     색 편집 영역을 펼쳐도 메뉴의 폭이 바뀌지 않게 같은 폭으로 둔다. */
   .swatches {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(var(--columns, 6), 1fr);
     gap: 6px;
     box-sizing: border-box;
     width: 250px;

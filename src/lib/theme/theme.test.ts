@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { CUSTOM_COLORS, NOTE_COLORS, PRESET_COLORS } from "../ipc/notes";
+import { CUSTOM_COLORS, NOTE_COLORS, NOTE_PRESET_COLORS, PRESET_COLORS } from "../ipc/notes";
 import { contrast, ensureContrast, isDark, mix, normalizeHex, typedHex } from "./color";
 import {
   APP_SAVED_LIMIT,
   appTokens,
   autoText,
+  defaultColors,
   EMPTY_THEME,
   NOTE_PRESETS,
   noteColors,
@@ -80,6 +81,33 @@ describe("메모 색", () => {
     expect(tokens["--note-body"]).toBe("#f5d5ce");
     expect(tokens["--pn-text"]).toBe("#3e3a39");
     expect(tokens["--pn-text-done"]).toBe("#888888");
+  });
+
+  it("화이트 블루는 일곱째 기본 색이고 정해 둔 파란 강조색을 쓴다", () => {
+    expect(NOTE_PRESET_COLORS).toEqual([...PRESET_COLORS, "whiteblue"]);
+    expect(defaultColors("whiteblue")).toEqual(WHITE_BLUE);
+    expect(noteColors(EMPTY_THEME, "whiteblue")).toMatchObject({ background: "#f0f0f0", accent: "#0068b7" });
+    const css = themeCss(EMPTY_THEME);
+    expect(css).toContain(`[data-note-color="whiteblue"]{`);
+    expect(css).toContain("--pn-accent:#0068b7");
+    // 나머지 기본 색은 강조색을 바탕색에서 만든다.
+    for (const color of PRESET_COLORS) expect(defaultColors(color)).toEqual({ background: NOTE_PRESETS[color] });
+  });
+
+  it("화이트 블루도 바꾼 값이 기본값보다 먼저이고 강조색을 비우면 바탕색에서 만든다", () => {
+    const settings = { ...EMPTY_THEME, notes: { whiteblue: { background: "#ffffff" } } };
+    const colors = noteColors(settings, "whiteblue");
+    expect(colors.background).toBe("#ffffff");
+    expect(colors.accent).not.toBe("#0068b7");
+  });
+
+  it("화이트 블루의 글자, 강조색, 단추는 읽힌다", () => {
+    const tokens = noteTokens(WHITE_BLUE);
+    expect(contrast(tokens["--pn-text"], "#f0f0f0")).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(tokens["--pn-accent"], "#f0f0f0")).toBeGreaterThanOrEqual(3);
+    expect(contrast(tokens["--pn-on-accent"], tokens["--pn-accent"])).toBeGreaterThanOrEqual(3);
+    expect(contrast(tokens["--pn-text"], tokens["--note-hover"])).toBeGreaterThanOrEqual(3);
+    expect(contrast(tokens["--pn-text"], tokens["--note-pressed"])).toBeGreaterThanOrEqual(3);
   });
 
   it("메모 색 위의 단추는 올리거나 켜면 메모 색보다 진해지고 아이콘이 보인다", () => {
@@ -189,9 +217,9 @@ describe("앱 색으로 담아 둔 내 색", () => {
 });
 
 describe("위젯의 기본 색", () => {
-  it("메모의 기본 색 여섯 가지와 화이트 블루로 일곱 가지다", () => {
+  it("메모의 기본 색 일곱 가지와 같고 차례도 같다", () => {
     const presets = widgetPresets(EMPTY_THEME);
-    expect(presets.map((preset) => preset.id)).toEqual([...PRESET_COLORS, "white-blue"]);
+    expect(presets.map((preset) => preset.id)).toEqual([...NOTE_PRESET_COLORS]);
     for (const color of PRESET_COLORS) {
       expect(presets.find((preset) => preset.id === color)?.colors).toEqual({ background: NOTE_PRESETS[color] });
     }
@@ -205,6 +233,9 @@ describe("위젯의 기본 색", () => {
     expect(presets).toHaveLength(7);
     expect(presets.find((preset) => preset.id === "rose")?.colors).toEqual(changed);
     expect(presets.find((preset) => preset.id === "sage")?.colors).toEqual({ background: NOTE_PRESETS.sage });
+    // 메모의 화이트 블루를 바꾸면 위젯의 일곱째 색도 바꾼 값이다.
+    const blue = { background: "#ffffff", accent: "#123456" };
+    expect(widgetPresets({ ...EMPTY_THEME, notes: { whiteblue: blue } })[6].colors).toEqual(blue);
   });
 
   it("색을 따로 정하기 시작할 때는 앱의 색에서 출발한다", () => {

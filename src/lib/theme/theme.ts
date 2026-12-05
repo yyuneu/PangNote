@@ -1,7 +1,7 @@
 /**
  * 테마다. 메모 색과 앱 화면의 색을 정하고, 바탕색·강조색·글자색에서 나머지 색을 만들어 CSS 변수로 입힌다.
  *
- * - 메모 색: 기본 색 여섯 가지와 사용자가 만든 "내 색" 여섯 칸이다. 각 색에 바탕색, 강조색, 글자색을 지정할 수 있다.
+ * - 메모 색: 기본 색 일곱 가지와 사용자가 만든 "내 색" 여섯 칸이다. 각 색에 바탕색, 강조색, 글자색을 지정할 수 있다.
  *   메모에는 색 이름(`lavender`, `custom1` 등)만 저장하므로 DB 구조가 바뀌지 않고, 색을 바꾸면 그 색을 쓰는 모든 메모가 바뀐다.
  *   메모 색은 바탕화면의 메모 창, 색 점, 색 버튼에 쓴다. 메모 관리 창의 편집 영역은 앱 색을 따른다.
  * - 앱 색: 메모 관리 창의 사이드바, 목록, 편집 영역, 제목 표시줄, 버튼, 메뉴의 색이다. 지정하지 않으면 원래 디자인을 그대로 쓴다.
@@ -14,7 +14,7 @@ import {
   isCustomColor,
   NOTE_COLOR_NAMES,
   NOTE_COLORS,
-  PRESET_COLORS,
+  NOTE_PRESET_COLORS,
   type NoteColor,
   type PresetColor,
 } from "../ipc/notes";
@@ -38,9 +38,21 @@ export const NOTE_PRESETS: Record<PresetColor, string> = {
   white: "#e6dbd1",
 };
 
-/** 색의 기본 바탕색이다. 내 색 칸은 기본값이 없다. 지워진 칸을 쓰는 메모는 라벤더로 보인다. */
+/**
+ * 화이트 블루다. 밝은 회색 바탕에 파란 강조색을 쓴다. 메모의 일곱째 기본 색이다.
+ * 위의 여섯 색과 달리 강조색을 바탕색에서 만들지 않고 정해 둔다.
+ */
+export const WHITE_BLUE: ThemeColors = { background: "#f0f0f0", accent: "#0068b7" };
+
+/** 색의 기본값이다. 내 색 칸은 기본값이 없다. 지워진 칸을 쓰는 메모는 라벤더로 보인다. */
+export function defaultColors(color: NoteColor): ThemeColors {
+  if (color === "whiteblue") return { ...WHITE_BLUE };
+  return { background: isCustomColor(color) ? NOTE_PRESETS.lavender : NOTE_PRESETS[color] };
+}
+
+/** 색의 기본 바탕색이다. */
 export function defaultBackground(color: NoteColor): string {
-  return isCustomColor(color) ? NOTE_PRESETS.lavender : NOTE_PRESETS[color];
+  return defaultColors(color).background;
 }
 
 const NOTE_TEXT = "#3e3a39";
@@ -224,9 +236,9 @@ export function sameColors(first: ThemeColors, second: ThemeColors): boolean {
 
 /** 메모 색의 실제 값(바탕색, 강조색, 글자색)이다. 바꾸지 않았으면 기본 색이다. */
 export function noteColors(settings: ThemeSettings, color: NoteColor): Required<ThemeColors> {
-  const custom = settings.notes[color];
-  const background = normalizeHex(custom?.background ?? "") ?? defaultBackground(color);
-  const tokens = noteTokens({ background, accent: custom?.accent, text: custom?.text });
+  const colors = settings.notes[color] ?? defaultColors(color);
+  const background = normalizeHex(colors.background) ?? defaultBackground(color);
+  const tokens = noteTokens({ ...colors, background });
   return { background, accent: tokens["--pn-accent"], text: tokens["--pn-text"] };
 }
 
@@ -245,22 +257,16 @@ export interface WidgetPreset {
   colors: ThemeColors;
 }
 
-/** 흰 카드에 파란 강조색을 쓰는 색이다. 메모의 기본 색에는 없고 위젯의 기본 색에만 있다. */
-export const WHITE_BLUE: ThemeColors = { background: "#f0f0f0", accent: "#0068b7" };
-
 /**
- * 위젯의 기본 색 일곱 가지다. 메모의 기본 색 여섯 가지와 화이트 블루다.
- * 메모의 기본 색은 사용자가 바꿨으면 바꾼 값을 쓴다. 메모의 색 메뉴에 보이는 색과 같다.
+ * 위젯의 기본 색 일곱 가지다. 메모의 기본 색과 같은 색이고 차례도 같다.
+ * 사용자가 메모의 기본 색을 바꿨으면 바꾼 값을 쓴다. 메모의 색 메뉴에 보이는 색과 같다.
  */
 export function widgetPresets(settings: ThemeSettings): WidgetPreset[] {
-  return [
-    ...PRESET_COLORS.map((color) => ({
-      id: color,
-      label: NOTE_COLOR_NAMES[color],
-      colors: settings.notes[color] ?? { background: NOTE_PRESETS[color] },
-    })),
-    { id: "white-blue", label: "화이트 블루", colors: { ...WHITE_BLUE } },
-  ];
+  return NOTE_PRESET_COLORS.map((color) => ({
+    id: color,
+    label: NOTE_COLOR_NAMES[color],
+    colors: settings.notes[color] ?? defaultColors(color),
+  }));
 }
 
 /**
@@ -269,11 +275,7 @@ export function widgetPresets(settings: ThemeSettings): WidgetPreset[] {
  */
 export function themeCss(settings: ThemeSettings): string {
   const parts = NOTE_COLORS.map((color) => {
-    const custom = settings.notes[color];
-    return block(
-      `[data-note-color="${color}"]`,
-      noteTokens({ background: custom?.background ?? defaultBackground(color), accent: custom?.accent, text: custom?.text }),
-    );
+    return block(`[data-note-color="${color}"]`, noteTokens(settings.notes[color] ?? defaultColors(color)));
   });
   if (settings.app) parts.unshift(block(":root", appTokens(settings.app)));
   return parts.join("\n");
