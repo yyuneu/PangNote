@@ -5,6 +5,7 @@
  *   메모에는 색 이름(`lavender`, `custom1` 등)만 저장하므로 DB 구조가 바뀌지 않고, 색을 바꾸면 그 색을 쓰는 모든 메모가 바뀐다.
  *   메모 색은 바탕화면의 메모 창, 색 점, 색 버튼에 쓴다. 메모 관리 창의 편집 영역은 앱 색을 따른다.
  * - 앱 색: 메모 관리 창의 사이드바, 목록, 편집 영역, 제목 표시줄, 버튼, 메뉴의 색이다. 지정하지 않으면 원래 디자인을 그대로 쓴다.
+ *   직접 만든 앱 색은 "내 색" 여섯 칸에 담아 두고 다시 고를 수 있다. 담아 둔 색은 고르기 전에는 화면에 쓰이지 않는다.
  *
  * 개별 화면은 색을 직접 쓰지 않고 이 변수만 쓴다. 오류·위험 색(`--pn-danger`)은 테마와 관계없이 그대로다.
  */
@@ -161,9 +162,37 @@ export interface ThemeSettings {
   notes: Partial<Record<NoteColor, ThemeColors>>;
   /** 사용자가 바꾼 앱 색이다. 없으면 원래 디자인이다. */
   app: ThemeColors | null;
+  /** 앱 색으로 담아 둔 내 색이다. 칸의 차례대로이고 빈칸은 `null`이다. 끝의 빈칸은 두지 않는다. */
+  saved: (ThemeColors | null)[];
 }
 
-export const EMPTY_THEME: ThemeSettings = { notes: {}, app: null };
+/** 앱 색으로 담아 둘 수 있는 내 색 칸의 수다. 메모의 내 색 칸과 같다. */
+export const APP_SAVED_LIMIT = 6;
+
+/** 내 색의 한 칸을 바꾼 목록이다. `null`을 주면 칸을 비운다. 다른 칸의 자리는 그대로다. */
+export function withSaved(
+  saved: readonly (ThemeColors | null)[],
+  index: number,
+  colors: ThemeColors | null,
+): (ThemeColors | null)[] {
+  if (index < 0 || index >= APP_SAVED_LIMIT) return [...saved];
+  const next = Array.from({ length: Math.max(saved.length, index + 1) }, (_, at) =>
+    at === index ? colors : (saved[at] ?? null),
+  );
+  while (next.length > 0 && next[next.length - 1] === null) next.pop();
+  return next;
+}
+
+export const EMPTY_THEME: ThemeSettings = { notes: {}, app: null, saved: [] };
+
+/** 두 색이 같은 값인지 여부다. 비워 둔 강조색과 글자색은 비워 둔 것끼리만 같다. */
+export function sameColors(first: ThemeColors, second: ThemeColors): boolean {
+  return (
+    first.background === second.background &&
+    (first.accent ?? null) === (second.accent ?? null) &&
+    (first.text ?? null) === (second.text ?? null)
+  );
+}
 
 /** 메모 색의 실제 값(바탕색, 강조색, 글자색)이다. 바꾸지 않았으면 기본 색이다. */
 export function noteColors(settings: ThemeSettings, color: NoteColor): Required<ThemeColors> {
@@ -190,7 +219,11 @@ export function themeCss(settings: ThemeSettings): string {
 }
 
 /** 설정 값을 읽어 올바른 색만 남긴다. 손상된 값은 무시하고 기본 색을 쓴다. */
-export function parseTheme(notesJson: string | null, appJson: string | null): ThemeSettings {
+export function parseTheme(
+  notesJson: string | null,
+  appJson: string | null,
+  savedJson: string | null = null,
+): ThemeSettings {
   const clean = (value: unknown): ThemeColors | null => {
     if (typeof value !== "object" || value === null) return null;
     const { background, accent, text } = value as Record<string, unknown>;
@@ -219,5 +252,17 @@ export function parseTheme(notesJson: string | null, appJson: string | null): Th
   } catch {
     app = null;
   }
-  return { notes, app };
+  // 담아 둔 색은 칸의 자리를 지키며 읽는다. 올바르지 않거나 앞 칸과 같은 색은 빈칸으로 둔다.
+  const saved: (ThemeColors | null)[] = [];
+  try {
+    const parsed: unknown = savedJson ? JSON.parse(savedJson) : [];
+    for (const item of (Array.isArray(parsed) ? parsed : []).slice(0, APP_SAVED_LIMIT)) {
+      const value = clean(item);
+      saved.push(value && !saved.some((kept) => kept !== null && sameColors(kept, value)) ? value : null);
+    }
+    while (saved.length > 0 && saved[saved.length - 1] === null) saved.pop();
+  } catch {
+    saved.length = 0;
+  }
+  return { notes, app, saved };
 }

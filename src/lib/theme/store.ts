@@ -12,6 +12,7 @@ import { EMPTY_THEME, parseTheme, themeCss, type ThemeSettings } from "./theme";
 
 const NOTES_KEY = "theme.notes";
 const APP_KEY = "theme.app";
+const SAVED_KEY = "theme.app.saved";
 const CHANGED_EVENT = "theme-changed";
 
 let current: ThemeSettings = EMPTY_THEME;
@@ -64,8 +65,8 @@ function commit(settings: ThemeSettings): void {
 export async function loadTheme(): Promise<ThemeSettings> {
   let next = EMPTY_THEME;
   try {
-    const [notes, app] = await Promise.all([getSetting(NOTES_KEY), getSetting(APP_KEY)]);
-    next = parseTheme(notes, app);
+    const [notes, app, saved] = await Promise.all([getSetting(NOTES_KEY), getSetting(APP_KEY), getSetting(SAVED_KEY)]);
+    next = parseTheme(notes, app, saved);
   } catch {
     // 읽지 못하면 기본 테마다
   }
@@ -78,10 +79,13 @@ export async function loadTheme(): Promise<ThemeSettings> {
 export async function saveTheme(settings: ThemeSettings): Promise<void> {
   const notes = JSON.stringify(settings.notes);
   const app = settings.app ? JSON.stringify(settings.app) : "";
+  const saved = settings.saved.length > 0 ? JSON.stringify(settings.saved) : "";
   await setSetting(NOTES_KEY, notes);
   await setSetting(APP_KEY, app);
+  // 담아 둔 색은 바뀌었을 때만 쓴다. 메모 색이나 앱 색만 바꿀 때 쓰기가 늘지 않는다.
+  if (JSON.stringify(current.saved) !== JSON.stringify(settings.saved)) await setSetting(SAVED_KEY, saved);
   // 저장한 글을 다시 읽은 모양으로 둔다. 변경 알림을 받아 다시 읽었을 때 같은 테마로 알아본다.
-  commit(parseTheme(notes, app));
+  commit(parseTheme(notes, app, saved));
   loaded = true;
   await emit(CHANGED_EVENT);
 }
