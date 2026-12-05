@@ -334,6 +334,10 @@ export interface TaskbarPolicy {
   /** 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. */
   calendar: boolean;
   grouping: TaskbarGrouping;
+  /** 앱 아이콘을 앱 테마의 색으로 그리는지 여부다. 끄면 원래 색으로 그린다. */
+  themeIcon: boolean;
+  /** 메모 창 아이콘을 메모의 색으로 그리는지 여부다. 끄면 메모 창이라는 종류의 아이콘으로 그린다. */
+  noteIcon: boolean;
 }
 
 export function getTaskbarPolicy(): Promise<TaskbarPolicy> {
