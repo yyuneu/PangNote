@@ -16,6 +16,10 @@ import { slideFrom, springPop } from "../motion/transitions";
 
 /** 체크박스와 마감일을 가질 수 있는 노드 유형이다. */
 const META_NODE = "paragraph";
+/** 체크박스나 마감일이 있는 문단의 바깥 요소에 붙는 클래스다. */
+export const META_BLOCK_CLASS = "pn-block";
+/** 그 문단에서 본문이 들어가는 요소에 붙는 클래스다. */
+export const META_CONTENT_CLASS = "pn-content";
 
 /**
  * 문단의 체크박스 상태다.
@@ -159,14 +163,14 @@ class MetaParagraphView implements NodeView {
     }
 
     this.dom = document.createElement("div");
-    this.dom.className = "pn-block";
+    this.dom.className = META_BLOCK_CLASS;
     this.gutter = document.createElement("span");
     this.gutter.className = "pn-gutter";
     this.gutter.contentEditable = "false";
     this.trail = document.createElement("span");
     this.trail.className = "pn-trail";
     this.trail.contentEditable = "false";
-    this.contentDOM.className = "pn-content";
+    this.contentDOM.className = META_CONTENT_CLASS;
     this.dom.append(this.gutter, this.contentDOM, this.trail);
     this.render();
     this.registry.add(this);
