@@ -87,7 +87,7 @@
   /** 사용법 안내를 한 번이라도 보았는지 기록하는 설정 키다. */
   const HELP_SEEN_KEY = "help.seen";
   /** 휴지통에 있던 메모를 보관하고 있다는 안내를 보았는지 기록하는 설정 키다. */
-  const KEPT_NOTICE_KEY = "deleted.keptNotice";
+  const KEPT_NOTICE_KEY = "deleted.kept-notice";
   /** 지운 뒤에 실행 취소를 받는 시간이다. 지나도 메모는 보관 기간 동안 남아 있고 설정에서 되돌릴 수 있다. */
   const UNDO_DURATION = 8000;
   /** 되돌렸다는 안내가 보이는 시간이다. */
