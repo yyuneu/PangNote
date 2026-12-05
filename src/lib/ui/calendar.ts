@@ -134,3 +134,41 @@ export function fullDayLabel(date: DateString): string {
 export function monthLabel({ year, month }: YearMonth): string {
   return `${year}년 ${month}월`;
 }
+
+/** 달만 쓴다. 작은 달력의 머리글이다. 예: 12월 */
+export function shortMonthLabel(date: DateString): string {
+  return `${Number(date.split("-")[1])}월`;
+}
+
+/** 날짜를 짧게 쓴다. 예: 12.18 금 */
+export function shortDayLabel(date: DateString): string {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}.${day} ${WEEKDAY_LABELS[weekdayOf(date)]}`;
+}
+
+/**
+ * 달력에서 키로 옮겨 갈 날짜다. 방향키는 하루와 한 주, Home과 End는 그 주의 처음과 끝,
+ * PageUp과 PageDown은 한 달(Shift를 누르면 한 해)이다. 옮기는 키가 아니면 `null`이다.
+ */
+export function dateAfterKey(key: string, shift: boolean, date: DateString, weekStart: WeekStart = 0): DateString | null {
+  switch (key) {
+    case "ArrowLeft":
+      return addDays(date, -1);
+    case "ArrowRight":
+      return addDays(date, 1);
+    case "ArrowUp":
+      return addDays(date, -7);
+    case "ArrowDown":
+      return addDays(date, 7);
+    case "Home":
+      return startOfWeek(date, weekStart);
+    case "End":
+      return addDays(startOfWeek(date, weekStart), 6);
+    case "PageUp":
+      return shiftMonths(date, shift ? -12 : -1);
+    case "PageDown":
+      return shiftMonths(date, shift ? 12 : 1);
+    default:
+      return null;
+  }
+}

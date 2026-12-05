@@ -1,0 +1,118 @@
+import { listen } from "@tauri-apps/api/event";
+
+import { msUntilNextLocalMidnight, todayLocal, type DateString } from "../editor/dday";
+import { CALENDAR_CHANGED, listCalendar, setTaskDone, type CalendarItem } from "../ipc/calendar";
+import { describeError } from "../ipc/notes";
+import { groupByDate, withTaskDone } from "./items";
+
+/** 연달아 온 변경 알림을 한 번의 조회로 모으는 시간이다. */
+const RELOAD_DELAY = 120;
+
+/**
+ * 캘린더 화면과 캘린더 위젯이 함께 쓰는 조회 상태다. 기간의 항목, 오늘 날짜, 오류를 쥐고 있다.
+ * 화면은 보이는 기간만 알려 주고, 변경 알림과 자정을 따라 다시 읽는 일은 여기에서 한다.
+ */
+export class CalendarData {
+  today = $state<DateString>(todayLocal());
+  items = $state<CalendarItem[]>([]);
+  /** 조회하지 못한 사유다. 다음 조회가 되면 지운다. */
+  loadError = $state<string | null>(null);
+  /** 바꾸거나 더하지 못한 사유다. 뒤따르는 조회가 지우지 않도록 따로 둔다. 다음 동작이 되면 지운다. */
+  actionError = $state<string | null>(null);
+
+  readonly byDate = $derived(groupByDate(this.items));
+  readonly error = $derived(this.actionError ?? this.loadError);
+
+  #from: DateString | null = null;
+  #to: DateString | null = null;
+  /** 조회가 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
+  #token = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 보이는 기간을 정한다. 기간이 바뀌었을 때만 조회한다. 새 결과가 올 때까지 이전 항목을 그대로 둔다. */
+  setRange(from: DateString, to: DateString): void {
+    if (from === this.#from && to === this.#to) return;
+    this.#from = from;
+    this.#to = to;
+    void this.load();
+  }
+
+  async load(): Promise<void> {
+    if (this.#from === null || this.#to === null) return;
+    const token = ++this.#token;
+    try {
+      const list = await listCalendar(this.#from, this.#to);
+      if (token !== this.#token) return;
+      this.items = list;
+      this.loadError = null;
+    } catch (cause) {
+      if (token === this.#token) this.loadError = describeError(cause);
+    }
+  }
+
+  readonly scheduleReload = (): void => {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.load(), RELOAD_DELAY);
+  };
+
+  /** 할 일을 끝냈는지 바꾼다. 화면에 먼저 보이고, 저장하지 못하면 되돌린다. */
+  async toggleTask(item: CalendarItem): Promise<void> {
+    if (item.noteId === null || item.blockId === null || item.done === null) return;
+    const { noteId, blockId } = item;
+    const done = !item.done;
+    // 진행 중이던 조회의 옛 결과가 이 변경을 덮지 않게 버린다.
+    this.#token += 1;
+    this.items = withTaskDone(this.items, noteId, blockId, done);
+    try {
+      await setTaskDone(noteId, blockId, done);
+      this.actionError = null;
+    } catch (cause) {
+      this.items = withTaskDone(this.items, noteId, blockId, !done);
+      this.actionError = describeError(cause);
+    }
+    this.scheduleReload();
+  }
+
+  /** 날짜가 바뀌었으면 오늘을 옮긴다. */
+  readonly refreshToday = (): void => {
+    const now = todayLocal();
+    if (now !== this.today) this.today = now;
+  };
+
+  /**
+   * 화면에 붙어 있는 동안 변경 알림과 날짜가 바뀌는 때를 따라간다. 화면이 생길 때 부르고,
+   * 돌려받은 함수로 정리한다.
+   */
+  mount(): () => void {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    let midnightTimer: ReturnType<typeof setTimeout>;
+
+    void listen(CALENDAR_CHANGED, this.scheduleReload)
+      .then((stop) => {
+        if (disposed) stop();
+        else stopListening = stop;
+      })
+      .catch(() => {
+        // 알림을 받을 수 없는 환경에서는 이 화면에서 바꾼 것만 다시 읽는다
+      });
+
+    const scheduleMidnight = (): void => {
+      midnightTimer = setTimeout(() => {
+        this.refreshToday();
+        scheduleMidnight();
+      }, msUntilNextLocalMidnight() + 500);
+    };
+    scheduleMidnight();
+    // 절전에서 돌아오면 타이머가 늦을 수 있으므로 창을 다시 볼 때도 확인한다.
+    window.addEventListener("focus", this.refreshToday);
+
+    return () => {
+      disposed = true;
+      stopListening?.();
+      clearTimeout(midnightTimer);
+      clearTimeout(this.#timer);
+      window.removeEventListener("focus", this.refreshToday);
+    };
+  }
+}

@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   addMonths,
+  dateAfterKey,
   dayLabel,
   fullDayLabel,
   monthGrid,
   monthLabel,
   shiftMonths,
+  shortDayLabel,
+  shortMonthLabel,
   startOfWeek,
   toDateString,
   weekdayOf,
@@ -147,5 +150,46 @@ describe("dayLabel", () => {
     expect(dayLabel("2026-12-18")).toBe("12월 18일 (금)");
     expect(dayLabel("2027-01-03")).toBe("1월 3일 (일)");
     expect(fullDayLabel("2026-12-18")).toBe("2026년 12월 18일 (금)");
+  });
+});
+
+describe("짧은 날짜 표기", () => {
+  it("달만 쓴다", () => {
+    expect(shortMonthLabel("2026-12-18")).toBe("12월");
+    expect(shortMonthLabel("2027-03-01")).toBe("3월");
+  });
+
+  it("월과 일, 요일을 쓴다", () => {
+    expect(shortDayLabel("2026-12-18")).toBe("12.18 금");
+    expect(shortDayLabel("2027-03-07")).toBe("3.7 일");
+  });
+});
+
+describe("dateAfterKey", () => {
+  it("방향키는 하루와 한 주를 옮긴다", () => {
+    expect(dateAfterKey("ArrowLeft", false, "2026-12-01")).toBe("2026-11-30");
+    expect(dateAfterKey("ArrowRight", false, "2026-12-31")).toBe("2027-01-01");
+    expect(dateAfterKey("ArrowUp", false, "2026-12-18")).toBe("2026-12-11");
+    expect(dateAfterKey("ArrowDown", false, "2026-12-18")).toBe("2026-12-25");
+  });
+
+  it("Home과 End는 주의 시작 요일에 맞춘 처음과 끝이다", () => {
+    // 2026년 12월 18일은 금요일이다
+    expect(dateAfterKey("Home", false, "2026-12-18", 1)).toBe("2026-12-14");
+    expect(dateAfterKey("End", false, "2026-12-18", 1)).toBe("2026-12-20");
+    expect(dateAfterKey("Home", false, "2026-12-18", 0)).toBe("2026-12-13");
+    expect(dateAfterKey("End", false, "2026-12-18", 0)).toBe("2026-12-19");
+  });
+
+  it("PageUp과 PageDown은 한 달, Shift를 누르면 한 해를 옮긴다", () => {
+    expect(dateAfterKey("PageUp", false, "2026-12-18")).toBe("2026-11-18");
+    expect(dateAfterKey("PageDown", false, "2027-01-31")).toBe("2027-02-28");
+    expect(dateAfterKey("PageUp", true, "2026-12-18")).toBe("2025-12-18");
+    expect(dateAfterKey("PageDown", true, "2026-12-18")).toBe("2027-12-18");
+  });
+
+  it("옮기는 키가 아니면 null이다", () => {
+    expect(dateAfterKey("Enter", false, "2026-12-18")).toBeNull();
+    expect(dateAfterKey("a", false, "2026-12-18")).toBeNull();
   });
 });
