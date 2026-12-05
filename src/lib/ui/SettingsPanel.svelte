@@ -13,15 +13,19 @@
   import {
     appInfo,
     createBackup,
+    deletedNotes,
     describeError,
     getAutostart,
     getTaskbarPolicy,
     listBackups,
+    purgeDeletedNotes,
     restoreBackup,
+    restoreDeletedNotes,
     setAutostart,
     setTaskbarPolicy,
     type AppInfo,
     type BackupInfo,
+    type DeletedNotes,
     type TaskbarGrouping,
     type TaskbarPolicy,
   } from "../ipc/notes";
@@ -67,6 +71,10 @@
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let restoreTarget = $state<BackupInfo | null>(null);
+  /** 보관 중인 지운 메모의 수다. */
+  let deleted = $state<DeletedNotes | null>(null);
+  /** 보관 중인 지운 메모를 완전히 지울지 묻고 있는지다. */
+  let purgeAsking = $state(false);
   /** 라이선스 문안이다. 길어서 "라이선스 보기"를 누를 때 불러온다. 구분선 단위로 나누어 화면 밖은 그리지 않는다. */
   let licenseBlocks = $state<string[] | null>(null);
   let licenseOpen = $state(false);
@@ -177,9 +185,44 @@
     }
   }
 
+  /** 보관 중인 지운 메모를 모두 되돌린다. 메모 관리 창의 목록은 저장소의 알림을 받아 다시 읽는다. */
+  async function restoreDeleted(): Promise<void> {
+    if (working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      const count = await restoreDeletedNotes();
+      deleted = await deletedNotes();
+      message = `메모 ${count}개를 되돌렸어요.`;
+    } catch (cause) {
+      report(cause);
+    } finally {
+      working = false;
+    }
+  }
+
+  /** 보관 중인 지운 메모를 완전히 지운다. 확인 창에서 고른 뒤에만 부른다. */
+  async function purgeConfirmed(): Promise<void> {
+    purgeAsking = false;
+    if (working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      const count = await purgeDeletedNotes();
+      deleted = await deletedNotes();
+      message = `지운 메모 ${count}개를 완전히 삭제했어요.`;
+    } catch (cause) {
+      report(cause);
+    } finally {
+      working = false;
+    }
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     // 확인 창이 열려 있으면 그 창이 Esc를 받는다.
-    if (event.key === "Escape" && restoreTarget === null) {
+    if (event.key === "Escape" && restoreTarget === null && !purgeAsking) {
       event.preventDefault();
       event.stopPropagation();
       onclose();
@@ -213,6 +256,9 @@
         backups = nextBackups;
         taskbar = nextTaskbar;
       })
+      .catch(report);
+    void deletedNotes()
+      .then((next) => (deleted = next))
       .catch(report);
     return () => {
       window.removeEventListener("keydown", onKeydown, true);
@@ -409,7 +455,42 @@
               {/if}
             </div>
 
-            <div class="block" use:enter={{ index: 2 }}>
+            <!-- 휴지통 화면 대신 두는 자리다. 목록을 보여 주지 않고 한꺼번에 되돌리거나 지운다. -->
+            <div class="row deleted-row" use:enter={{ index: 2 }}>
+              <div class="label">
+                <strong>지운 메모</strong>
+                <span>
+                  {#if deleted === null}
+                    불러오고 있어요.
+                  {:else if deleted.total === 0}
+                    보관 중인 메모가 없어요. 지운 메모는 {deleted.keepDays}일 동안 보관한 뒤 완전히 지워요.
+                  {:else}
+                    지운 메모 {deleted.total}개를 보관하고 있어요. 지운 지 {deleted.keepDays}일이 지나면 완전히 지워요.
+                    {#if deleted.kept > 0}
+                      이 가운데 {deleted.kept}개는 휴지통에 있던 메모라서 자동으로 지우지 않아요.
+                    {/if}
+                  {/if}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="pn-button"
+                disabled={working || deleted === null || deleted.total === 0}
+                onclick={restoreDeleted}
+              >
+                모두 되돌리기
+              </button>
+              <button
+                type="button"
+                class="pn-button purge"
+                disabled={working || deleted === null || deleted.total === 0}
+                onclick={() => (purgeAsking = true)}
+              >
+                완전히 삭제
+              </button>
+            </div>
+
+            <div class="block" use:enter={{ index: 3 }}>
               <strong class="block-title">저장 위치</strong>
               <div class="path">
                 <Folder size={16} />
@@ -467,6 +548,16 @@
     confirmLabel="되돌리기"
     onconfirm={restoreConfirmed}
     oncancel={() => (restoreTarget = null)}
+  />
+{/if}
+
+{#if purgeAsking && deleted}
+  <ConfirmDialog
+    title={`지운 메모 ${deleted.total}개를 완전히 삭제할까요?`}
+    message="보관 중인 메모가 모두 완전히 지워져요. 되돌릴 수 없어요. 지우지 않은 메모는 그대로 남아요."
+    confirmLabel="완전히 삭제"
+    onconfirm={() => void purgeConfirmed()}
+    oncancel={() => (purgeAsking = false)}
   />
 {/if}
 
@@ -691,6 +782,21 @@
     flex: none;
     height: 34px;
     padding: 0 14px;
+  }
+
+  /* 버튼 두 개가 붙어 놓인다. 목록 아래에 오므로 위에 구분선을 둔다. */
+  .deleted-row {
+    gap: 8px;
+    margin-top: 16px;
+    border-top: 1px solid var(--pn-border);
+  }
+
+  .deleted-row .label {
+    margin-right: 8px;
+  }
+
+  .purge:not(:disabled) {
+    color: var(--pn-danger);
   }
 
   .block {
