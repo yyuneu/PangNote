@@ -74,7 +74,9 @@ export type TaskChange =
   /** `due`가 `null`이면 마감일을 지운다. 문단은 메모에 남는다. */
   | { type: "due"; due: DateString | null }
   /** 메모의 끝에 할 일 문단을 더한다. */
-  | { type: "append"; title: string; due: DateString };
+  | { type: "append"; title: string; due: DateString }
+  /** 메모의 끝에 일반 문단 하나를 더한다. 줄은 문단 안의 줄바꿈으로 나뉜다. */
+  | { type: "text"; lines: string[] };
 
 /** 적용된 변경이다. `note-task-patched` 알림의 내용이기도 하다. */
 export interface TaskPatch {
@@ -137,6 +139,18 @@ export function setTaskDue(noteId: string, blockId: string, due: DateString | nu
 /** 메모의 끝에 할 일을 더한다. `noteId`가 `null`이면 새 메모를 만들어 거기에 더한다. */
 export function addTask(noteId: string | null, title: string, due: DateString): Promise<TaskPatch> {
   return invoke<TaskPatch>("change_task", { noteId, blockId: null, change: { type: "append", title, due } });
+}
+
+/** 메모에 더하는 글의 최대 줄 수와 한 줄의 최대 글자 수다. Rust와 같다. */
+export const MAX_TEXT_LINES = 40;
+export const MAX_TEXT_LINE_CHARS = 200;
+
+/**
+ * 메모의 끝에 여러 줄의 글을 일반 문단 하나로 더한다. `noteId`가 `null`이면 새 메모를 만들어 거기에 더한다.
+ * 그 메모를 편집 중인 창은 같은 변경을 자기 문서에 적용한다.
+ */
+export function addNoteText(noteId: string | null, lines: string[]): Promise<TaskPatch> {
+  return invoke<TaskPatch>("change_task", { noteId, blockId: null, change: { type: "text", lines } });
 }
 
 /** 위젯 창의 저장된 상태다. */

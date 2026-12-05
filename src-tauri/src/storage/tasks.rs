@@ -18,6 +18,9 @@ use super::notes;
 
 /// 캘린더에서 만드는 할 일 제목의 최대 글자 수다.
 const MAX_TITLE_CHARS: usize = 200;
+/// 메모에 더하는 글의 최대 줄 수와 한 줄의 최대 글자 수다.
+const MAX_TEXT_LINES: usize = 40;
+const MAX_LINE_CHARS: usize = 200;
 
 /// 기간 안의 마감일 문단이다.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +45,9 @@ pub enum TaskChange {
     Due { due: Option<String> },
     /// 메모의 끝에 할 일 문단을 더한다.
     Append { title: String, due: String },
+    /// 메모의 끝에 일반 문단 하나를 더한다. 줄은 문단 안의 줄바꿈으로 나뉜다.
+    /// 세네카 계산 내역처럼 여러 줄의 글을 메모에 넣을 때 쓴다.
+    Text { lines: Vec<String> },
 }
 
 /// 적용한 변경이다. 열려 있는 편집기가 같은 변경을 자기 문서에 적용한다.
@@ -133,9 +139,9 @@ pub fn list_range(conn: &Connection, from: &str, to: &str) -> Result<Vec<TaskRow
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// 메모의 문단 하나를 바꾸거나 메모의 끝에 할 일을 더한다. 한 트랜잭션에서 문서와 색인을 함께 고친다.
+/// 메모의 문단 하나를 바꾸거나 메모의 끝에 할 일이나 글을 더한다. 한 트랜잭션에서 문서와 색인을 함께 고친다.
 ///
-/// `note_id`가 `None`이면 새 메모를 만들어 거기에 더한다. 할 일을 더할 때만 쓸 수 있다.
+/// `note_id`가 `None`이면 새 메모를 만들어 거기에 더한다. 할 일이나 글을 더할 때만 쓸 수 있다.
 /// 지운 메모와 없는 문단은 `NotFound`다.
 pub fn apply(
     conn: &mut Connection,
@@ -148,7 +154,9 @@ pub fn apply(
 
     let note_id = match (note_id, &change) {
         (Some(id), _) => id.to_owned(),
-        (None, TaskChange::Append { .. }) => notes::insert_empty(&tx, None)?.id,
+        (None, TaskChange::Append { .. } | TaskChange::Text { .. }) => {
+            notes::insert_empty(&tx, None)?.id
+        }
         (None, _) => return Err(StorageError::NotFound),
     };
     let doc: String = tx
@@ -168,6 +176,11 @@ pub fn apply(
             append_task(&mut root, &id, title, due)?;
             id
         }
+        TaskChange::Text { lines } => {
+            let id = uuid::Uuid::now_v7().to_string();
+            append_text(&mut root, &id, lines)?;
+            id
+        }
         TaskChange::Done { .. } | TaskChange::Due { .. } => {
             let id = block_id.ok_or(StorageError::NotFound)?;
             let mut edit = |attrs: &mut Map<String, Value>| match &change {
@@ -177,7 +190,7 @@ pub fn apply(
                 TaskChange::Due { due } => {
                     attrs.insert("due".into(), due.clone().map_or(Value::Null, Value::String));
                 }
-                TaskChange::Append { .. } => {}
+                TaskChange::Append { .. } | TaskChange::Text { .. } => {}
             };
             // 식별자가 같은 문단이 여럿이면 색인과 같이 마감일이 있는 첫 문단을 고친다.
             let found = edit_paragraph(&mut root, id, true, &mut edit)
@@ -222,6 +235,29 @@ fn normalize(change: TaskChange) -> Result<TaskChange, StorageError> {
                 return Err(StorageError::Other("할 일의 제목이 올바르지 않다".into()));
             }
             TaskChange::Append { title, due }
+        }
+        TaskChange::Text { lines } => {
+            // 줄 안의 제어 문자는 공백으로 바꾸고 빈 줄은 뺀다. 문단 안에 빈 글자 노드를 둘 수 없다.
+            let lines: Vec<String> = lines
+                .iter()
+                .map(|line| {
+                    line.chars()
+                        .map(|ch| if ch.is_control() { ' ' } else { ch })
+                        .collect::<String>()
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|line| !line.is_empty())
+                .collect();
+            if lines.is_empty()
+                || lines.len() > MAX_TEXT_LINES
+                || lines
+                    .iter()
+                    .any(|line| line.chars().count() > MAX_LINE_CHARS)
+            {
+                return Err(StorageError::Other("메모에 더할 글이 올바르지 않다".into()));
+            }
+            TaskChange::Text { lines }
         }
     })
 }
@@ -272,18 +308,44 @@ fn append_task(
     title: &str,
     due: &str,
 ) -> Result<(), StorageError> {
+    append_paragraph(
+        root,
+        json!({
+            "type": "paragraph",
+            "attrs": { "id": block_id, "checked": false, "due": due },
+            "content": [{ "type": "text", "text": title }],
+        }),
+    )
+}
+
+/// 문서의 끝에 일반 문단 하나를 더한다. 줄 사이에는 문단 안의 줄바꿈을 둔다.
+fn append_text(root: &mut Value, block_id: &str, lines: &[String]) -> Result<(), StorageError> {
+    let mut content = Vec::with_capacity(lines.len() * 2);
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            content.push(json!({ "type": "hardBreak" }));
+        }
+        content.push(json!({ "type": "text", "text": line }));
+    }
+    append_paragraph(
+        root,
+        json!({
+            "type": "paragraph",
+            "attrs": { "id": block_id, "checked": null, "due": null },
+            "content": content,
+        }),
+    )
+}
+
+/// 문서의 끝에 문단을 더한다. 빈 문단 하나뿐인 메모는 그 문단을 바꾼다.
+fn append_paragraph(root: &mut Value, paragraph: Value) -> Result<(), StorageError> {
     let content = root
         .as_object_mut()
         .filter(|object| object.get("type").and_then(Value::as_str) == Some("doc"))
         .map(|object| object.entry("content").or_insert_with(|| json!([])))
         .and_then(Value::as_array_mut)
         .ok_or_else(|| StorageError::Other("메모의 문서를 읽을 수 없다".into()))?;
-    let paragraph = json!({
-        "type": "paragraph",
-        "attrs": { "id": block_id, "checked": false, "due": due },
-        "content": [{ "type": "text", "text": title }],
-    });
-    // 새 메모의 빈 문단 하나는 할 일로 바꾼다. 빈 줄 아래에 할 일이 놓이지 않는다.
+    // 새 메모의 빈 문단 하나는 더하는 문단으로 바꾼다. 빈 줄 아래에 놓이지 않는다.
     let only_empty = content.len() == 1
         && content[0].get("type").and_then(Value::as_str) == Some("paragraph")
         && content[0]
@@ -357,6 +419,63 @@ mod tests {
         let titles: Vec<_> = index.tasks.iter().map(|task| task.title.as_str()).collect();
         assert_eq!(titles, ["콘텐츠 정리", "발표 준비"]);
         assert_eq!(index.open_tasks, 2);
+    }
+
+    #[test]
+    fn 글은_줄마다_줄바꿈으로_나눈_문단_하나로_더한다() {
+        let mut root: Value =
+            serde_json::from_str(r#"{"type":"doc","content":[{"type":"paragraph"}]}"#).unwrap();
+        append_text(
+            &mut root,
+            "x",
+            &["세네카 계산".into(), "책등 12.50 mm".into()],
+        )
+        .unwrap();
+        // 빈 문단 하나뿐인 메모는 그 문단을 바꾼다.
+        assert_eq!(root["content"].as_array().unwrap().len(), 1);
+        let paragraph = &root["content"][0];
+        assert_eq!(paragraph["attrs"]["id"], "x");
+        assert_eq!(paragraph["attrs"]["checked"], Value::Null);
+        assert_eq!(paragraph["attrs"]["due"], Value::Null);
+        let kinds: Vec<_> = paragraph["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["text", "hardBreak", "text"]);
+
+        append_text(&mut root, "y", &["둘째".into()]).unwrap();
+        assert_eq!(root["content"].as_array().unwrap().len(), 2);
+        // 할 일이 아니므로 캘린더의 색인에 들어가지 않는다.
+        let index = index_doc(&root.to_string());
+        assert!(index.tasks.is_empty());
+        assert_eq!(index.open_tasks, 0);
+        assert!(index.text.contains("책등 12.50 mm"));
+    }
+
+    #[test]
+    fn 글의_줄은_다듬고_비었거나_너무_길면_거부한다() {
+        let change = normalize(TaskChange::Text {
+            lines: vec![
+                "  세네카\t계산 ".into(),
+                "\n".into(),
+                "책등 12.50 mm".into(),
+            ],
+        })
+        .unwrap();
+        assert_eq!(
+            change,
+            TaskChange::Text {
+                lines: vec!["세네카 계산".into(), "책등 12.50 mm".into()]
+            }
+        );
+        let invalid = |lines: Vec<String>| normalize(TaskChange::Text { lines }).is_err();
+        assert!(invalid(vec![]));
+        assert!(invalid(vec![" ".into(), "\n".into()]));
+        assert!(invalid(vec!["가".repeat(MAX_LINE_CHARS + 1)]));
+        assert!(invalid(vec!["줄".to_owned(); MAX_TEXT_LINES + 1]));
+        assert!(!invalid(vec!["줄".to_owned(); MAX_TEXT_LINES]));
     }
 
     #[test]
