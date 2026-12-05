@@ -239,7 +239,8 @@
     grid-template-rows: repeat(6, minmax(28px, 1fr));
     grid-template-columns: repeat(7, minmax(0, 1fr));
     min-height: 0;
-    /* 고른 날짜의 바탕을 날짜 글자의 아래에 두기 위해 쌓는 순서를 이 안에서만 따진다. */
+    /* 고른 날짜의 바탕은 이 요소를 기준으로 놓인다. 날짜 글자의 아래에 두기 위해 쌓는 순서도 이 안에서만 따진다. */
+    position: relative;
     isolation: isolate;
   }
 

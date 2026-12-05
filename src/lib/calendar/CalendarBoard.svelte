@@ -728,7 +728,8 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
     min-height: 0;
-    /* 고른 날짜의 바탕을 칸의 바탕과 내용 사이에 끼우기 위해 쌓는 순서를 이 안에서만 따진다. */
+    /* 고른 날짜의 바탕은 이 요소를 기준으로 놓인다. 칸의 바탕과 내용 사이에 끼우기 위해 쌓는 순서도 이 안에서만 따진다. */
+    position: relative;
     isolation: isolate;
   }
 
