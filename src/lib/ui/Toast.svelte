@@ -55,16 +55,22 @@
 </div>
 
 <style>
-  /* 창의 아래 가운데에, 편집 영역의 도구 모음을 가리지 않는 높이에 뜬다. 확인 창과 설정 화면보다는 아래에 있다. */
+  /*
+   * 창의 아래 가운데에, 편집 영역의 도구 모음을 가리지 않는 높이에 뜬다. 확인 창과 설정 화면보다는 아래에 있다.
+   * 왼쪽을 50%에 두고 당겨 오면 쓸 수 있는 너비가 창의 절반이 되어 좁은 창에서 글이 잘린다. 양쪽 여백으로 가운데에 둔다.
+   */
   .toast {
     position: fixed;
+    right: 0;
     bottom: 76px;
-    left: 50%;
+    left: 0;
     z-index: 70;
     display: flex;
     align-items: center;
     gap: 6px;
+    width: fit-content;
     max-width: min(440px, calc(100% - 32px));
+    margin-inline: auto;
     padding: 6px 6px 6px 16px;
     border: 1px solid var(--pn-border);
     border-radius: var(--pn-radius-md);
@@ -72,7 +78,6 @@
     box-shadow: var(--pn-shadow-md);
     color: var(--pn-text);
     font-size: 13.5px;
-    translate: -50% 0;
   }
 
   .message {
