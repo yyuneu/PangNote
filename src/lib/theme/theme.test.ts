@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { CUSTOM_COLORS, NOTE_COLORS } from "../ipc/notes";
 import { contrast, ensureContrast, isDark, mix, normalizeHex } from "./color";
-import { appTokens, EMPTY_THEME, NOTE_PRESETS, noteColors, noteTokens, parseTheme, themeCss } from "./theme";
+import {
+  appTokens,
+  autoText,
+  EMPTY_THEME,
+  NOTE_PRESETS,
+  noteColors,
+  noteTokens,
+  parseTheme,
+  READABLE_CONTRAST,
+  themeCss,
+} from "./theme";
 
 describe("HEX 검사", () => {
   it("여섯 자리와 세 자리, # 유무를 받고 소문자로 정리한다", () => {
@@ -115,5 +125,54 @@ describe("저장된 테마 읽기", () => {
       background: "#123456",
       accent: "#abcdef",
     });
+  });
+});
+
+describe("글자색", () => {
+  it("자동이면 바탕색에 맞춰 읽히는 색을 쓴다", () => {
+    for (const background of ["#f5d5ce", "#1f1d2b", "#808080", "#ffffff"]) {
+      expect(noteTokens({ background })["--pn-text"], background).toBe(autoText(background));
+      expect(contrast(autoText(background), background), background).toBeGreaterThanOrEqual(READABLE_CONTRAST);
+    }
+  });
+
+  it("직접 정한 글자색은 읽기 어려워도 고치지 않고 그대로 쓴다", () => {
+    const tokens = noteTokens({ background: "#f5d5ce", text: "#F0C8C0" });
+    expect(tokens["--pn-text"]).toBe("#f0c8c0");
+    expect(contrast(tokens["--pn-text"], "#f5d5ce")).toBeLessThan(READABLE_CONTRAST);
+    expect(appTokens({ background: "#1f1d2b", text: "#ffd166" })["--pn-text"]).toBe("#ffd166");
+  });
+
+  it("보조 글자와 완료한 글자는 정한 글자색에서 만들고 본문보다 진해지지 않는다", () => {
+    const background = "#f8f5fe";
+    const text = "#1d4e89";
+    const tokens = noteTokens({ background, text });
+    const base = contrast(text, background);
+    for (const name of ["--pn-text-subtle", "--pn-text-secondary", "--pn-text-done"]) {
+      expect(tokens[name], name).not.toBe(noteTokens({ background })[name]);
+      expect(contrast(tokens[name], background), name).toBeLessThan(base);
+      expect(contrast(tokens[name], background), name).toBeGreaterThan(1.5);
+    }
+    expect(contrast(tokens["--pn-text-subtle"], background)).toBeGreaterThan(contrast(tokens["--pn-text-secondary"], background));
+  });
+
+  it("글자색은 바탕색, 강조색과 따로 바뀐다", () => {
+    const plain = noteTokens({ background: "#bfd4e3", accent: "#2266cc" });
+    const colored = noteTokens({ background: "#bfd4e3", accent: "#2266cc", text: "#402010" });
+    expect(colored["--pn-accent"]).toBe(plain["--pn-accent"]);
+    expect(colored["--note-body"]).toBe(plain["--note-body"]);
+    expect(colored["--pn-text"]).not.toBe(plain["--pn-text"]);
+  });
+
+  it("저장하고 읽어도 남고, 잘못된 글자색만 버린다", () => {
+    const parsed = parseTheme(
+      JSON.stringify({ rose: { background: "#f5d5ce", text: "#102030" }, sky: { background: "#bfd4e3", text: "red" } }),
+      JSON.stringify({ background: "#123456", text: "#FEDCBA" }),
+    );
+    expect(parsed.notes).toEqual({ rose: { background: "#f5d5ce", text: "#102030" }, sky: { background: "#bfd4e3" } });
+    expect(parsed.app).toEqual({ background: "#123456", text: "#fedcba" });
+    expect(noteColors(parsed, "rose").text).toBe("#102030");
+    expect(noteColors(parsed, "sky").text).toBe(autoText("#bfd4e3"));
+    expect(themeCss(parsed)).toContain("--pn-text:#102030");
   });
 });

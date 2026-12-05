@@ -48,8 +48,9 @@
     try {
       const base = currentTheme();
       const { background } = noteColors(base, value);
-      const accent = base.notes[value]?.accent;
-      const colors: ThemeColors = accent ? { background, accent } : { background };
+      // 직접 정한 강조색과 글자색만 옮긴다. 자동인 값은 새 칸에서도 자동이다.
+      const { accent, text } = base.notes[value] ?? {};
+      const colors: ThemeColors = { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) };
       await saveTheme({ ...base, notes: { ...base.notes, [slot]: colors } });
       onselect(slot);
       customOpen = true;
