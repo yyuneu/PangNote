@@ -8,6 +8,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { BlockMeta } from "./blockMeta";
 import { FileLink, type FileLinkOptions } from "./fileLink";
+import { PointerSelection } from "./pointerSelection";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
@@ -239,6 +240,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
       DividerMotion,
+      PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
     ],
     onUpdate: config.onUpdate,
