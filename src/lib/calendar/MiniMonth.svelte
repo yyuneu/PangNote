@@ -5,7 +5,6 @@
 
   import type { DateString } from "../editor/dday";
   import type { CalendarItem } from "../ipc/calendar";
-  import { SlidingIndicator } from "../motion/slidingIndicator";
   import { slideFrom } from "../motion/transitions";
   import {
     dateAfterKey,
@@ -49,34 +48,11 @@
   const MAX_DOTS = 3;
 
   let grid: HTMLElement;
-  /** 고른 날짜의 동그란 바탕이다. 날짜 사이를 미끄러진다. */
-  let pick: HTMLElement;
-  let picker: SlidingIndicator | undefined;
-  /** 바탕을 마지막으로 놓은 달이다. 같은 달 안에서 날짜를 옮길 때만 미끄러진다. */
-  let pickedMonth: string | undefined;
 
   // 같은 달 안에서 날짜를 옮기면 칸을 다시 만들지 않는다.
   const monthKey = $derived(selected.slice(0, 7));
   const days = $derived(monthGrid(yearMonthOf(`${monthKey}-01`), weekStart));
   const title = $derived(heading === "month" ? shortMonthLabel(selected) : monthLabel(yearMonthOf(selected)));
-
-  $effect(() => {
-    const created = new SlidingIndicator(grid, pick, "box");
-    picker = created;
-    return () => {
-      created.destroy();
-      picker = undefined;
-    };
-  });
-
-  // 달이 바뀌면 칸이 통째로 밀려 들어오므로 바탕은 바로 새 자리에 놓는다.
-  $effect(() => {
-    const date = selected;
-    const month = monthKey;
-    const mode = pickedMonth === month ? "select" : "instant";
-    pickedMonth = month;
-    picker?.place(`[data-date="${date}"]`, mode);
-  });
 
   function select(date: DateString): void {
     if (!isWithinRange(date) || date === selected) return;
@@ -129,7 +105,6 @@
   <!-- 날짜 버튼의 묶음이다. 방향키로 날짜를 옮기기 위해 키 입력을 받는다. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="grid" role="group" aria-label={monthLabel(yearMonthOf(selected))} bind:this={grid} onkeydown={onKeydown}>
-    <span class="pick" aria-hidden="true" bind:this={pick}></span>
     {#each days as cell (cell.date)}
       {@const list = dayItemsOf(byDate, cell.date)}
       <button
@@ -298,33 +273,6 @@
     grid-template-rows: repeat(6, minmax(28px, 1fr));
     grid-template-columns: repeat(7, minmax(0, 1fr));
     min-height: 0;
-    /* 고른 날짜의 바탕은 이 요소를 기준으로 놓인다. 날짜 글자의 아래에 두기 위해 쌓는 순서도 이 안에서만 따진다. */
-    position: relative;
-    isolation: isolate;
-  }
-
-  /*
-   * 고른 날짜의 바탕이다. 자리와 크기는 스크립트가 고른 칸에 맞춘다. 보이는 것은 날짜 글자의 자리에 놓인 동그라미다.
-   * 날짜 글자(24px)와 점(4px), 틈(1px)이 칸의 가운데에 놓이므로 동그라미는 칸의 가운데에서 2.5px 위에 있다.
-   */
-  .pick {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .pick::after {
-    position: absolute;
-    top: calc(50% - 14.5px);
-    left: calc(50% - 12px);
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-    content: "";
   }
 
   /* 칸에는 테두리가 없다. 날짜의 동그라미만 바탕이 바뀌고 크기와 자리는 그대로다. */
@@ -345,6 +293,9 @@
   }
 
   .num {
+    /* 고른 날짜의 바탕을 글자 아래에 두기 위해 쌓는 순서를 이 안에서만 따진다. */
+    position: relative;
+    z-index: 0;
     display: grid;
     flex: none;
     place-items: center;
@@ -357,6 +308,38 @@
     transition:
       background-color 180ms var(--pn-ease-soft),
       color 180ms var(--pn-ease-soft);
+  }
+
+  /*
+   * 고른 날짜의 동그란 바탕이다. 날짜 글자마다 제 안에 있으므로 크기와 자리가 글자의 동그라미와 늘 같다.
+   * 고르면 제자리에서 튀어 오르듯 커지고, 다른 날짜를 고르면 그 자리에서 옅어진다. 날짜 사이를 옮겨 다니지 않는다.
+   */
+  .num::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--pn-accent-soft);
+    content: "";
+    opacity: 0;
+    scale: 0.4;
+    /* 옅어진 뒤에 크기를 되돌린다. 사라지는 동안에는 줄어들지 않는다. */
+    transition:
+      opacity 180ms var(--pn-ease-soft),
+      scale 0s 180ms;
+  }
+
+  .day[aria-pressed="true"] .num::before {
+    opacity: 1;
+    scale: 1;
+    transition:
+      opacity 80ms linear,
+      scale 360ms var(--pn-ease-spring);
+  }
+
+  /* 오늘은 강조색 동그라미가 이미 있다. 고른 날짜의 바탕을 겹치지 않는다. */
+  .day.today .num::before {
+    content: none;
   }
 
   .day:hover .num {

@@ -11,7 +11,6 @@
   import type { DateString } from "../editor/dday";
   import { createEvent, MAX_EVENT_TITLE_CHARS, type CalendarItem } from "../ipc/calendar";
   import { describeError } from "../ipc/notes";
-  import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, popIn, popOut, slideFrom } from "../motion/transitions";
   import {
     addDays,
@@ -100,11 +99,6 @@
   let grid = $state<HTMLElement | null>(null);
   /** 달이나 주가 바뀔 때 밀려 들어오는 영역이다. */
   let pane = $state<HTMLElement | null>(null);
-  /** 고른 날짜의 바탕이다. 칸마다 켜지 않고 하나가 칸 사이를 미끄러진다. */
-  let pick = $state<HTMLElement | null>(null);
-  let picker = $state.raw<SlidingIndicator | null>(null);
-  /** 바탕을 마지막으로 놓은 달이나 주다. 같은 화면 안에서 날짜를 옮길 때만 미끄러진다. */
-  let pickedPage: string | null = null;
 
   // 날짜를 옮겨도 같은 달, 같은 주 안이면 칸을 다시 만들지 않도록 글자로 된 키에서 계산한다.
   const monthKey = $derived(selected.slice(0, 7));
@@ -139,29 +133,6 @@
       if (selected === seenToday) selected = now;
       seenToday = now;
     });
-  });
-
-  // 달력의 칸은 월과 주 보기에만 있다. 칸이 생길 때 고른 날짜의 바탕도 함께 만든다.
-  $effect(() => {
-    if (!grid || !pick) return;
-    const created = new SlidingIndicator(grid, pick, "box");
-    pickedPage = null;
-    picker = created;
-    return () => {
-      created.destroy();
-      picker = null;
-    };
-  });
-
-  // 달이나 주가 바뀌면 칸이 통째로 밀려 들어오므로 바탕은 바로 새 자리에 놓는다.
-  $effect(() => {
-    const slider = picker;
-    const date = selected;
-    const page = view === "week" ? `week:${weekKey}` : `month:${monthKey}`;
-    if (!slider) return;
-    const mode = pickedPage === page ? "select" : "instant";
-    pickedPage = page;
-    slider.place(`[data-date="${date}"]`, mode);
   });
 
   function pageOf(date: DateString): string {
@@ -441,7 +412,6 @@
           bind:this={grid}
           onkeydown={onGridKeydown}
         >
-          <span class="pick" aria-hidden="true" bind:this={pick}></span>
           {#each days as cell (cell.date)}
             {@const list = dayItemsOf(byDate, cell.date)}
             {@const fit = chipLayout(list.length, slots)}
@@ -773,21 +743,8 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
     min-height: 0;
-    /* 고른 날짜의 바탕은 이 요소를 기준으로 놓인다. 칸의 바탕과 내용 사이에 끼우기 위해 쌓는 순서도 이 안에서만 따진다. */
-    position: relative;
+    /* 칸의 바탕과 고른 날짜의 바탕을 칸의 내용 아래에 두기 위해 쌓는 순서를 이 안에서만 따진다. */
     isolation: isolate;
-  }
-
-  /* 고른 날짜의 바탕이다. 자리와 크기는 스크립트가 정한다. 칸의 바탕 위, 칸의 내용 아래에 놓인다. */
-  .pick {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    border-radius: 10px;
-    background: var(--pn-accent-soft);
-    opacity: 0;
-    pointer-events: none;
   }
 
   .grid.week {
@@ -812,10 +769,10 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: border-color 240ms var(--pn-ease-soft);
+    transition: border-color 160ms var(--pn-ease-soft);
   }
 
-  /* 칸의 바탕이다. 고른 날짜의 바탕이 그 위로 지나가도록 칸의 내용과 따로 그린다. */
+  /* 칸의 바탕이다. 고른 날짜의 바탕을 그 위에 얹도록 칸의 내용과 따로 그린다. */
   .cell::before {
     position: absolute;
     inset: 0;
@@ -827,6 +784,41 @@
 
   .cell:hover::before {
     background: var(--pn-hover);
+  }
+
+  /*
+   * 고른 날짜의 바탕이다. 칸마다 제 안에 있으므로 크기와 자리가 칸과 늘 같다. 칸의 바탕 위, 칸의 내용 아래에 놓인다.
+   * 고르면 제자리에서 차오르고, 다른 날짜를 고르면 그 자리에서 옅어진다. 칸 사이를 옮겨 다니지 않는다.
+   * 움직이는 것은 고른 칸과 직전에 고른 칸 둘뿐이고 opacity와 scale만 바뀐다.
+   */
+  .cell::after {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    /* 칸의 테두리 안쪽 모서리와 같은 둥글기다. */
+    border-radius: 9px;
+    background: var(--pn-accent-soft);
+    content: "";
+    opacity: 0;
+    scale: 0.8;
+    pointer-events: none;
+    /* 옅어진 뒤에 크기를 되돌린다. 사라지는 동안에는 줄어들지 않는다. */
+    transition:
+      opacity 200ms var(--pn-ease-soft),
+      scale 0s 200ms;
+  }
+
+  .cell[aria-pressed="true"]::after {
+    opacity: 1;
+    scale: 1;
+    transition:
+      opacity 90ms linear,
+      scale 300ms var(--pn-ease-out);
+  }
+
+  /* 주 보기의 칸은 길다. 같은 비율로 줄이면 위아래가 크게 비므로 덜 줄인 데서 시작한다. */
+  .grid.week .cell:not([aria-pressed="true"])::after {
+    scale: 0.94;
   }
 
   .cell[aria-pressed="true"] {
