@@ -4,6 +4,7 @@ import {
   calculateSpine,
   coverSize,
   formatMm,
+  formatInput,
   formatUm,
   type InteriorGroup,
   MAX_PAGES,
@@ -272,5 +273,12 @@ describe("입력과 표시", () => {
     expect(formatUm(95)).toBe("95");
     expect(formatUm(112.3)).toBe("112.3");
     expect(formatUm(95.04)).toBe("95");
+    // 저장해 둔 값을 다시 적을 때는 넣은 값이 바뀌지 않는다.
+    expect(formatInput(0.25)).toBe("0.25");
+    expect(formatInput(3.175)).toBe("3.175");
+    expect(formatInput(97.25)).toBe("97.25");
+    expect(formatInput(95)).toBe("95");
+    expect(formatInput(0.1 + 0.2)).toBe("0.3");
+    expect(formatInput(100000)).toBe("100000");
   });
 });

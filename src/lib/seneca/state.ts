@@ -19,8 +19,8 @@ import {
 import {
   calculateSpine,
   coverSize,
+  formatInput,
   formatMm,
-  formatUm,
   parseNumber,
   toInput,
   type CoverInput,
@@ -121,7 +121,7 @@ export function pickCatalog(group: GroupState, paperId: string, gsm: number | nu
     name: paper.name,
     gsm: weight?.gsm ?? null,
     source: null,
-    thickness: value ? formatUm(value.um) : "",
+    thickness: value ? formatInput(value.um) : "",
   };
 }
 
@@ -142,7 +142,7 @@ export function pickCustom(group: GroupState, paper: CustomPaper): GroupState {
     name: paper.name,
     gsm: paper.gsm,
     source: null,
-    thickness: formatUm(paper.thicknessUm),
+    thickness: formatInput(paper.thicknessUm),
   };
 }
 
@@ -169,7 +169,7 @@ export function typeThickness(group: GroupState, text: string): GroupState {
 export function pickSource(group: GroupState, source: SourceId): GroupState {
   const entry = catalogWeight(group)?.values.find((value) => value.source === source);
   if (!entry) return group;
-  return { ...group, source, thickness: formatUm(entry.um) };
+  return { ...group, source, thickness: formatInput(entry.um) };
 }
 
 /** 묶음이 가리키는 카탈로그의 평량이다. 사용자 용지이거나 카탈로그에 없으면 `null`이다. */
@@ -193,7 +193,7 @@ export function defaultThickness(group: GroupState, customPapers: readonly Custo
 /** 두께를 기본값으로 되돌린다. 기본값이 없으면 입력란을 비운다. */
 export function restoreThickness(group: GroupState, customPapers: readonly CustomPaper[]): GroupState {
   const um = defaultThickness(group, customPapers);
-  return { ...group, source: null, thickness: um === null ? "" : formatUm(um) };
+  return { ...group, source: null, thickness: um === null ? "" : formatInput(um) };
 }
 
 /** 묶음의 두께가 어디에서 온 값인지다. 화면의 표시와 계산 내역에 쓴다. */
@@ -207,6 +207,11 @@ export type ThicknessOrigin =
  * 두께의 출처를 입력란의 값으로 다시 확인한다. 저장된 표시만 믿지 않는다.
  * 카탈로그가 바뀌어 저장된 값이 기본값과 달라졌으면 직접 넣은 값으로 본다.
  */
+/** 입력란에 다시 적었을 때 같은 글자가 되는 두 값인지 본다. */
+function sameNumber(first: number, second: number): boolean {
+  return formatInput(first) === formatInput(second);
+}
+
 export function thicknessOrigin(group: GroupState, customPapers: readonly CustomPaper[]): ThicknessOrigin {
   const parsed = parseNumber(group.thickness);
   if (parsed === "empty") return { kind: "none" };
@@ -214,10 +219,21 @@ export function thicknessOrigin(group: GroupState, customPapers: readonly Custom
   const weight = catalogWeight(group);
   if (group.source !== null) {
     const entry = weight?.values.find((value) => value.source === group.source);
-    return entry && entry.um === parsed ? { kind: "source", source: entry.source } : { kind: "user" };
+    return entry && sameNumber(entry.um, parsed) ? { kind: "source", source: entry.source } : { kind: "user" };
   }
-  if (defaultThickness(group, customPapers) !== parsed) return { kind: "user" };
+  const fallback = defaultThickness(group, customPapers);
+  if (fallback === null || !sameNumber(fallback, parsed)) return { kind: "user" };
   return { kind: "default", source: weight ? (defaultValue(weight)?.source ?? null) : null };
+}
+
+/**
+ * 혼합 내지를 켜고 끈다. 끄면 첫 묶음은 쪽수로 센다.
+ * 장수로 세는 칸은 혼합 내지에만 있으므로, 그대로 두면 화면에는 쪽수라고 적힌 채 장수로 계산한다.
+ */
+export function withMixed(state: CalcState, mixed: boolean): CalcState {
+  if (mixed || state.groups[0].unit === "pages") return { ...state, mixed };
+  const [first, ...rest] = state.groups;
+  return { ...state, mixed, groups: [{ ...first, unit: "pages" }, ...rest] };
 }
 
 /** 계산에 넣을 내지의 묶음이다. 혼합 내지가 아니면 첫 묶음만 쓴다. */
@@ -272,7 +288,7 @@ function numberText(input: string): string {
 /** 묶음에 고른 용지를 한 줄로 적는다. 예: `백색모조지 80g`. */
 export function paperLabel(group: GroupState): string {
   const name = group.name.trim() === "" ? "직접 입력한 용지" : group.name;
-  return group.gsm === null ? name : `${name} ${formatUm(group.gsm)}g`;
+  return group.gsm === null ? name : `${name} ${formatInput(group.gsm)}g`;
 }
 
 /** 묶음의 수량을 한 줄로 적는다. 예: `240쪽(양면)`, `2장`. */
@@ -282,14 +298,20 @@ export function countLabel(group: GroupState): string {
   return `${count}쪽(${group.mode === "double" ? "양면" : "단면"})`;
 }
 
+/** 이름의 길이 한도에 맞춘다. 넘으면 끝을 줄임표로 바꾼다. 저장소는 한도를 넘는 이름을 받지 않는다. */
+function clipName(title: string): string {
+  const chars = Array.from(title);
+  return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("")}…` : title;
+}
+
 /** 계산 기록의 제목이다. 예: `백색모조지 80g · 240쪽`, `백색모조지 80g 외 2종 · 248장`. */
 export function historyTitle(state: CalcState, sheets: number): string {
   const groups = activeGroups(state);
   const first = groups[0];
   if (groups.length === 1) {
-    return `${paperLabel(first)} · ${numberText(first.count)}${first.unit === "sheets" ? "장" : "쪽"}`;
+    return clipName(`${paperLabel(first)} · ${numberText(first.count)}${first.unit === "sheets" ? "장" : "쪽"}`);
   }
-  return `${paperLabel(first)} 외 ${groups.length - 1}종 · ${sheets}장`;
+  return clipName(`${paperLabel(first)} 외 ${groups.length - 1}종 · ${sheets}장`);
 }
 
 function originLabel(group: GroupState, customPapers: readonly CustomPaper[]): string {
@@ -302,7 +324,7 @@ function originLabel(group: GroupState, customPapers: readonly CustomPaper[]): s
 /** 표지의 판형을 한 줄로 적는다. 예: `A5 148 × 210 mm`. */
 function formatLine(cover: CoverState, input: CoverInput): string {
   const format = cover.format === CUSTOM_FORMAT ? null : findFormat(cover.format);
-  const size = `${formatUm(input.trimWidth ?? 0)} × ${formatUm(input.trimHeight ?? 0)} mm`;
+  const size = `${formatInput(input.trimWidth ?? 0)} × ${formatInput(input.trimHeight ?? 0)} mm`;
   return format ? `${format.label} ${size}` : `직접 입력 ${size}`;
 }
 
@@ -328,9 +350,9 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
   lines.push(`제본 보정: ${formatMm(result.allowanceMm)} mm`);
   if (state.cover.open && cover.ok) {
     const input = coverInput(state.cover, result.spineMm);
-    const flap = state.cover.flaps ? `날개 ${formatUm(input.flapFront ?? 0)} mm` : "날개 없음";
+    const flap = state.cover.flaps ? `날개 ${formatInput(input.flapFront ?? 0)} mm` : "날개 없음";
     lines.push(
-      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, 도련 ${formatUm(input.bleedLeft ?? 0)} mm, ${flap})`,
+      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, 도련 ${formatInput(input.bleedLeft ?? 0)} mm, ${flap})`,
     );
   }
   lines.push("계산값은 참고용이에요. 제작 전 인쇄소에 최종 두께를 확인하세요.");
@@ -389,12 +411,13 @@ function toState(raw: unknown): CalcState | null {
     .map(parseGroup)
     .filter((group): group is GroupState => group !== null);
   if (groups.length === 0) return null;
-  return {
+  const state: CalcState = {
     groups,
-    mixed: value.mixed === true && groups.length > 1,
+    mixed: false,
     allowance: text(value.allowance, "0"),
     cover: parseCover(value.cover),
   };
+  return withMixed(state, value.mixed === true && groups.length > 1);
 }
 
 /** 저장된 마지막 입력을 읽는다. 없거나 깨졌으면 처음 상태다. */

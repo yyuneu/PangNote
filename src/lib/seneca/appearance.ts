@@ -78,11 +78,14 @@ function readableOnAccent(picked: string, accent: string): string {
 export function senecaTokens(colors: ThemeColors): Record<string, string> {
   const tokens = appTokens(colors);
   const surface = tokens["--pn-surface"];
-  const warning = ensureContrast(WARNING, surface, SIGNAL_CONTRAST);
+  // 오류와 주의의 글은 카드(surface)와 창의 바탕(bg) 어디에나 놓인다. 두 곳 모두에서 읽히게 맞춘다.
+  const readable = (color: string): string =>
+    ensureContrast(ensureContrast(color, surface, SIGNAL_CONTRAST), tokens["--pn-bg"], SIGNAL_CONTRAST);
+  const warning = readable(WARNING);
   return {
     ...tokens,
     "--pn-on-accent": readableOnAccent(tokens["--pn-on-accent"], tokens["--pn-accent"]),
-    "--pn-danger": ensureContrast(DANGER, surface, SIGNAL_CONTRAST),
+    "--pn-danger": readable(DANGER),
     "--pn-warning": warning,
     "--pn-warning-soft": mix(surface, warning, 0.16),
   };

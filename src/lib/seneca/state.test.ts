@@ -23,6 +23,7 @@ import {
   serializeState,
   thicknessOrigin,
   typeThickness,
+  withMixed,
   type CalcState,
   type GroupState,
 } from "./state";
@@ -120,6 +121,19 @@ describe("용지 고르기", () => {
     expect(thicknessOrigin(group, [CUSTOM])).toEqual({ kind: "default", source: null });
   });
 
+  it("사용자 용지의 두께는 넣은 값 그대로 계산한다", () => {
+    const fine: CustomPaper = { ...CUSTOM, thicknessUm: 97.25, gsm: 104.5 };
+    const group = pickCustom(emptyGroup(), fine);
+    expect(group.thickness).toBe("97.25");
+    expect(thicknessOrigin(group, [fine])).toEqual({ kind: "default", source: null });
+    expect(restoreThickness(typeThickness(group, "90"), [fine]).thickness).toBe("97.25");
+    const { spine } = compute({ ...defaultState(), groups: [{ ...group, count: "200" }] });
+    expect(spine.ok && spine.result.spineMm).toBe(9.725);
+    const lines = reportLines({ ...defaultState(), groups: [{ ...group, count: "200" }] }, [fine])!;
+    expect(lines[2]).toContain("인쇄소 견본지 104.5g");
+    expect(lines[2]).toContain("장당 97.25 μm(사용자 지정 용지)");
+  });
+
   it("용지를 고르지 않으면 넣어 둔 두께는 직접 넣은 값으로 남는다", () => {
     const picked = pickCatalog(emptyGroup(), "mojo-white", 80);
     const cleared = applyPick(picked, { kind: "none" });
@@ -209,6 +223,26 @@ describe("계산", () => {
     expect(mixed.result.interiorMm).toBeCloseTo(11.4 + (8 * Number(second.thickness)) / 1000, 6);
   });
 
+  it("혼합 내지를 끄면 첫 묶음은 쪽수로 센다", () => {
+    const first: GroupState = { ...basic().groups[0], unit: "sheets", count: "120" };
+    const second: GroupState = { ...pickCatalog(emptyGroup(), "mojo-white", 70), unit: "sheets", count: "8" };
+    const mixed: CalcState = { ...basic(), mixed: true, groups: [first, second] };
+    const on = compute(mixed).spine;
+    expect(on.ok && on.result.sheets).toBe(128);
+
+    const off = withMixed(mixed, false);
+    expect(off.mixed).toBe(false);
+    expect(off.groups[0].unit).toBe("pages");
+    // 화면에 쪽수라고 적힌 대로 계산한다. 둘째 묶음은 다시 켤 때를 위해 그대로 둔다.
+    expect(off.groups[1]).toBe(second);
+    const single = compute(off).spine;
+    expect(single.ok && single.result.sheets).toBe(60);
+    // 켤 때와 이미 쪽수일 때는 묶음을 바꾸지 않는다.
+    expect(withMixed(mixed, true).groups).toBe(mixed.groups);
+    const plain = basic();
+    expect(withMixed(plain, false).groups).toBe(plain.groups);
+  });
+
   it("책등을 구하지 못하면 표지 크기도 내지 않는다", () => {
     const { cover } = compute(defaultState());
     expect(cover.ok).toBe(false);
@@ -269,6 +303,27 @@ describe("계산 내역", () => {
     const state = basic();
     const lines = reportLines({ ...state, cover: { ...state.cover, open: true, flaps: true } }, [])!;
     expect(lines).toContain("표지 작업 크기: 493.40 × 216.00 mm (A5 148 × 210 mm, 도련 3 mm, 날개 90 mm)");
+  });
+
+  it("직접 넣은 판형과 도련은 넣은 값 그대로 적는다", () => {
+    const state = basic();
+    const lines = reportLines(
+      {
+        ...state,
+        cover: { ...state.cover, open: true, format: "custom", width: "128.25", height: "188", bleed: "3.175" },
+      },
+      [],
+    )!;
+    expect(lines.at(-2)).toContain("(직접 입력 128.25 × 188 mm, 도련 3.175 mm, 날개 없음)");
+  });
+
+  it("기록의 제목은 저장소가 받는 길이를 넘지 않는다", () => {
+    const long: CustomPaper = { ...CUSTOM, name: "가".repeat(60) };
+    const state: CalcState = { ...basic(), groups: [{ ...pickCustom(emptyGroup(), long), count: "240" }] };
+    const made = makeSnapshot(state)!;
+    expect(Array.from(made.title)).toHaveLength(60);
+    expect(made.title.endsWith("…")).toBe(true);
+    expect(historyTitle(basic(), 120)).toBe("백색모조지 80g · 240쪽");
   });
 
   it("줄마다 메모에 넣을 수 있는 길이다", () => {
@@ -339,6 +394,14 @@ describe("마지막 입력의 저장", () => {
     expect(state.mixed).toBe(false);
     expect(state.allowance).toBe("0");
     expect(state.cover).toEqual({ ...defaultState().cover, flap: "70" });
+  });
+
+  it("혼합 내지가 꺼진 채 장수로 저장된 첫 묶음은 쪽수로 읽는다", () => {
+    const group = { ...basic().groups[0], unit: "sheets" };
+    const state = parseState(JSON.stringify({ groups: [group], mixed: false, allowance: "0" }));
+    expect(state.groups[0].unit).toBe("pages");
+    const mixed = parseState(JSON.stringify({ groups: [group, group], mixed: true, allowance: "0" }));
+    expect(mixed.groups[0].unit).toBe("sheets");
   });
 
   it("묶음과 글자 수를 한도 안으로 줄인다", () => {

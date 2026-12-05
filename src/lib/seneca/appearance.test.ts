@@ -78,6 +78,9 @@ describe("사용자가 정한 색에서 만든 색", () => {
     const surface = tokens["--pn-surface"];
     expect(contrast(tokens["--pn-danger"], surface)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(tokens["--pn-warning"], surface)).toBeGreaterThanOrEqual(4.5);
+    // 오류와 주의의 글은 카드 밖의 창 바탕에도 놓인다.
+    expect(contrast(tokens["--pn-danger"], tokens["--pn-bg"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(tokens["--pn-warning"], tokens["--pn-bg"])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(tokens["--pn-warning"], tokens["--pn-warning-soft"])).toBeGreaterThanOrEqual(3);
     // 오류는 붉은 계열, 주의는 누런 계열로 남는다. 강조색이 무엇이든 오류와 섞이지 않는다.
     const danger = hexToHsl(tokens["--pn-danger"]).h;
