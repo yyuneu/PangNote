@@ -875,6 +875,7 @@
         bind:searchInput
         {selecting}
         selectedIds={selection.ids}
+        floatingIds={detached}
         {busy}
         onselect={selectNote}
         onpick={pickNote}

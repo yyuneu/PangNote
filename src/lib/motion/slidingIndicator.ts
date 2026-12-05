@@ -148,20 +148,33 @@ export class SlidingIndicator {
 
   private measureTarget(button: HTMLElement): IndicatorBox {
     const { axis, indicator } = this
+    const { left, top } = this.offsetInGroup(button)
     if (axis === 'box') {
-      return {
-        left: button.offsetLeft,
-        top: button.offsetTop,
-        width: button.offsetWidth,
-        height: button.offsetHeight,
-      }
+      return { left, top, width: button.offsetWidth, height: button.offsetHeight }
     }
     return {
-      left: button.offsetLeft,
-      top: axis === 'horizontal' ? 0 : button.offsetTop,
+      left,
+      top: axis === 'horizontal' ? 0 : top,
       width: axis === 'horizontal' ? button.offsetWidth : indicator.offsetWidth,
       height: indicator.offsetHeight,
     }
+  }
+
+  /**
+   * 그룹을 기준으로 한 항목의 자리다. 항목과 그룹 사이에 위치를 잡는 요소(예: `position: relative`인 줄)가 있으면
+   * `offsetLeft`는 그 요소를 기준으로 하므로, 그룹에 닿을 때까지 거슬러 올라가며 더한다.
+   */
+  private offsetInGroup(button: HTMLElement): { left: number; top: number } {
+    let left = 0
+    let top = 0
+    let node: HTMLElement | null = button
+    while (node !== null && node !== this.group) {
+      left += node.offsetLeft
+      top += node.offsetTop
+      node = node.offsetParent as HTMLElement | null
+    }
+    // 그룹이 기준 요소가 아니면 항목과 indicator가 같은 기준을 쓴다고 본다
+    return node === null ? { left: button.offsetLeft, top: button.offsetTop } : { left, top }
   }
 
   // 애니메이션 도중의 현재 위치. 이동 중 다시 선택하면 그 위치에서 이어서 이동
