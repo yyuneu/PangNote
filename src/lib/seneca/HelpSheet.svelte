@@ -1,21 +1,19 @@
 <script lang="ts">
-  import { CATALOG_CHECKED, PAPERS, SOURCES } from "./catalog";
+  import { CATALOG_CHECKED, PAPERS, sourcedValues, SOURCES } from "./catalog";
   import Sheet from "./Sheet.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
   const weights = PAPERS.reduce((sum, paper) => sum + paper.weights.length, 0);
-  /** 두께를 적은 출처가 하나라도 있는 평량의 수다. */
-  const verified = PAPERS.reduce(
-    (sum, paper) => sum + paper.weights.filter((weight) => weight.values.length > 0).length,
-    0,
-  );
-  /** 두께를 하나도 확인하지 못한 용지다. */
-  const unverifiedPapers = PAPERS.filter((paper) => paper.weights.every((weight) => weight.values.length === 0));
-  const unverified = unverifiedPapers.length;
-  /** 두께를 확인한 용지에서 값만 비워 둔 평량의 수다. 위의 용지와 겹쳐 세지 않는다. */
-  const partial =
-    weights - verified - unverifiedPapers.reduce((sum, paper) => sum + paper.weights.length, 0);
+  const allWeights = PAPERS.flatMap((paper) => paper.weights);
+  /** 두께를 적은 출처가 하나라도 있는 평량의 수다. 추정값은 출처로 세지 않는다. */
+  const verified = allWeights.filter((weight) => sourcedValues(weight).length > 0).length;
+  /** 출처가 없어 추정값만 실은 평량의 수다. */
+  const estimated = allWeights.filter((weight) => weight.values.length > 0 && sourcedValues(weight).length === 0).length;
+  /** 두께를 하나도 싣지 못한 용지의 수다. */
+  const unverified = PAPERS.filter((paper) => paper.weights.every((weight) => weight.values.length === 0)).length;
+  /** 원문을 확인한 출처의 수다. */
+  const sources = SOURCES.filter((source) => source.kind !== "estimate").length;
   const [year, month, day] = CATALOG_CHECKED.split("-").map(Number);
 </script>
 
@@ -43,7 +41,7 @@
   <section>
     <h3>용지 두께의 출처</h3>
     <p>
-      카탈로그에는 용지 {PAPERS.length}종, 평량 {weights}개가 있어요. 그 가운데 평량 {verified}개의 두께를 출처 {SOURCES.length}곳의
+      카탈로그에는 용지 {PAPERS.length}종, 평량 {weights}개가 있어요. 그 가운데 평량 {verified}개의 두께를 출처 {sources}곳의
       원문에서 확인했어요({year}년 {month}월 {day}일 기준). 기본값은 제지사가 공개한 값, 유통사가 공개한 값, 인쇄소의 참고값의 순서로 골라요.
     </p>
     <p>
@@ -54,10 +52,15 @@
       맡길 인쇄소가 정해졌으면 용지 옆의 "기준"에서 골라요. 그 인쇄소가 낸 두께를 기본값으로 먼저 쓰고, 안내문에서 확인한 제본
       보정과 도련도 함께 넣어요. 그 인쇄소에 값이 없는 평량은 위의 순서로 골라요.
     </p>
-    <p>
-      두께를 확인하지 못한 용지 {unverified}종과 다른 용지의 평량 {partial}개는 값을 비워 두었어요. 그럴 때는 인쇄소에서 받은 두께를
-      직접 입력해 주세요.
-    </p>
+    {#if estimated > 0}
+      <p>
+        두께를 적은 출처가 없는 평량 {estimated}개에는 추정값을 실었어요. 같은 용지의 확인한 평량에서 평량에 비례해 구하거나, 지종이
+        같은 용지의 값을 옮긴 값이에요. 추정값으로 계산하면 결과 옆에 "추정값 포함"이 보이니, 인쇄소에서 받은 두께로 바꿔 주세요.
+      </p>
+    {/if}
+    {#if unverified > 0}
+      <p>평량과 두께를 모두 확인하지 못한 용지 {unverified}종은 값을 비워 두었어요. 인쇄소에서 받은 두께를 직접 입력해 주세요.</p>
+    {/if}
   </section>
 
   <section>

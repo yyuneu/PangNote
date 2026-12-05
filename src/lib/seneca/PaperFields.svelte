@@ -14,7 +14,9 @@
     defaultReason,
     defaultValue,
     findPaper,
+    isEstimate,
     orderedValues,
+    sourcedValues,
     SOURCE_KIND_LABELS,
     sourceOf,
     thicknessRange,
@@ -72,6 +74,8 @@
   });
   const weight = $derived(catalogWeight(group));
   const values = $derived(weight ? orderedValues(weight) : []);
+  /** 출처가 낸 값의 수다. 추정값은 세지 않는다. */
+  const sourced = $derived(weight ? sourcedValues(weight).length : 0);
   const chosen = $derived(weight ? defaultValue(weight, basis) : null);
   const range = $derived(weight ? thicknessRange(weight) : null);
   const origin = $derived(thicknessOrigin(group, papers, basis));
@@ -80,7 +84,8 @@
     (paper?.weights ?? []).map((item) => {
       // 칸에는 평량만 보이고, 펼친 목록에서 평량마다 기본 두께를 함께 본다.
       const value = defaultValue(item, basis);
-      return { value: item.gsm, label: `${item.gsm} g/m²`, note: value ? `${formatUm(value.um)} μm` : "두께 미확인" };
+      const note = !value ? "두께 미확인" : `${isEstimate(value) ? "추정 " : ""}${formatUm(value.um)} μm`;
+      return { value: item.gsm, label: `${item.gsm} g/m²`, note };
     }),
   );
   /** 용지 아래에 보이는 설명이다. 제지사와 분류다. */
@@ -101,11 +106,16 @@
     if (origin.kind === "user") return "직접 입력한 값으로 계산해요.";
     if (origin.kind === "source") return `${sourceOf(origin.source).name}의 값이에요.`;
     if (origin.source === null) return "용지에 넣어 둔 값이에요.";
+    if (origin.source === "estimate") return "추정값이에요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.";
     if (basis && !basis.sources.includes(origin.source)) {
       return `${basis.name}에는 이 평량의 값이 없어 ${sourceOf(origin.source).name}의 값을 써요.`;
     }
     return `${sourceOf(origin.source).name} · ${SOURCE_KIND_LABELS[sourceOf(origin.source).kind]}`;
   });
+  /** 추정값으로 계산하는지다. 안내를 주의하는 색으로 보인다. */
+  const estimated = $derived(
+    (origin.kind === "default" || origin.kind === "source") && origin.source === "estimate",
+  );
   /** 잘못 넣은 값을 알린다. 아직 비워 둔 칸은 잘못으로 보지 않고 안내만 한다. */
   const issueText = $derived(
     issue === "tooLarge"
@@ -193,7 +203,7 @@
   {#if issueText}
     <p class="sn-error" id="{uid}-origin" role="alert">{issueText}</p>
   {:else if originText}
-    <p class="sn-hint" class:warn={origin.kind === "none"} id="{uid}-origin">{originText}</p>
+    <p class="sn-hint" class:warn={origin.kind === "none" || estimated} id="{uid}-origin">{originText}</p>
   {/if}
 
   {#if values.length > 0}
@@ -205,7 +215,11 @@
       onclick={() => (sourcesOpen = !sourcesOpen)}
     >
       <span class="chevron" class:open={sourcesOpen}><ChevronDown size={14} /></span>
-      출처별 두께 {values.length}곳
+      {#if sourced === 0}
+        추정한 방법
+      {:else}
+        출처별 두께 {sourced}곳
+      {/if}
       {#if range && range.min !== range.max}
         <span class="range">{formatUm(range.min)}–{formatUm(range.max)} μm</span>
       {/if}
@@ -232,7 +246,11 @@
                 <span class="source-text">
                   <span class="source-name">{source.name}</span>
                   <span class="source-kind">
-                    {SOURCE_KIND_LABELS[source.kind]}{entry.tolerance ? ` · 허용 오차 ±${formatUm(entry.tolerance)} μm` : ""}
+                    {#if entry.method}
+                      {entry.method}
+                    {:else}
+                      {SOURCE_KIND_LABELS[source.kind]}{entry.tolerance ? ` · 허용 오차 ±${formatUm(entry.tolerance)} μm` : ""}
+                    {/if}
                   </span>
                   {#if entry.doubt}
                     <span class="doubt"><TriangleAlert size={12} /> {entry.doubt}</span>
@@ -246,7 +264,7 @@
         </ul>
         <p class="sn-hint">
           {chosen ? defaultReason(chosen, basis) : "믿을 수 있는 값이 없어 기본값을 두지 않았어요. 직접 입력해 주세요."}
-          출처마다 값이 다르면 평균하지 않고 그대로 보여 줘요.
+          {#if sourced > 1}출처마다 값이 다르면 평균하지 않고 그대로 보여 줘요.{/if}
         </p>
         {#if paper?.note}<p class="sn-hint">{paper.note}</p>{/if}
       </div>

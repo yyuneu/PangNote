@@ -79,6 +79,7 @@
     restoreThickness,
     serializeState,
     STATE_KEY,
+    usesEstimate,
     withMixed,
     type CalcState,
     type CoverState,
@@ -122,7 +123,11 @@
       label: printer.name,
       note: [
         `평량 ${basisCoverage(printer)}개`,
-        printer.allowanceMm === null ? "" : `보정 +${formatInput(printer.allowanceMm)} mm`,
+        printer.allowanceMm === null
+          ? ""
+          : printer.allowanceMm === 0
+            ? "보정 없음"
+            : `보정 +${formatInput(printer.allowanceMm)} mm`,
         printer.bleedMm === null ? "" : `도련 ${formatInput(printer.bleedMm)} mm`,
       ]
         .filter((part) => part !== "")
@@ -199,13 +204,17 @@
   const first = $derived(calc.groups[0]);
   /** 기준으로 고른 인쇄소다. 고르지 않았으면 `null`이다. */
   const basis = $derived(findPrinter(calc.basis));
+  /** 추정한 두께로 계산했는지다. 결과 옆에 알린다. */
+  const estimated = $derived(result !== null && usesEstimate(calc, data.papers));
   /** 제본 보정 칸 아래의 안내다. 기준 인쇄소가 있으면 그 인쇄소의 안내를 알린다. */
   const allowanceHint = $derived(
     !basis
       ? "보정은 인쇄소가 책등에 더하라고 한 여유예요."
       : basis.allowanceMm === null
         ? `${basis.name}의 보정 안내는 확인하지 못했어요.`
-        : `${basis.name} 안내는 +${formatInput(basis.allowanceMm)} mm예요.`,
+        : basis.allowanceMm === 0
+          ? `${basis.name}의 계산기는 보정을 더하지 않아요.`
+          : `${basis.name} 안내는 +${formatInput(basis.allowanceMm)} mm예요.`,
   );
 
   /** 묶음의 칸이 잘못된 까닭이다. 잘못되지 않았으면 `null`이다. */
@@ -717,6 +726,11 @@
         >
           <Info size={15} />
         </button>
+        {#if estimated}
+          <span class="sn-tag warn estimated" title="출처에서 확인한 두께가 아니라 추정한 두께로 계산했어요" in:popIn={{ y: 0, scale: 0.7, duration: 240 }}>
+            추정값 포함
+          </span>
+        {/if}
         <button
           type="button"
           class="pn-button copy"
@@ -1168,6 +1182,10 @@
     height: 26px;
     margin-right: auto;
     color: var(--pn-text-subtle);
+  }
+
+  .estimated {
+    margin-right: 8px;
   }
 
   .copy {
