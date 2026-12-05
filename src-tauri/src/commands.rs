@@ -1019,6 +1019,8 @@ pub fn open_calendar_widget_for(app: &AppHandle, state: &WidgetWindowState) -> t
         .min_inner_size(CALENDAR_WINDOW_MIN_SIZE.0, CALENDAR_WINDOW_MIN_SIZE.1)
         .decorations(false)
         .transparent(true)
+        // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
+        .shadow(false)
         .skip_taskbar(!policy.calendar)
         .always_on_top(state.pinned)
         .visible(false)
