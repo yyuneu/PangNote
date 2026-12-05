@@ -1554,10 +1554,10 @@
       color 300ms var(--pn-ease-soft);
   }
 
-  /* 구분선: 둥근 선. 메모 관리 창에서는 앱 색, 메모 창에서는 메모 색이다(강조색 변수가 창마다 다르다). 양옆을 조금 띄우고, 올리거나 고르면 진해진다. */
+  /* 구분선: 둥근 선. 메모 관리 창에서는 앱 색, 메모 창에서는 메모 색이다(강조색 변수가 창마다 다르다). 양 끝을 글의 양 끝에 맞추고, 올리거나 고르면 진해진다. */
   .body :global(.ProseMirror hr) {
     height: 3px;
-    margin: 18px 12px;
+    margin: 10px 0;
     border: 0;
     border-radius: 999px;
     background: var(--pn-accent-line);
