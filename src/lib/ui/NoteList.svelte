@@ -35,6 +35,7 @@
     onselectall,
     onclear,
     ondelete,
+    onundo = null,
   }: {
     notes: NoteSummary[];
     view: NoteView;
@@ -64,7 +65,9 @@
     onselectall: () => void;
     onclear: () => void;
     /** 지울 메모다. 항목의 삭제 버튼, Delete 키, 고른 메모의 삭제 버튼이 부른다. */
-    ondelete: (ids: string[]) => void;
+    ondelete: (ids: string[]) => Promise<boolean>;
+    /** 방금 지운 메모를 되돌린다. 되돌릴 것이 없으면 null이다. 목록에 포커스가 있을 때 Ctrl+Z가 부른다. */
+    onundo?: (() => void) | null;
   } = $props();
 
   const NOT_READY = "아직 준비 중이에요";
@@ -168,8 +171,12 @@
     if (ids.length === 0 || busy) return;
     const order = notes.map((note) => note.id);
     const from = ids.reduce((last, id) => (order.indexOf(id) > order.indexOf(last) ? id : last), ids[0]);
-    refocus = { id: currentAfterRemoval(order, ids, from) };
-    ondelete(ids);
+    const target = { id: currentAfterRemoval(order, ids, from) };
+    refocus = target;
+    // 묻는 창에서 취소했거나 지우지 못했으면 포커스를 옮기지 않는다.
+    void ondelete(ids).then((deleted) => {
+      if (!deleted && refocus === target) refocus = null;
+    });
   }
 
   /** 글자를 넣는 곳에서 온 키인지다. 검색 칸의 Delete와 Ctrl+A는 글자에 쓴다. */
@@ -198,6 +205,11 @@
       if (notes.length === 0) return;
       event.preventDefault();
       onselectall();
+    } else if (mod && !event.altKey && !event.shiftKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
+      // 실행 취소 버튼은 탭 순서의 끝에 있어 키보드로는 제때 닿기 어렵다.
+      if (onundo === null) return;
+      event.preventDefault();
+      onundo();
     }
   }
 

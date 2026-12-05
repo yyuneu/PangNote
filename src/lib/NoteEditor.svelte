@@ -49,6 +49,7 @@
     readonly = false,
     sticky = false,
     fontFamily = null,
+    autofocus = true,
     onsaved,
     onloaded,
     onclose,
@@ -61,6 +62,8 @@
     sticky?: boolean;
     /** 본문에 쓰는 글꼴의 이름이다. `null`이면 기본 글꼴이다. 바꿔도 편집기를 다시 만들지 않고 문서도 건드리지 않는다. */
     fontFamily?: string | null;
+    /** 불러온 뒤에 포커스를 가져올지 여부다. 목록에서 메모를 지워 옆의 메모가 열릴 때는 포커스를 목록에 둔다. */
+    autofocus?: boolean;
     /** 변경이 모두 저장될 때마다 호출된다. */
     onsaved?: () => void;
     /** 메모를 불러온 뒤 호출된다. */
@@ -495,7 +498,7 @@
     onloaded?.(note);
     await tick();
     if (unmounted || token !== loadToken) return;
-    focus();
+    if (autofocus) focus();
   }
 
   function reportLoadError(error: unknown): void {

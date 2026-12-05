@@ -90,6 +90,8 @@
   const KEPT_NOTICE_KEY = "deleted.kept-notice";
   /** 지운 뒤에 실행 취소를 받는 시간이다. 지나도 메모는 보관 기간 동안 남아 있고 설정에서 되돌릴 수 있다. */
   const UNDO_DURATION = 8000;
+  /** 한 번에 되돌리는 메모의 수다. 저장소가 한 번에 받는 수와 같다. */
+  const RESTORE_BATCH = 1000;
   /** 되돌렸다는 안내가 보이는 시간이다. */
   const DONE_DURATION = 3000;
   /** 한 번에 불러오는 메모의 수다. */
@@ -150,6 +152,10 @@
   let selection = $state<Selection>(EMPTY_SELECTION);
   /** 지울지 묻고 있는 메모들이다. 여러 메모를 한 번에 지울 때만 묻는다. */
   let deleteTarget = $state<string[] | null>(null);
+  /** 묻는 창의 답을 목록에 알린다. 지웠으면 true다. */
+  let deleteAnswer: ((deleted: boolean) => void) | null = null;
+  /** 목록에서 보고 있던 메모를 지워 옆의 메모가 열릴 때다. 편집기가 포커스를 가져가지 않아 Delete를 이어서 누를 수 있다. */
+  let keepListFocus = $state(false);
   /**
    * 아래에 띄운 안내다. `undo`가 있으면 그 메모들을 되돌리는 실행 취소 버튼을 둔다.
    * `focusId`는 지울 때 편집 화면에 보이던 메모이며, 되돌리면 다시 보인다.
@@ -390,6 +396,7 @@
   async function selectNote(id: string): Promise<void> {
     if (id === currentId) return;
     const moved = await afterFlush(async () => {
+      keepListFocus = false;
       currentId = id;
     });
     // 보기에 해당하지 않아 남겨 두었던 메모가 있을 때만 목록을 다시 읽어 정리한다.
@@ -646,43 +653,53 @@
   }
 
   /** 지우기를 요청받는다. 한 메모는 바로 지우고 실행 취소를 받는다. 여러 메모는 먼저 묻는다. */
-  function requestDelete(ids: string[]): void {
-    if (ids.length === 0 || busy) return;
-    if (ids.length === 1) void removeNotes(ids);
-    else deleteTarget = ids;
+  function requestDelete(ids: string[]): Promise<boolean> {
+    if (ids.length === 0 || busy) return Promise.resolve(false);
+    if (ids.length === 1) return removeNotes(ids);
+    deleteAnswer?.(false);
+    deleteTarget = ids;
+    return new Promise((resolve) => (deleteAnswer = resolve));
+  }
+
+  /** 묻는 창을 닫는다. 지우기를 골랐으면 지운다. */
+  async function answerDelete(confirmed: boolean): Promise<void> {
+    const ids = deleteTarget;
+    const answer = deleteAnswer;
+    deleteTarget = null;
+    deleteAnswer = null;
+    answer?.(confirmed && ids !== null && (await removeNotes(ids)));
   }
 
   /**
    * 메모를 지운다. 편집 중인 변경을 먼저 저장하므로 되돌리면 마지막 내용이 돌아온다.
-   * 여러 메모는 한 번에 지워지며, 하나라도 지울 수 없으면 아무것도 지워지지 않는다.
+   * 여러 메모는 한 번에 지워지며, 하나라도 지울 수 없으면 아무것도 지워지지 않는다. 지웠으면 true를 돌려준다.
    */
-  async function removeNotes(ids: string[]): Promise<void> {
+  async function removeNotes(ids: string[]): Promise<boolean> {
     const before = currentId;
     const next = currentAfterRemoval(
       notes.map((note) => note.id),
       ids,
       before,
     );
+    let deleted = false;
     await afterFlush(async () => {
       const blocked = await deleteNotes(ids);
       if (blocked.length > 0) {
-        error = "바탕화면에 띄워 둔 메모에 저장하지 못한 변경이 있어서 지우지 않았어요. 그 메모 창의 저장 상태를 확인해 주세요.";
+        error = "바탕화면에 띄워 둔 메모 창을 닫지 못해서 지우지 않았어요. 그 메모 창의 저장 상태를 확인해 주세요.";
         return;
       }
+      deleted = true;
       stopSelecting();
+      if (before !== null && ids.includes(before)) keepListFocus = true;
       currentId = next;
-      await refresh(false);
       // 안내가 떠 있는 동안 이어서 지운 메모는 한 번에 되돌릴 수 있게 모은다.
       const undo = [...(toast?.undo ?? []), ...ids];
       const focusId = before !== null && ids.includes(before) ? before : (toast?.undo ? toast.focusId : null);
+      // 목록을 읽지 못해도 실행 취소는 받을 수 있게 안내를 먼저 띄운다.
       showToast(undo.length === 1 ? "메모를 지웠어요" : `메모 ${undo.length}개를 지웠어요`, undo, focusId);
+      await refresh(false);
     });
-  }
-
-  async function deleteConfirmed(): Promise<void> {
-    const ids = deleteTarget;
-    deleteTarget = null;
-    if (ids !== null) await removeNotes(ids);
+    return deleted;
   }
 
   /** 방금 지운 메모를 되돌린다. 지울 때 보고 있던 메모가 목록에 돌아오면 다시 보인다. */
@@ -690,7 +707,12 @@
     if (target.undo === null) return;
     const ids = target.undo;
     await afterFlush(async () => {
-      const restored = await restoreNotes(ids);
+      // 이어서 지운 메모가 저장소가 한 번에 받는 수를 넘을 수 있어 나누어 되돌린다.
+      const restored: string[] = [];
+      for (let start = 0; start < ids.length; start += RESTORE_BATCH) {
+        restored.push(...(await restoreNotes(ids.slice(start, start + RESTORE_BATCH))));
+      }
+      keepListFocus = false;
       await refresh(true);
       if (target.focusId !== null && restored.includes(target.focusId) && notes.some((note) => note.id === target.focusId)) {
         currentId = target.focusId;
@@ -698,6 +720,11 @@
       if (restored.length === 0) showToast("되돌릴 메모가 없어요");
       else showToast(restored.length === 1 ? "메모를 되돌렸어요" : `메모 ${restored.length}개를 되돌렸어요`);
     });
+  }
+
+  /** 떠 있는 안내의 실행 취소를 한다. 목록의 Ctrl+Z가 부른다. */
+  function undoLast(): void {
+    if (toast?.undo) void undoDelete(toast);
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -840,6 +867,7 @@
         onselectall={selectAllNotes}
         onclear={() => (selection = clear(selection))}
         ondelete={requestDelete}
+        onundo={toast?.undo ? undoLast : null}
       />
 
       <section class="editor-pane">
@@ -986,6 +1014,7 @@
                   bind:this={noteEditor}
                   noteId={current.id}
                   fontFamily={currentFont}
+                  autofocus={!keepListFocus}
                   onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
                 />
@@ -1003,8 +1032,8 @@
     title={`메모 ${deleteTarget.length}개를 지울까요?`}
     message={`지운 직후에는 실행 취소로 되돌릴 수 있어요. 그 뒤에도 ${keepDays}일 동안 보관하니 설정의 백업에 있는 '지운 메모'에서 되돌릴 수 있어요.`}
     confirmLabel={`${deleteTarget.length}개 삭제`}
-    onconfirm={() => void deleteConfirmed()}
-    oncancel={() => (deleteTarget = null)}
+    onconfirm={() => void answerDelete(true)}
+    oncancel={() => void answerDelete(false)}
   />
 {/if}
 
