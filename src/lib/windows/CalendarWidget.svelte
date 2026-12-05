@@ -3,7 +3,6 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
-  import Move from "@lucide/svelte/icons/move";
   import Pin from "@lucide/svelte/icons/pin";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
@@ -324,8 +323,6 @@
       >
         <Pin size={15} fill={pinned ? "currentColor" : "none"} />
       </button>
-      <!-- 시안의 옮기기 표시다. 머리띠 전체를 끌 수 있으므로 버튼이 아니라 손잡이 표시로만 둔다. -->
-      <span class="grip" aria-hidden="true"><Move size={15} /></span>
       <div class="appearance">
         <button
           type="button"
@@ -498,15 +495,6 @@
 
   .appearance {
     display: flex;
-  }
-
-  .grip {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    color: var(--pn-accent-text);
-    cursor: move;
   }
 
   /*
