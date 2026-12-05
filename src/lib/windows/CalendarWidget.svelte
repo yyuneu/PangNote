@@ -6,7 +6,7 @@
   import Pin from "@lucide/svelte/icons/pin";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import { CalendarData } from "../calendar/calendarData.svelte";
   import DayList from "../calendar/DayList.svelte";
@@ -22,6 +22,7 @@
     WIDGET_KEY,
     WIDGET_TYPES,
     type WidgetAppearance,
+    type WidgetType,
   } from "../calendar/widgetAppearance";
   import type { DateString } from "../editor/dday";
   import {
@@ -42,6 +43,7 @@
     setSetting,
     type TaskbarPolicy,
   } from "../ipc/notes";
+  import { prefersReducedMotion } from "../motion/prefersReducedMotion";
   import { popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
   import { setIconPolicy } from "../theme/icons";
@@ -58,12 +60,22 @@
   const DIALOG_OUT_DELAY = 180;
   /** 주는 월요일부터 놓는다. 캘린더 화면과 같다. */
   const WEEK_START = 1;
+  /** 종류를 바꿀 때 위젯이 사라지는 시간과 다시 나타나는 시간이다. */
+  const SWITCH_OUT = 140;
+  const SWITCH_IN = 300;
+  /** app.css의 --pn-ease-soft와 같은 곡선이다. */
+  const SOFT_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
   const appWindow = getCurrentWindow();
   // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 위젯이 불투명도와 함께 칠한다.
   document.documentElement.dataset.window = "widget";
 
   let appearance = $state<WidgetAppearance>({ ...DEFAULT_APPEARANCE });
+  /** 화면에 보이는 종류다. 고른 종류(`appearance.type`)로 바꾸는 동안에는 이전 종류가 남아 있다. */
+  let type = $state<WidgetType>(DEFAULT_APPEARANCE.type);
+  let frame = $state<HTMLElement | null>(null);
+  /** 종류를 바꾸는 중인지다. 바꾸는 동안 또 고른 종류는 같은 흐름이 이어서 처리한다. */
+  let switching = false;
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let panelOpen = $state(false);
@@ -86,7 +98,6 @@
   let geometryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const tokens = $derived(appearanceStyle(appearance));
-  const type = $derived(appearance.type);
   const today = $derived(data.today);
   /** 일정 창이 열려 있는지다. 열려 있는 동안에는 위젯 대신 일정 창이 창 전체를 채운다. */
   const modal = $derived(dialog !== null);
@@ -166,17 +177,55 @@
     if (ready && json !== saved) await persist(json);
   }
 
+  /** 모양을 바꾼다. 고른 종류는 판에 바로 표시되고, 화면은 움직임과 함께 따라 바뀐다. */
+  function changeAppearance(next: WidgetAppearance): void {
+    appearance = next;
+    if (next.type !== type) void switchType();
+  }
+
+  /** 끝나지 않을 수 있는 기다림에 한도를 둔다. 창이 가려져 움직임이 멈춰도 종류는 바뀐다. */
+  function within(work: Promise<unknown>, limit: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, limit);
+      const done = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      work.then(done, done);
+    });
+  }
+
   /**
-   * 모양을 바꾼다. 종류를 바꾸면 창을 그 종류의 크기로 맞추고 오늘로 돌아온다.
+   * 보이는 종류를 고른 종류로 바꾼다. 창을 그 종류의 크기로 맞추고 오늘로 돌아온다.
+   * 배치와 창의 크기가 한꺼번에 바뀌므로 위젯을 잠깐 감춘 사이에 바꾸고 다시 나타나게 한다.
    * 크기를 맞추지 못해도 종류는 바뀌며, 사용자가 창의 크기를 직접 조절할 수 있다.
    */
-  function changeAppearance(next: WidgetAppearance): void {
-    const changed = next.type !== appearance.type;
-    appearance = next;
-    if (!changed) return;
-    selected = data.today;
-    const size = WIDGET_TYPES.find((option) => option.value === next.type);
-    if (size) void resizeWidgetWindow(size.width, size.height).catch(() => {});
+  async function switchType(): Promise<void> {
+    if (switching) return;
+    switching = true;
+    const element = frame;
+    const animated = element !== null && typeof element.animate === "function" && !prefersReducedMotion();
+    const hidden = { opacity: 0, transform: "scale(0.97)" };
+    const out = animated
+      ? element.animate([hidden], { duration: SWITCH_OUT, easing: SOFT_EASING, fill: "forwards" })
+      : null;
+    try {
+      if (out) await within(out.finished, SWITCH_OUT + 120);
+      while (type !== appearance.type) {
+        const next = appearance.type;
+        type = next;
+        selected = data.today;
+        const size = WIDGET_TYPES.find((option) => option.value === next);
+        if (size) await resizeWidgetWindow(size.width, size.height).catch(() => {});
+      }
+      // 새 배치가 창의 새 크기로 그려진 뒤에 나타난다.
+      await tick();
+      await within(new Promise((resolve) => requestAnimationFrame(resolve)), 120);
+    } finally {
+      out?.cancel();
+      switching = false;
+    }
+    if (animated) element.animate([hidden, {}], { duration: SWITCH_IN, easing: SOFT_EASING });
   }
 
   function openNew(date: DateString): void {
@@ -250,6 +299,7 @@
         const stored = parseAppearance(value);
         saved = serializeAppearance(stored);
         appearance = stored;
+        type = stored.type;
       }),
       widgetWindowState().then((state) => {
         if (!disposed) pinned = state.pinned;
@@ -315,6 +365,7 @@
   data-type={type}
   style={tokens}
   style:opacity={appearance.opacity / 100}
+  bind:this={frame}
   use:dragRegion
 >
   <!-- 머리띠는 버튼의 자리만 잡는다. 기본형에서는 달력 카드의 탭이 이 높이까지 올라온다. -->
@@ -664,7 +715,7 @@
     justify-content: space-between;
     gap: 8px;
     height: 40px;
-    padding: 0 2px 0 12px;
+    padding: 0 2px 0 10px;
   }
 
   .day-head .strip-button {
