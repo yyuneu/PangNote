@@ -151,8 +151,20 @@
     onchange={(next) => policy && onchange({ ...policy, calendar: next })}
   />
 </div>
+<div class="row" use:enter={{ index: 5 }}>
+  <div class="label">
+    <strong>세네카 계산기 표시</strong>
+    <span>띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
+  </div>
+  <Toggle
+    checked={policy?.seneca ?? true}
+    disabled={policy === null}
+    label="세네카 계산기 표시"
+    onchange={(next) => policy && onchange({ ...policy, seneca: next })}
+  />
+</div>
 
-<div class="block" use:enter={{ index: 5 }}>
+<div class="block" use:enter={{ index: 6 }}>
   <strong class="block-title">테마 색상 연동 테스트</strong>
   <span class="muted">색을 누르면 그 테마에서 아이콘이 어떻게 보이는지 미리보기에 나와요. 앱의 테마는 바뀌지 않아요.</span>
   <div class="swatches" role="group" aria-label="미리 볼 테마 색">

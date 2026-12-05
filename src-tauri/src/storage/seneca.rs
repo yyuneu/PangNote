@@ -243,27 +243,40 @@ fn list_history(conn: &Connection) -> Result<Vec<HistoryEntry>, StorageError> {
 }
 
 /// 사용자 용지를 만들거나 고친다. `id`가 없으면 새로 만든다.
+///
+/// 평량을 고치면 그 용지를 가리키는 즐겨찾기와 최근 사용 기록도 같은 트랜잭션에서 새 평량을 가리키게 한다.
+/// 그대로 두면 이전 평량의 기록이 남아 화면에서 풀 수 없는 즐겨찾기가 된다.
 pub fn save_paper(
-    conn: &Connection,
+    conn: &mut Connection,
     id: Option<&str>,
     input: &CustomPaperInput,
 ) -> Result<CustomPaper, StorageError> {
     let (name, maker) = check_paper(input)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let id = match id {
         Some(id) => {
-            changed_one(conn.execute(
+            changed_one(tx.execute(
                 "UPDATE seneca_papers SET name = ?2, maker = ?3, gsm = ?4, thickness_um = ?5
                  WHERE id = ?1",
                 params![id, name, maker, input.gsm, input.thickness_um],
             )?)?;
+            let target = format!("{CUSTOM_PREFIX}{id}");
+            tx.execute(
+                "UPDATE OR REPLACE seneca_favorites SET gsm = ?2 WHERE paper = ?1",
+                params![target, input.gsm],
+            )?;
+            tx.execute(
+                "UPDATE OR REPLACE seneca_recents SET gsm = ?2 WHERE paper = ?1",
+                params![target, input.gsm],
+            )?;
             id.to_owned()
         }
         None => {
-            if count(conn, "seneca_papers")? >= MAX_ROWS {
+            if count(&tx, "seneca_papers")? >= MAX_ROWS {
                 return Err(invalid("사용자 용지를 더 만들 수 없다"));
             }
             let id = uuid::Uuid::now_v7().to_string();
-            conn.execute(
+            tx.execute(
                 "INSERT INTO seneca_papers (id, name, maker, gsm, thickness_um, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
                 params![id, name, maker, input.gsm, input.thickness_um],
@@ -271,13 +284,16 @@ pub fn save_paper(
             id
         }
     };
-    conn.query_row(
-        "SELECT id, name, maker, gsm, thickness_um FROM seneca_papers WHERE id = ?1",
-        [&id],
-        row_to_paper,
-    )
-    .optional()?
-    .ok_or(StorageError::NotFound)
+    let saved = tx
+        .query_row(
+            "SELECT id, name, maker, gsm, thickness_um FROM seneca_papers WHERE id = ?1",
+            [&id],
+            row_to_paper,
+        )
+        .optional()?
+        .ok_or(StorageError::NotFound)?;
+    tx.commit()?;
+    Ok(saved)
 }
 
 /// 사용자 용지를 지운다. 그 용지의 즐겨찾기와 최근 사용 기록도 함께 지운다. 계산 기록은 남는다.

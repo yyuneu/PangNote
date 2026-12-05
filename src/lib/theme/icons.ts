@@ -22,6 +22,8 @@ import {
   mainArt,
   noteOwnArt,
   noteTaskbarArt,
+  senecaArt,
+  senecaTaskbarArt,
   trayArt,
   type IconLayer,
 } from "./iconArt";
@@ -108,6 +110,8 @@ async function applyWindow(
 let stickyColor: NoteColor | null = null;
 /** 캘린더 위젯 창의 라벨이다. */
 const CALENDAR_WINDOW = "calendar";
+/** 세네카 계산기 창의 라벨이다. */
+const SENECA_WINDOW = "seneca";
 /** 작업 표시줄 설정이다. 창마다 읽어서 알려 준다. 모르면 테마와 메모 색에 맞춘 창 자신의 아이콘을 쓴다. */
 let policy: TaskbarPolicy | null = null;
 /** 마지막으로 그린 테마다. 화면 배율이 바뀌면 이 테마로 다시 그린다. */
@@ -151,6 +155,7 @@ export async function setIconPolicy(next: TaskbarPolicy, settings: ThemeSettings
     before === null ||
     before.note !== next.note ||
     before.calendar !== next.calendar ||
+    before.seneca !== next.seneca ||
     before.grouping !== next.grouping;
   if (!created) return;
   clearTimeout(resend);
@@ -162,7 +167,7 @@ export async function setIconPolicy(next: TaskbarPolicy, settings: ThemeSettings
 
 /**
  * 이 창의 아이콘을 테마와 작업 표시줄 설정에 맞게 바꾼다. 메모 관리 창은 앱 아이콘과 알림 영역 아이콘을,
- * 메모 창은 메모 창 아이콘을, 캘린더 위젯은 캘린더 아이콘을 바꾼다. 어떤 그림을 쓰는지는 `iconArt.ts`가 정한다.
+ * 메모 창은 메모 창 아이콘을, 캘린더 위젯은 캘린더 아이콘을, 세네카 계산기는 계산기 아이콘을 바꾼다. 어떤 그림을 쓰는지는 `iconArt.ts`가 정한다.
  * Tauri 밖(테스트, 브라우저)에서는 아무것도 하지 않는다.
  */
 export function applyThemeIcons(settings: ThemeSettings): Promise<void> {
@@ -192,6 +197,8 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
   } else if (label === CALENDAR_WINDOW) {
     await applyWindow(calendarArt(theme), small, calendarTaskbarArt(policy, settings), big);
+  } else if (label === SENECA_WINDOW) {
+    await applyWindow(senecaArt(theme), small, senecaTaskbarArt(policy, settings), big);
   } else if (stickyColor) {
     await applyWindow(
       noteOwnArt(policy, settings, stickyColor),

@@ -333,6 +333,8 @@ export interface TaskbarPolicy {
   note: boolean;
   /** 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. */
   calendar: boolean;
+  /** 세네카 계산기를 작업 표시줄에 표시하는지 여부다. */
+  seneca: boolean;
   grouping: TaskbarGrouping;
   /** 앱 아이콘을 앱 테마의 색으로 그리는지 여부다. 끄면 원래 색으로 그린다. */
   themeIcon: boolean;

@@ -244,6 +244,86 @@ fn 캘린더에서_완료와_마감일을_바꾸면_메모의_문단이_바뀌�
 }
 
 #[test]
+fn 메모에_더한_글은_일반_문단으로_저장되고_캘린더에_나오지_않는다() {
+    let (_dir, path, storage) = open();
+
+    // 메모를 정하지 않으면 새 메모를 만들어 거기에 넣는다.
+    let created = block_on(storage.change_task(
+        None,
+        None,
+        TaskChange::Text {
+            lines: vec![
+                "세네카 계산".into(),
+                " ".into(),
+                "예상 책등 두께: 12.50 mm".into(),
+            ],
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        created.change,
+        TaskChange::Text {
+            lines: vec!["세네카 계산".into(), "예상 책등 두께: 12.50 mm".into()]
+        }
+    );
+    let note = storage.get_note(&created.note_id).unwrap();
+    let root: serde_json::Value = serde_json::from_str(&note.doc).unwrap();
+    assert_eq!(root["content"].as_array().unwrap().len(), 1);
+    assert_eq!(root["content"][0]["attrs"]["id"], created.block_id.as_str());
+    assert_eq!(
+        root["content"][0]["attrs"]["checked"],
+        serde_json::Value::Null
+    );
+    assert_eq!(root["content"][0]["content"][1]["type"], "hardBreak");
+    assert_eq!(
+        root["content"][0]["content"][2]["text"],
+        "예상 책등 두께: 12.50 mm"
+    );
+    // 부분 변경이므로 리비전은 그대로다. 편집기의 저장이 막히지 않는다.
+    assert_eq!(note.revision, 0);
+
+    // 메모를 정하면 그 메모의 끝에 더한다. 앞의 내용은 그대로다.
+    let second = block_on(storage.change_task(
+        Some(created.note_id.clone()),
+        None,
+        TaskChange::Text {
+            lines: vec!["표지 작업 크기: 314.50 × 216.00 mm".into()],
+        },
+    ))
+    .unwrap();
+    assert_eq!(second.note_id, created.note_id);
+    storage.shutdown();
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note(&created.note_id).unwrap();
+    let root: serde_json::Value = serde_json::from_str(&note.doc).unwrap();
+    assert_eq!(root["content"].as_array().unwrap().len(), 2);
+    assert_eq!(root["content"][0]["content"][0]["text"], "세네카 계산");
+    assert_eq!(root["content"][1]["attrs"]["id"], second.block_id.as_str());
+    assert!(december(&storage).is_empty());
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+
+    // 빈 글과 없는 메모는 거부하고 메모를 만들지 않는다.
+    let empty = block_on(storage.change_task(
+        None,
+        None,
+        TaskChange::Text {
+            lines: vec!["  ".into()],
+        },
+    ));
+    assert!(empty.is_err());
+    let missing = block_on(storage.change_task(
+        Some("없는 메모".into()),
+        None,
+        TaskChange::Text {
+            lines: vec!["글".into()],
+        },
+    ));
+    assert!(matches!(missing, Err(StorageError::NotFound)));
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+    storage.shutdown();
+}
+
+#[test]
 fn 캘린더에서_더한_할_일은_메모의_문단으로_저장된다() {
     let (_dir, path, storage) = open();
 

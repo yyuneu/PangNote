@@ -1,5 +1,5 @@
 /**
- * 아이콘의 모양과 색이다. 앱 아이콘, 메모 창 아이콘, 캘린더 위젯 아이콘, 알림 영역 아이콘을 층(layer)의 목록으로 만든다.
+ * 아이콘의 모양과 색이다. 앱 아이콘, 메모 창 아이콘, 캘린더 위젯 아이콘, 세네카 계산기 아이콘, 알림 영역 아이콘을 층(layer)의 목록으로 만든다.
  *
  * 모양은 저장소 소유자가 준 SVG(`main.svg`, `sticky.svg`, `calendar.svg`, `tray.svg`)의 경로를 그대로 쓰고 색만 바꾼다.
  * 층마다 색을 따로 정하므로(배경, 본체, 접힌 모서리, 선) 색이나 크기별 그림 파일이 필요 없다.
@@ -50,6 +50,17 @@ const CALENDAR = {
     "M88.5 49 A6.5 6.5 0 0 1 95 55.5 V81.5 A6.5 6.5 0 0 1 82 81.5 V55.5 A6.5 6.5 0 0 1 88.5 49 Z M167.5 49 A6.5 6.5 0 0 1 174 55.5 V81.5 A6.5 6.5 0 0 1 161 81.5 V55.5 A6.5 6.5 0 0 1 167.5 49 Z",
   fold: "M171 202 V179 A12 12 0 0 1 183 167 H207 Z",
   lines: "M81 136 H160 M81 160 H135",
+};
+
+/**
+ * 세네카 계산기 아이콘이다. 둥근 사각형 위에 더하기, 빼기, 곱하기, 등호를 놓는다.
+ * 바탕과 기호를 따로 칠하므로 색마다 그림을 따로 두지 않는다. 계산기 창의 제목 표시줄도 같은 경로를 쓴다.
+ */
+export const SENECA = {
+  background: CALENDAR.background,
+  signs: "M70 92 H114 M92 70 V114 M142 92 H186 M77 149 L107 179 M107 149 L77 179 M142 153 H186 M142 175 H186",
+  /** 기호의 선 굵기다. */
+  stroke: 17,
 };
 
 const TRAY =
@@ -118,6 +129,22 @@ export function calendarArt(settings: ThemeSettings): IconLayer[] {
   ];
 }
 
+/** 세네카 계산기 아이콘이다. 앱 색을 바꾸지 않았으면 원래 색으로, 바꿨으면 그 강조색으로 만든다. */
+export function senecaArt(settings: ThemeSettings): IconLayer[] {
+  if (!settings.app) {
+    return [
+      { d: SENECA.background, paint: { from: "#a98be0", to: "#855cc7" } },
+      { d: SENECA.signs, paint: "#ffffff", stroke: SENECA.stroke },
+    ];
+  }
+  const tokens = appTokens(settings.app);
+  const accent = tokens["--pn-accent"];
+  return [
+    { d: SENECA.background, paint: { from: mix(accent, "#ffffff", 0.22), to: accent } },
+    { d: SENECA.signs, paint: tokens["--pn-on-accent"], stroke: SENECA.stroke },
+  ];
+}
+
 /**
  * 아이콘을 그릴 때 쓰는 테마다. 앱 테마와 아이콘을 연동하지 않으면 앱 색을 바꾸지 않은 것으로 보고 원래 색으로 그린다.
  * 설정을 아직 모르면 연동하는 것으로 본다.
@@ -152,6 +179,12 @@ export function calendarTaskbarArt(policy: TaskbarPolicy | null, settings: Theme
   return policy?.calendar && policy.grouping === "app" ? mainArt(theme) : calendarArt(theme);
 }
 
+/** 세네카 계산기의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 계산기 아이콘을 쓴다. */
+export function senecaTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings): IconLayer[] {
+  const theme = iconTheme(policy, settings);
+  return policy?.seneca && policy.grouping === "app" ? mainArt(theme) : senecaArt(theme);
+}
+
 /** 작업표시줄에 나오는 단추 하나다. 설정 화면의 미리보기가 쓴다. */
 export interface TaskbarButton {
   id: string;
@@ -165,7 +198,7 @@ const SAMPLE_NOTES: NoteColor[] = ["butter", "rose", "sky"];
 
 /**
  * 설정대로 창을 띄웠을 때 작업표시줄에 나오는 단추의 목록이다.
- * 메모 관리 창, 메모 창 셋, 캘린더 위젯을 띄운 것으로 본다. 아이콘은 실제 창이 쓰는 것과 같은 함수로 고른다.
+ * 메모 관리 창, 메모 창 셋, 캘린더 위젯, 세네카 계산기를 띄운 것으로 본다. 아이콘은 실제 창이 쓰는 것과 같은 함수로 고른다.
  */
 export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): TaskbarButton[] {
   const buttons: TaskbarButton[] = [
@@ -179,6 +212,9 @@ export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): 
   }
   if (policy.calendar && policy.grouping !== "app") {
     buttons.push({ id: "calendar", layers: calendarTaskbarArt(policy, settings), main: false });
+  }
+  if (policy.seneca && policy.grouping !== "app") {
+    buttons.push({ id: "seneca", layers: senecaTaskbarArt(policy, settings), main: false });
   }
   return buttons;
 }

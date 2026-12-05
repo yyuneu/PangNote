@@ -230,6 +230,14 @@ export function formatMm(value: number): string {
   return roundTo(value, 2).toFixed(2);
 }
 
+/**
+ * 저장해 둔 수를 입력란에 다시 넣거나 그대로 보일 글자로 바꾼다. 소수 넷째 자리까지 남겨 사용자가 넣은 값이 바뀌지 않게 한다.
+ * `formatUm`처럼 첫째 자리로 줄이면 0.25가 0.3이 되어 계산이 달라진다.
+ */
+export function formatInput(value: number): string {
+  return String(roundTo(value, 4));
+}
+
 /** 마이크로미터 값을 화면에 보일 글자로 바꾼다. 정수면 소수점을 붙이지 않고, 아니면 소수 첫째 자리까지다. */
 export function formatUm(value: number): string {
   const rounded = roundTo(value, 1);

@@ -10,6 +10,7 @@
 
   import CalendarBoard from "../calendar/CalendarBoard.svelte";
   import { openCalendarWidget } from "../ipc/calendar";
+  import { openSenecaWidget } from "../ipc/seneca";
   import NoteEditor from "../NoteEditor.svelte";
   import {
     countNotes,
@@ -834,6 +835,7 @@
       onnew={newNote}
       {onhelp}
       onsettings={openSettings}
+      onseneca={() => void openSenecaWidget().catch(report)}
       oncreatefolder={addFolder}
       onrenamefolder={renameFolderAction}
       oncolorfolder={colorFolder}

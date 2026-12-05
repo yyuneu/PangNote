@@ -177,6 +177,33 @@ fn 올바르지_않은_사용자_용지는_저장하지_않는다() {
 }
 
 #[test]
+fn 사용자_용지의_평량을_고치면_즐겨찾기와_최근_기록이_새_평량을_가리킨다() {
+    let (_dir, _path, storage) = open();
+    let mine = block_on(storage.save_seneca_paper(None, paper("내 용지", 100.0, 120.0))).unwrap();
+    let key = format!("custom:{}", mine.id);
+    let catalog = target("newplus-white", 100.0);
+    block_on(storage.set_seneca_favorite(target(&key, 100.0), true)).unwrap();
+    block_on(storage.set_seneca_favorite(catalog.clone(), true)).unwrap();
+    block_on(storage.touch_seneca_recent(catalog.clone())).unwrap();
+    block_on(storage.touch_seneca_recent(target(&key, 100.0))).unwrap();
+
+    block_on(storage.save_seneca_paper(Some(mine.id.clone()), paper("내 용지", 120.0, 140.0)))
+        .unwrap();
+    let data = storage.load_seneca().unwrap();
+    // 같은 용지의 기록이 새 평량으로 하나만 남고, 다른 용지의 기록은 그대로다.
+    assert_eq!(data.favorites.len(), 2);
+    assert!(data.favorites.contains(&target(&key, 120.0)));
+    assert!(data.favorites.contains(&catalog));
+    assert_eq!(data.recents, vec![target(&key, 120.0), catalog]);
+
+    // 새 평량으로 즐겨찾기를 풀 수 있다.
+    block_on(storage.set_seneca_favorite(target(&key, 120.0), false)).unwrap();
+    let favorites = storage.load_seneca().unwrap().favorites;
+    assert_eq!(favorites.len(), 1);
+    storage.shutdown();
+}
+
+#[test]
 fn 사용자_용지를_지우면_그_용지의_즐겨찾기와_최근_기록도_지워진다() {
     let (_dir, _path, storage) = open();
     let mine = block_on(storage.save_seneca_paper(None, paper("내 용지", 100.0, 120.0))).unwrap();

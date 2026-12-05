@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 
 import type { TaskPatch } from "../ipc/calendar";
 import { isValidDateString } from "./dday";
@@ -19,6 +19,25 @@ function findParagraph(doc: ProseMirrorNode, id: string): Found | null {
   return matches.find(({ node }) => isValidDateString(node.attrs.due)) ?? matches[0] ?? null;
 }
 
+/** 더할 문단을 만든다. 할 일은 제목 한 줄이고, 글은 줄 사이에 문단 안의 줄바꿈을 둔다. */
+function newParagraph(
+  schema: Schema,
+  id: string,
+  change: Extract<TaskPatch["change"], { type: "append" | "text" }>,
+): ProseMirrorNode {
+  if (change.type === "append") {
+    return schema.nodes.paragraph.create({ id, checked: false, due: change.due }, schema.text(change.title));
+  }
+  const content: ProseMirrorNode[] = [];
+  for (const line of change.lines) {
+    // 빈 글자 노드는 만들 수 없다. 저장소도 빈 줄을 뺀다.
+    if (line === "") continue;
+    if (content.length > 0) content.push(schema.nodes.hardBreak.create());
+    content.push(schema.text(line));
+  }
+  return schema.nodes.paragraph.create({ id, checked: null, due: null }, content);
+}
+
 /**
  * 캘린더에서 메모의 문단을 바꾼 변경을 편집 중인 문서에도 적용한다. 문서가 바뀌었으면 `true`다.
  *
@@ -31,15 +50,12 @@ export function applyTaskPatch(editor: Editor, patch: TaskPatch): boolean {
   const { change } = patch;
   const target = findParagraph(state.doc, patch.blockId);
 
-  if (change.type === "append") {
+  if (change.type === "append" || change.type === "text") {
     // 이미 받은 변경이다.
     if (target !== null) return false;
-    const paragraph = state.schema.nodes.paragraph.create(
-      { id: patch.blockId, checked: false, due: change.due },
-      state.schema.text(change.title),
-    );
+    const paragraph = newParagraph(state.schema, patch.blockId, change);
     const first = state.doc.firstChild;
-    // 빈 문단 하나뿐인 메모는 그 문단을 할 일로 바꾼다. 저장소와 같은 규칙이다.
+    // 빈 문단 하나뿐인 메모는 그 문단을 더하는 문단으로 바꾼다. 저장소와 같은 규칙이다.
     const onlyEmpty =
       state.doc.childCount === 1 &&
       first !== null &&
