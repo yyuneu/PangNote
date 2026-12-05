@@ -1,12 +1,13 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈과 창 관리 함수에 전달한다.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 use crate::autostart;
@@ -50,8 +51,30 @@ const NOTE_WINDOW_OPENED: &str = "note-window-opened";
 
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
-const CALENDAR_WINDOW_SIZE: (f64, f64) = (380.0, 520.0);
-const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 320.0);
+const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
+const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (230.0, 250.0);
+/// 위젯 창의 크기를 화면에서 정할 때 받아들이는 가장 큰 값이다.
+const WIDGET_WINDOW_MAX_SIZE: (f64, f64) = (1600.0, 1200.0);
+/// 위젯 창이 일정 창을 띄우는 동안 차지하는 크기다. 일정 창과 그 안의 날짜 선택 창이 들어간다.
+const WIDGET_DIALOG_ROOM: (f64, f64) = (420.0, 660.0);
+
+/// 일정 창을 띄우느라 키운 위젯 창의 원래 위치와 크기다. 키우지 않았으면 비어 있다.
+#[derive(Default)]
+pub struct WidgetRoom(Mutex<Option<WindowGeometry>>);
+
+impl WidgetRoom {
+    fn get(&self) -> Option<WindowGeometry> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take(&self) -> Option<WindowGeometry> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    fn set(&self, geometry: WindowGeometry) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(geometry);
+    }
+}
 /// 저장된 위치가 화면 안에 있는지 확인할 때 창의 왼쪽 위에서 안쪽으로 들어간 지점을 본다.
 const VISIBLE_INSET: (i32, i32) = (60, 20);
 /// 창은 숨긴 채 만들고 화면이 내용을 그린 뒤 스스로 보이게 한다. 화면이 실패해도 이 시간이 지나면 보이게 한다.
@@ -792,16 +815,97 @@ pub async fn set_widget_window_pinned(
 }
 
 /// 호출한 위젯 창의 현재 위치와 크기를 저장한다.
+///
+/// 일정 창을 띄우느라 키워 둔 동안에는 키우기 전의 위치와 크기를 저장한다. 그대로 앱을 끝내도
+/// 다음 실행 때 위젯이 원래 크기로 열린다.
 #[tauri::command]
 pub async fn save_widget_window_geometry(
     window: WebviewWindow,
     storage: State<'_, Storage>,
+    room: State<'_, WidgetRoom>,
 ) -> Result<(), StorageError> {
     let kind = widget_kind_of(&window)?;
-    match current_geometry(&window)? {
+    let geometry = match room.get() {
+        Some(before) => Some(before),
+        None => current_geometry(&window)?,
+    };
+    match geometry {
         Some(geometry) => storage.set_widget_window_geometry(kind, geometry).await,
         None => Ok(()),
     }
+}
+
+/// 위젯 창의 안쪽 크기를 바꾼다. 위젯의 종류를 바꿨을 때 그 종류의 크기로 맞추는 데 쓴다.
+/// 커진 창이 화면의 오른쪽이나 아래로 넘어가면 넘어간 만큼 안으로 옮긴다.
+#[tauri::command]
+pub fn resize_widget_window(
+    window: WebviewWindow,
+    room: State<'_, WidgetRoom>,
+    width: f64,
+    height: f64,
+) -> Result<(), StorageError> {
+    widget_kind_of(&window)?;
+    if !width.is_finite() || !height.is_finite() {
+        return Err(StorageError::Other("창의 크기가 올바르지 않다".into()));
+    }
+    // 일정 창을 띄우느라 키워 둔 상태였다면 되돌릴 값을 버린다. 새 크기가 원래 크기가 된다.
+    room.take();
+    let size = LogicalSize::new(
+        width.clamp(CALENDAR_WINDOW_MIN_SIZE.0, WIDGET_WINDOW_MAX_SIZE.0),
+        height.clamp(CALENDAR_WINDOW_MIN_SIZE.1, WIDGET_WINDOW_MAX_SIZE.1),
+    );
+    let scale = window.scale_factor().map_err(window_error)?;
+    resize_on_monitor(&window, size.to_physical(scale)).map_err(window_error)
+}
+
+/// 일정 창이 들어가도록 위젯 창을 키운다. 이미 충분히 크거나 벌써 키워 두었으면 아무것도 하지 않는다.
+/// 키우기 전의 위치와 크기는 기억해 두었다가 `restore_widget_window`에서 되돌린다.
+#[tauri::command]
+pub fn expand_widget_window(
+    window: WebviewWindow,
+    room: State<'_, WidgetRoom>,
+) -> Result<(), StorageError> {
+    widget_kind_of(&window)?;
+    if room.get().is_some() {
+        return Ok(());
+    }
+    let Some(before) = current_geometry(&window)? else {
+        return Ok(());
+    };
+    let scale = window.scale_factor().map_err(window_error)?;
+    let needed: PhysicalSize<u32> =
+        LogicalSize::new(WIDGET_DIALOG_ROOM.0, WIDGET_DIALOG_ROOM.1).to_physical(scale);
+    if before.width >= needed.width && before.height >= needed.height {
+        return Ok(());
+    }
+    let size = PhysicalSize::new(
+        before.width.max(needed.width),
+        before.height.max(needed.height),
+    );
+    room.set(before);
+    if let Err(error) = resize_on_monitor(&window, size) {
+        room.take();
+        return Err(window_error(error));
+    }
+    Ok(())
+}
+
+/// 일정 창을 닫은 뒤 위젯 창을 키우기 전의 위치와 크기로 되돌린다. 키운 적이 없으면 아무것도 하지 않는다.
+#[tauri::command]
+pub fn restore_widget_window(
+    window: WebviewWindow,
+    room: State<'_, WidgetRoom>,
+) -> Result<(), StorageError> {
+    widget_kind_of(&window)?;
+    let Some(before) = room.take() else {
+        return Ok(());
+    };
+    window
+        .set_size(PhysicalSize::new(before.width, before.height))
+        .map_err(window_error)?;
+    window
+        .set_position(PhysicalPosition::new(before.x, before.y))
+        .map_err(window_error)
 }
 
 /// 사용자가 위젯 창을 닫았음을 기록한다. 다음 실행 때 이 창을 다시 열지 않는다.
@@ -936,6 +1040,36 @@ fn place(window: &WebviewWindow, geometry: Option<WindowGeometry>) -> tauri::Res
     Ok(())
 }
 
+/// 창의 크기를 바꾸고, 모니터의 작업 영역 밖으로 넘어가면 넘어간 만큼 안으로 옮긴다.
+/// 모니터를 알 수 없으면 크기만 바꾼다.
+fn resize_on_monitor(window: &WebviewWindow, size: PhysicalSize<u32>) -> tauri::Result<()> {
+    window.set_size(size)?;
+    let Some(monitor) = window.current_monitor()? else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let position = window.outer_position()?;
+    let x = slide_into(position.x, size.width, area.position.x, area.size.width);
+    let y = slide_into(position.y, size.height, area.position.y, area.size.height);
+    if (x, y) != (position.x, position.y) {
+        window.set_position(PhysicalPosition::new(x, y))?;
+    }
+    Ok(())
+}
+
+/// 한 축에서 창이 화면의 끝을 넘지 않는 시작 위치다. 넘지 않으면 그대로 두고, 창이 화면보다
+/// 길면 화면의 시작에 맞춘다. 화면의 시작보다 앞에 걸쳐 둔 창은 옮기지 않는다.
+fn slide_into(start: i32, length: u32, screen_start: i32, screen_length: u32) -> i32 {
+    let length = i64::from(length);
+    let screen_start = i64::from(screen_start);
+    let screen_end = screen_start + i64::from(screen_length);
+    let start = i64::from(start);
+    if start + length <= screen_end {
+        return start as i32;
+    }
+    (screen_end - length).max(screen_start) as i32
+}
+
 /// 창의 현재 위치와 크기다. 최소화되었거나 크기가 없으면 저장할 값이 없으므로 `None`이다.
 fn current_geometry(window: &WebviewWindow) -> Result<Option<WindowGeometry>, StorageError> {
     // 최소화된 창의 위치는 화면 밖의 값이므로 저장하지 않는다.
@@ -1041,4 +1175,32 @@ pub async fn pick_link_path(
         .await
         .map_err(|error| StorageError::Other(error.to_string()))?
         .map_err(StorageError::Other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slide_into;
+
+    #[test]
+    fn 화면_안에_있으면_옮기지_않는다() {
+        assert_eq!(slide_into(100, 420, 0, 1920), 100);
+        assert_eq!(slide_into(1500, 420, 0, 1920), 1500);
+    }
+
+    #[test]
+    fn 끝을_넘으면_넘은_만큼_당긴다() {
+        assert_eq!(slide_into(1700, 420, 0, 1920), 1500);
+        // 왼쪽에 놓인 두 번째 모니터처럼 화면의 시작이 음수인 경우다.
+        assert_eq!(slide_into(-300, 420, -1920, 1920), -420);
+    }
+
+    #[test]
+    fn 화면보다_길면_화면의_시작에_맞춘다() {
+        assert_eq!(slide_into(200, 900, 0, 768), 0);
+    }
+
+    #[test]
+    fn 시작보다_앞에_걸친_창은_그대로_둔다() {
+        assert_eq!(slide_into(-50, 300, 0, 1920), -50);
+    }
 }
