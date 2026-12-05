@@ -160,6 +160,11 @@ export function isRevisionConflict(error: unknown): boolean {
   return isStorageError(error) && error.code === "REVISION_CONFLICT";
 }
 
+/** 메모가 없어서 난 오류인지다. 지웠거나 완전히 삭제한 메모다. */
+export function isNotFound(error: unknown): boolean {
+  return isStorageError(error) && error.code === "NOT_FOUND";
+}
+
 /** 사용자에게 표시할 오류 문구를 만든다. */
 export function describeError(error: unknown): string {
   return isStorageError(error) ? error.message : String(error);

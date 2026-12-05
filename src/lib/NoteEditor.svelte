@@ -29,6 +29,7 @@
   import {
     describeError,
     getNote,
+    isNotFound,
     isRevisionConflict,
     openLink,
     pickLinkPath,
@@ -480,6 +481,7 @@
       revision: note.revision,
       save: saveNote,
       isConflict: isRevisionConflict,
+      isGone: isNotFound,
       onStateChange: onSaveStateChange,
       schedule: (run) => (longDoc ? afterPaint(run) : run()),
     });
