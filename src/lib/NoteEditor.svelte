@@ -54,7 +54,7 @@
     toolbarEnd,
   }: {
     noteId: string;
-    /** 휴지통의 메모처럼 내용을 바꿀 수 없는 메모다. */
+    /** 내용을 바꿀 수 없게 보여 주는지 여부다. */
     readonly?: boolean;
     /** 독립 메모 창의 모양으로 표시한다. */
     sticky?: boolean;

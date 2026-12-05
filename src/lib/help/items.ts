@@ -37,7 +37,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "views",
     name: "보기",
-    description: "할 일, 예정, 즐겨찾기, 휴지통을 골라 봐요",
+    description: "할 일, 예정, 캘린더, 즐겨찾기를 골라 봐요",
     group: true,
     side: true,
   },
@@ -81,7 +81,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "more",
     name: "더보기",
-    description: "메모 색상, 버전 기록, 휴지통",
+    description: "메모 색상, 글꼴, 버전 기록, 삭제",
   },
   {
     target: "help",
@@ -146,5 +146,7 @@ export const EXTRA_SHORTCUTS: ShortcutItem[] = [
   { name: "취소선", keys: "Ctrl+Shift+X" },
   { name: "실행 취소 / 다시 실행", keys: "Ctrl+Z / Ctrl+Y" },
   { name: "메모 창 닫기", keys: "Ctrl+W" },
+  { name: "목록에서 고른 메모 지우기", keys: "Delete" },
+  { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭" },
   { name: "사용법 다시 보기", keys: "F1" },
 ];

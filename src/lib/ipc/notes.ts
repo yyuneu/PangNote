@@ -40,7 +40,7 @@ export interface Note {
   doc: string;
   createdAt: string;
   updatedAt: string;
-  /** 휴지통으로 옮긴 시각이다. 휴지통에 없으면 `null`이다. */
+  /** 지운 시각이다. 지우지 않았으면 `null`이다. */
   deletedAt: string | null;
   favorite: boolean;
   color: NoteColor;
@@ -91,7 +91,7 @@ export interface Folder {
   name: string;
   color: NoteColor;
   position: number;
-  /** 휴지통에 없는 메모의 수다. */
+  /** 지우지 않은 메모의 수다. */
   noteCount: number;
 }
 
@@ -127,7 +127,7 @@ export interface AppInfo {
 }
 
 /** 메모 목록의 종류다. */
-export type NoteView = "all" | "tasks" | "scheduled" | "favorites" | "trash";
+export type NoteView = "all" | "tasks" | "scheduled" | "favorites";
 
 export type NoteCounts = Record<NoteView, number>;
 
@@ -170,12 +170,12 @@ export function createNote(folderId: string | null = null): Promise<Note> {
   return invoke<Note>("create_note", { folderId });
 }
 
-/** 메모를 조회한다. 휴지통에 있는 메모도 조회한다. */
+/** 메모를 조회한다. 지운 메모도 조회한다. */
 export function getNote(id: string): Promise<Note> {
   return invoke<Note>("get_note", { id });
 }
 
-/** 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다. 휴지통의 메모는 찾지 않는다. */
+/** 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다. 지운 메모는 찾지 않는다. */
 export function getNoteSummary(id: string): Promise<NoteSummary> {
   return invoke<NoteSummary>("get_note_summary", { id });
 }
@@ -273,18 +273,42 @@ export function listFonts(): Promise<FontFamily[]> {
   return invoke<FontFamily[]>("list_fonts");
 }
 
-/** 메모를 휴지통으로 옮긴다. 내용은 지워지지 않는다. */
-export function trashNote(id: string): Promise<void> {
-  return invoke<void>("trash_note", { id });
+/** 보관 중인 지운 메모의 수다. */
+export interface DeletedNotes {
+  total: number;
+  /** 그 가운데 자동으로 지우지 않는 메모의 수다. 휴지통 화면이 있던 때에 휴지통으로 옮긴 메모다. */
+  kept: number;
+  /** 지운 메모를 보관하는 날 수다. 지나면 완전히 지워진다. */
+  keepDays: number;
 }
 
-export function restoreNote(id: string): Promise<void> {
-  return invoke<void>("restore_note", { id });
+/**
+ * 메모를 지운다. 하나라도 지울 수 없으면 아무것도 지우지 않는다. 내용은 보관 기간 동안 남아 되돌릴 수 있다.
+ *
+ * 바탕화면에 띄워 둔 메모는 그 창을 닫고 지운다. 저장하지 못한 변경이 있어 닫히지 않은 창이 있으면
+ * 아무것도 지우지 않고 그 메모의 ID를 돌려준다. 모두 지웠으면 빈 배열이다.
+ */
+export function deleteNotes(ids: string[]): Promise<string[]> {
+  return invoke<string[]>("delete_notes", { ids });
 }
 
-/** 휴지통의 메모를 완전히 지운다. 되돌릴 수 없다. */
-export function purgeNote(id: string): Promise<void> {
-  return invoke<void>("purge_note", { id });
+/** 지운 메모를 되돌린다. 실제로 되돌린 메모의 ID를 돌려준다. 지울 때 닫힌 메모 창은 다시 열린다. */
+export function restoreNotes(ids: string[]): Promise<string[]> {
+  return invoke<string[]>("restore_notes", { ids });
+}
+
+export function deletedNotes(): Promise<DeletedNotes> {
+  return invoke<DeletedNotes>("deleted_notes");
+}
+
+/** 보관 중인 지운 메모를 모두 되돌린다. 되돌린 수를 돌려준다. */
+export function restoreDeletedNotes(): Promise<number> {
+  return invoke<number>("restore_deleted_notes");
+}
+
+/** 보관 중인 지운 메모를 모두 완전히 지운다. 되돌릴 수 없으므로 사용자에게 확인을 받은 뒤에만 부른다. */
+export function purgeDeletedNotes(): Promise<number> {
+  return invoke<number>("purge_deleted_notes");
 }
 
 /** 설정 값을 조회한다. 저장된 값이 없으면 `null`이다. */

@@ -3,7 +3,6 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import History from "@lucide/svelte/icons/history";
   import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
-  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Star from "@lucide/svelte/icons/star";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { listen } from "@tauri-apps/api/event";
@@ -17,6 +16,8 @@
     createFolder,
     createNote,
     deleteFolder,
+    deletedNotes,
+    deleteNotes,
     describeError,
     getNoteSummary,
     getSetting,
@@ -24,9 +25,9 @@
     listNotes,
     listNoteWindows,
     openNoteWindow,
-    purgeNote,
     renameFolder,
-    restoreNote,
+    restoreDeletedNotes,
+    restoreNotes,
     restoreNoteVersion,
     setFolderColor,
     setNoteColor,
@@ -34,7 +35,6 @@
     setNoteFavorite,
     setNoteFolder,
     setSetting,
-    trashNote,
     type Folder,
     type ListFilter,
     type NoteColor,
@@ -52,9 +52,20 @@
   import EmptyState from "../ui/EmptyState.svelte";
   import NoteList from "../ui/NoteList.svelte";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import {
+    clear,
+    currentAfterRemoval,
+    EMPTY_SELECTION,
+    extendTo,
+    prune,
+    selectAll,
+    toggle,
+    type Selection,
+  } from "../ui/selection";
   import SettingsPanel from "../ui/SettingsPanel.svelte";
   import Sidebar from "../ui/Sidebar.svelte";
   import TitleBar from "../ui/TitleBar.svelte";
+  import Toast from "../ui/Toast.svelte";
   import VersionHistory from "../ui/VersionHistory.svelte";
 
   let {
@@ -65,9 +76,22 @@
     onhelp: () => void;
   } = $props();
 
+  interface ToastState {
+    key: number;
+    message: string;
+    undo: string[] | null;
+    focusId: string | null;
+  }
+
   const UNSAVED_MESSAGE = "저장하지 못한 변경이 있어서 이동하지 않았어요. 저장 상태를 확인해 주세요.";
   /** 사용법 안내를 한 번이라도 보았는지 기록하는 설정 키다. */
   const HELP_SEEN_KEY = "help.seen";
+  /** 휴지통에 있던 메모를 보관하고 있다는 안내를 보았는지 기록하는 설정 키다. */
+  const KEPT_NOTICE_KEY = "deleted.keptNotice";
+  /** 지운 뒤에 실행 취소를 받는 시간이다. 지나도 메모는 보관 기간 동안 남아 있고 설정에서 되돌릴 수 있다. */
+  const UNDO_DURATION = 8000;
+  /** 되돌렸다는 안내가 보이는 시간이다. */
+  const DONE_DURATION = 3000;
   /** 한 번에 불러오는 메모의 수다. */
   const LIST_LIMIT = 200;
   /** 저장이 이어질 때 목록을 다시 읽기까지 기다리는 시간이다. */
@@ -83,7 +107,6 @@
     tasks: "체크박스가 남아 있는 메모가 여기에 모여요.",
     scheduled: "마감일을 정한 메모가 여기에 모여요.",
     favorites: "별을 단 메모가 여기에 모여요.",
-    trash: "휴지통으로 옮긴 메모가 여기에 모여요. 내용은 지워지지 않고 남아 있어요.",
   };
 
   let view = $state<NoteView>("all");
@@ -102,7 +125,7 @@
   let notes = $state<NoteSummary[]>([]);
   /** 목록을 읽은 조건이다. 조건이 바뀌면 목록을 항목별 애니메이션 없이 통째로 바꾼다. */
   let listKey = $state("");
-  let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0, trash: 0 });
+  let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0 });
   let currentId = $state<string | null>(null);
   /** 처음 내용을 불러왔는지다. 불러오기 전에는 빈 화면을 보여 주지 않는다. */
   let ready = $state(false);
@@ -122,8 +145,21 @@
   /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
   let fontRequest = 0;
   let starButton = $state<HTMLButtonElement | null>(null);
-  /** 완전히 지울지 묻고 있는 메모다. */
-  let purgeTarget = $state<NoteSummary | null>(null);
+  /** 목록에서 여러 메모를 고르는 중인지 여부다. */
+  let selecting = $state(false);
+  let selection = $state<Selection>(EMPTY_SELECTION);
+  /** 지울지 묻고 있는 메모들이다. 여러 메모를 한 번에 지울 때만 묻는다. */
+  let deleteTarget = $state<string[] | null>(null);
+  /**
+   * 아래에 띄운 안내다. `undo`가 있으면 그 메모들을 되돌리는 실행 취소 버튼을 둔다.
+   * `focusId`는 지울 때 편집 화면에 보이던 메모이며, 되돌리면 다시 보인다.
+   */
+  let toast = $state<ToastState | null>(null);
+  let toastKey = 0;
+  /** 지운 메모를 보관하는 날 수다. 저장소가 알려 준 값으로 바꾼다. */
+  let keepDays = $state(30);
+  /** 휴지통에 있던 메모를 보관하고 있다고 알릴 때의 그 메모 수다. */
+  let keptNotice = $state<number | null>(null);
   /** 지울지 묻고 있는 폴더다. */
   let folderTarget = $state<Folder | null>(null);
   let folderMenuOpen = $state(false);
@@ -140,7 +176,6 @@
 
   const current = $derived(notes.find((note) => note.id === currentId) ?? null);
   const isDetached = $derived(currentId !== null && detached.includes(currentId));
-  const inTrash = $derived(view === "trash");
   /** 지금 메모의 글꼴을 읽어 왔는지 여부다. 다른 메모의 값을 보이지 않는다. */
   const fontLoaded = $derived(noteFont !== null && noteFont.id === currentId);
   const currentFont = $derived(noteFont !== null && noteFont.id === currentId ? noteFont.font : null);
@@ -159,8 +194,26 @@
   const currentFolder = $derived(folders.find((folder) => folder.id === current?.folderId) ?? null);
   /** 대화 상자가 열려 있으면 단축키를 받지 않는다. */
   const modalOpen = $derived(
-    helpOpen || purgeTarget !== null || folderTarget !== null || versionsOpen || settingsOpen || calendarModal,
+    helpOpen ||
+      deleteTarget !== null ||
+      keptNotice !== null ||
+      folderTarget !== null ||
+      versionsOpen ||
+      settingsOpen ||
+      calendarModal,
   );
+
+  // 목록에서 사라진 메모는 고른 것에서 뺀다. 화면에 없는 메모가 함께 지워지지 않게 한다.
+  $effect(() => {
+    const order = notes.map((note) => note.id);
+    untrack(() => {
+      selection = prune(selection, order);
+    });
+  });
+  // 캘린더로 가면 고르기를 끝낸다. 목록이 보이지 않는 동안 고른 메모가 남아 있지 않게 한다.
+  $effect(() => {
+    if (calendarOpen) untrack(() => stopSelecting());
+  });
 
   export function focusEditor(): void {
     noteEditor?.focus();
@@ -257,6 +310,46 @@
     }
     // 메모가 있을 때만 안내한다. 메모가 없으면 편집 버튼이 화면에 없으므로 첫 메모를 만든 뒤에 안내한다.
     if (currentId !== null) await showHelpOnFirstRun();
+    await checkDeletedNotes();
+  }
+
+  /**
+   * 휴지통 화면이 없어진 뒤 처음 실행했을 때, 휴지통에 있던 메모가 지워지지 않고 남아 있음을 한 번 알린다.
+   * 사용법 안내가 떠 있으면 다음 실행 때 알린다. 실패해도 메모 편집에는 영향을 주지 않는다.
+   */
+  async function checkDeletedNotes(): Promise<void> {
+    try {
+      const info = await deletedNotes();
+      keepDays = info.keepDays;
+      if (helpOpen || (await getSetting(KEPT_NOTICE_KEY)) !== null) return;
+      if (info.kept > 0) keptNotice = info.kept;
+      else await setSetting(KEPT_NOTICE_KEY, "1");
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  /** 안내를 닫는다. 모두 되돌리기를 골랐으면 휴지통에 있던 메모를 포함해 보관 중인 메모를 되돌린다. */
+  async function closeKeptNotice(restore: boolean): Promise<void> {
+    keptNotice = null;
+    try {
+      await setSetting(KEPT_NOTICE_KEY, "1");
+      if (!restore) return;
+      const count = await restoreDeletedNotes();
+      await refresh(true);
+      showToast(`메모 ${count}개를 되돌렸어요`);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  function showToast(message: string, undo: string[] | null = null, focusId: string | null = null): void {
+    toastKey += 1;
+    toast = { key: toastKey, message, undo, focusId };
+  }
+
+  function closeToast(key: number): void {
+    if (toast?.key === key) toast = null;
   }
 
   /** 처음 실행했을 때 사용법 안내를 한 번 보여 준다. 실패해도 메모 편집에는 영향을 주지 않는다. */
@@ -317,6 +410,7 @@
     const nextFolder = key.startsWith(FOLDER_PREFIX) ? key.slice(FOLDER_PREFIX.length) : null;
     const moved = await afterFlush(async () => {
       calendarOpen = false;
+      stopSelecting();
       view = nextFolder === null ? (key as NoteView) : "all";
       folderId = nextFolder;
       // 목록은 새 목록이 올 때까지 그대로 둔다. 비우면 "메모가 없어요"가 잠깐 비치고 항목이 모두 사라지는 애니메이션이 돈다.
@@ -358,6 +452,7 @@
       const note = await createNote(view === "all" ? folderId : null);
       if (view !== "all") folderId = null;
       calendarOpen = false;
+      stopSelecting();
       view = "all";
       query = "";
       currentId = note.id;
@@ -511,52 +606,98 @@
     });
   }
 
-  /** 메모를 휴지통으로 옮긴다. 내용은 지워지지 않으며 휴지통에서 되돌릴 수 있다. */
-  async function trashCurrent(): Promise<void> {
-    if (currentId === null) return;
-    const id = currentId;
-    if (detached.includes(id)) {
-      error = "독립 창에서 열려 있는 메모예요. 그 창을 닫은 뒤에 휴지통으로 옮겨 주세요.";
+  function stopSelecting(): void {
+    selecting = false;
+    selection = EMPTY_SELECTION;
+  }
+
+  /** 여러 메모를 고르기 시작하거나 끝낸다. 시작할 때는 보고 있는 메모가 범위 선택의 기준이 된다. */
+  function setSelecting(on: boolean): void {
+    if (!on) {
+      stopSelecting();
       return;
     }
+    selecting = true;
+    selection = { ids: [], anchor: currentId };
+  }
+
+  /**
+   * 목록에서 메모를 고른다. Ctrl이나 Shift를 누른 채 눌러 고르기를 시작하면 보고 있는 메모부터 고른다.
+   * 탐색기에서 한 파일을 고른 뒤 다른 파일을 Ctrl로 더하는 것과 같다.
+   */
+  function pickNote(id: string, mode: "toggle" | "range"): void {
+    const order = notes.map((note) => note.id);
+    let next = selection;
+    if (!selecting) {
+      selecting = true;
+      next = currentId !== null && order.includes(currentId) ? { ids: [currentId], anchor: currentId } : EMPTY_SELECTION;
+      // 보고 있는 메모를 Ctrl로 누르면 그 메모만 고른 채로 시작한다. 바로 풀리지 않게 한다.
+      if (mode === "toggle" && id === currentId) {
+        selection = next;
+        return;
+      }
+    }
+    selection = mode === "range" ? extendTo(next, id, order) : toggle(next, id);
+  }
+
+  function selectAllNotes(): void {
+    selecting = true;
+    selection = selectAll(selection, notes.map((note) => note.id));
+  }
+
+  /** 지우기를 요청받는다. 한 메모는 바로 지우고 실행 취소를 받는다. 여러 메모는 먼저 묻는다. */
+  function requestDelete(ids: string[]): void {
+    if (ids.length === 0 || busy) return;
+    if (ids.length === 1) void removeNotes(ids);
+    else deleteTarget = ids;
+  }
+
+  /**
+   * 메모를 지운다. 편집 중인 변경을 먼저 저장하므로 되돌리면 마지막 내용이 돌아온다.
+   * 여러 메모는 한 번에 지워지며, 하나라도 지울 수 없으면 아무것도 지워지지 않는다.
+   */
+  async function removeNotes(ids: string[]): Promise<void> {
+    const before = currentId;
+    const next = currentAfterRemoval(
+      notes.map((note) => note.id),
+      ids,
+      before,
+    );
     await afterFlush(async () => {
-      await trashNote(id);
-      currentId = null;
+      const blocked = await deleteNotes(ids);
+      if (blocked.length > 0) {
+        error = "바탕화면에 띄워 둔 메모에 저장하지 못한 변경이 있어서 지우지 않았어요. 그 메모 창의 저장 상태를 확인해 주세요.";
+        return;
+      }
+      stopSelecting();
+      currentId = next;
       await refresh(false);
+      // 안내가 떠 있는 동안 이어서 지운 메모는 한 번에 되돌릴 수 있게 모은다.
+      const undo = [...(toast?.undo ?? []), ...ids];
+      const focusId = before !== null && ids.includes(before) ? before : (toast?.undo ? toast.focusId : null);
+      showToast(undo.length === 1 ? "메모를 지웠어요" : `메모 ${undo.length}개를 지웠어요`, undo, focusId);
     });
   }
 
-  async function restoreCurrent(): Promise<void> {
-    if (currentId === null || busy) return;
-    const id = currentId;
-    busy = true;
-    error = null;
-    try {
-      await restoreNote(id);
-      currentId = null;
-      await refresh(false);
-    } catch (cause) {
-      report(cause);
-    } finally {
-      busy = false;
-    }
+  async function deleteConfirmed(): Promise<void> {
+    const ids = deleteTarget;
+    deleteTarget = null;
+    if (ids !== null) await removeNotes(ids);
   }
 
-  async function purgeConfirmed(): Promise<void> {
-    const target = purgeTarget;
-    purgeTarget = null;
-    if (target === null || busy) return;
-    busy = true;
-    error = null;
-    try {
-      await purgeNote(target.id);
-      if (currentId === target.id) currentId = null;
-      await refresh(false);
-    } catch (cause) {
-      report(cause);
-    } finally {
-      busy = false;
-    }
+  /** 방금 지운 메모를 되돌린다. 지울 때 보고 있던 메모가 목록에 돌아오면 다시 보인다. */
+  async function undoDelete(target: ToastState): Promise<void> {
+    if (target.undo === null) return;
+    const ids = target.undo;
+    await afterFlush(async () => {
+      const restored = await restoreNotes(ids);
+      await refresh(true);
+      if (target.focusId !== null && restored.includes(target.focusId) && notes.some((note) => note.id === target.focusId)) {
+        currentId = target.focusId;
+      }
+      if (restored.length === 0) showToast("되돌릴 메모가 없어요");
+      else showToast(restored.length === 1 ? "메모를 되돌렸어요" : `메모 ${restored.length}개를 되돌렸어요`);
+    });
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -690,7 +831,15 @@
         limit={LIST_LIMIT}
         bind:query
         bind:searchInput
+        {selecting}
+        selectedIds={selection.ids}
+        {busy}
         onselect={selectNote}
+        onpick={pickNote}
+        onselecting={setSelecting}
+        onselectall={selectAllNotes}
+        onclear={() => (selection = clear(selection))}
+        ondelete={requestDelete}
       />
 
       <section class="editor-pane">
@@ -704,137 +853,122 @@
           </p>
         {:else}
           <header class="note-head">
-            {#if inTrash}
-              <span class="trash-label">휴지통에 있는 메모예요</span>
-              <div class="head-actions">
-                <button type="button" class="pn-button" disabled={busy} onclick={restoreCurrent}>
-                  <RotateCcw size={15} />
-                  되돌리기
-                </button>
-                <button
-                  type="button"
-                  class="pn-button danger-text"
-                  disabled={busy}
-                  onclick={() => (purgeTarget = current)}
-                >
-                  완전히 삭제
-                </button>
-              </div>
-            {:else}
-              <!-- 시안에서 메모가 속한 묶음의 이름이 놓이는 자리다. 누르면 메모를 다른 폴더로 옮긴다. -->
-              <div class="folder-pick">
-                <button
-                  type="button"
-                  class="folder-chip"
-                  data-help="folder-pick"
-                  aria-haspopup="menu"
-                  aria-expanded={folderMenuOpen}
-                  title="폴더 옮기기"
-                  onclick={() => (folderMenuOpen = !folderMenuOpen)}
-                >
-                  {#if currentFolder}
-                    <span class="chip-swatch" data-note-color={currentFolder.color} aria-hidden="true"></span>
-                    <span class="chip-name">{currentFolder.name}</span>
-                  {:else}
+            <!-- 시안에서 메모가 속한 묶음의 이름이 놓이는 자리다. 누르면 메모를 다른 폴더로 옮긴다. -->
+            <div class="folder-pick">
+              <button
+                type="button"
+                class="folder-chip"
+                data-help="folder-pick"
+                aria-haspopup="menu"
+                aria-expanded={folderMenuOpen}
+                title="폴더 옮기기"
+                onclick={() => (folderMenuOpen = !folderMenuOpen)}
+              >
+                {#if currentFolder}
+                  <span class="chip-swatch" data-note-color={currentFolder.color} aria-hidden="true"></span>
+                  <span class="chip-name">{currentFolder.name}</span>
+                {:else}
+                  <span class="chip-swatch empty" aria-hidden="true"></span>
+                  <span class="chip-name muted">폴더 없음</span>
+                {/if}
+              </button>
+              <div class="folder-menu">
+                <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
+                  <div class="menu-label">폴더로 옮기기</div>
+                  <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
                     <span class="chip-swatch empty" aria-hidden="true"></span>
-                    <span class="chip-name muted">폴더 없음</span>
-                  {/if}
-                </button>
-                <div class="folder-menu">
-                  <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
-                    <div class="menu-label">폴더로 옮기기</div>
-                    <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
-                      <span class="chip-swatch empty" aria-hidden="true"></span>
-                      <span class="menu-name">폴더 없음</span>
-                      {#if current.folderId === null}<Check size={15} />{/if}
+                    <span class="menu-name">폴더 없음</span>
+                    {#if current.folderId === null}<Check size={15} />{/if}
+                  </button>
+                  {#each folders as folder (folder.id)}
+                    <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
+                      <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
+                      <span class="menu-name">{folder.name}</span>
+                      {#if current.folderId === folder.id}<Check size={15} />{/if}
                     </button>
-                    {#each folders as folder (folder.id)}
-                      <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
-                        <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
-                        <span class="menu-name">{folder.name}</span>
-                        {#if current.folderId === folder.id}<Check size={15} />{/if}
-                      </button>
-                    {/each}
-                    {#if folders.length === 0}
-                      <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
-                    {/if}
-                  </PopoverMenu>
-                </div>
+                  {/each}
+                  {#if folders.length === 0}
+                    <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
+                  {/if}
+                </PopoverMenu>
               </div>
-              <div class="head-actions">
+            </div>
+            <div class="head-actions">
+              <button
+                type="button"
+                class="pn-icon-button"
+                data-help="detach"
+                aria-label="바탕화면에 띄우기"
+                title={isDetached ? "바탕화면에 띄워 둔 메모예요" : "바탕화면에 띄우기"}
+                disabled={busy || isDetached}
+                onclick={detach}
+              >
+                <PictureInPicture2 size={19} />
+              </button>
+              <button
+                type="button"
+                class="pn-icon-button star"
+                bind:this={starButton}
+                data-help="favorite"
+                aria-label="즐겨찾기"
+                aria-pressed={current.favorite}
+                onclick={toggleFavorite}
+              >
+                <Star size={19} fill={current.favorite ? "currentColor" : "none"} />
+              </button>
+              <div class="more">
                 <button
                   type="button"
                   class="pn-icon-button"
-                  data-help="detach"
-                  aria-label="바탕화면에 띄우기"
-                  title={isDetached ? "바탕화면에 띄워 둔 메모예요" : "바탕화면에 띄우기"}
-                  disabled={busy || isDetached}
-                  onclick={detach}
+                  data-help="more"
+                  aria-label="더보기"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onclick={() => (menuOpen = !menuOpen)}
                 >
-                  <PictureInPicture2 size={19} />
+                  <Ellipsis size={19} />
                 </button>
-                <button
-                  type="button"
-                  class="pn-icon-button star"
-                  bind:this={starButton}
-                  data-help="favorite"
-                  aria-label="즐겨찾기"
-                  aria-pressed={current.favorite}
-                  onclick={toggleFavorite}
-                >
-                  <Star size={19} fill={current.favorite ? "currentColor" : "none"} />
-                </button>
-                <div class="more">
-                  <button
-                    type="button"
-                    class="pn-icon-button"
-                    data-help="more"
-                    aria-label="더보기"
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    onclick={() => (menuOpen = !menuOpen)}
-                  >
-                    <Ellipsis size={19} />
-                  </button>
-                  <PopoverMenu bind:open={menuOpen} label="더보기">
-                    {#if fontPage}
-                      <FontPicker value={currentFont} onselect={chooseFont} onback={() => (fontPage = false)} />
-                    {:else}
-                      <div class="menu-page" in:fadeIn={{ duration: 180 }}>
-                        <div class="menu-label">메모 색상</div>
-                        <ColorSwatches value={current.color} onselect={chooseColor} />
-                        <div class="menu-separator"></div>
-                        <FontMenuItem
-                          value={currentFont}
-                          disabled={busy || isDetached || !fontLoaded}
-                          onopen={() => (fontPage = true)}
-                        />
-                        <button
-                          type="button"
-                          class="menu-item"
-                          role="menuitem"
-                          disabled={busy || isDetached}
-                          onclick={openVersions}
-                        >
-                          <History size={16} />
-                          버전 기록
-                        </button>
-                        <button
-                          type="button"
-                          class="menu-item danger"
-                          role="menuitem"
-                          disabled={busy || isDetached}
-                          onclick={trashCurrent}
-                        >
-                          <Trash2 size={16} />
-                          휴지통으로 이동
-                        </button>
-                      </div>
-                    {/if}
-                  </PopoverMenu>
-                </div>
+                <PopoverMenu bind:open={menuOpen} label="더보기">
+                  {#if fontPage}
+                    <FontPicker value={currentFont} onselect={chooseFont} onback={() => (fontPage = false)} />
+                  {:else}
+                    <div class="menu-page" in:fadeIn={{ duration: 180 }}>
+                      <div class="menu-label">메모 색상</div>
+                      <ColorSwatches value={current.color} onselect={chooseColor} />
+                      <div class="menu-separator"></div>
+                      <FontMenuItem
+                        value={currentFont}
+                        disabled={busy || isDetached || !fontLoaded}
+                        onopen={() => (fontPage = true)}
+                      />
+                      <button
+                        type="button"
+                        class="menu-item"
+                        role="menuitem"
+                        disabled={busy || isDetached}
+                        onclick={openVersions}
+                      >
+                        <History size={16} />
+                        버전 기록
+                      </button>
+                      <button
+                        type="button"
+                        class="menu-item danger"
+                        role="menuitem"
+                        disabled={busy}
+                        onclick={() => {
+                          menuOpen = false;
+                          requestDelete([current.id]);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                        메모 삭제
+                      </button>
+                    </div>
+                  {/if}
+                </PopoverMenu>
               </div>
-            {/if}
+            </div>
           </header>
 
           {#if isDetached}
@@ -845,13 +979,12 @@
               </button>
             </div>
           {:else}
-            {#key `${current.id}:${inTrash}:${editorEpoch}`}
+            {#key `${current.id}:${editorEpoch}`}
               <!-- 다른 메모를 고르면 새 내용이 제자리에서 짧게 나타난다. 글씨가 움직이지 않는다. -->
               <div class="editor-swap" in:fadeIn>
                 <NoteEditor
                   bind:this={noteEditor}
                   noteId={current.id}
-                  readonly={inTrash}
                   fontFamily={currentFont}
                   onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
@@ -865,15 +998,39 @@
   </div>
 </div>
 
-{#if purgeTarget}
+{#if deleteTarget}
   <ConfirmDialog
-    title="메모를 완전히 삭제할까요?"
-    message={`"${purgeTarget.title || "제목 없음"}" 메모가 완전히 지워져요. 되돌릴 수 없어요.`}
-    confirmLabel="완전히 삭제"
-    onconfirm={purgeConfirmed}
-    oncancel={() => (purgeTarget = null)}
+    title={`메모 ${deleteTarget.length}개를 지울까요?`}
+    message={`지운 직후에는 실행 취소로 되돌릴 수 있어요. 그 뒤에도 ${keepDays}일 동안 보관하니 설정의 백업에 있는 '지운 메모'에서 되돌릴 수 있어요.`}
+    confirmLabel={`${deleteTarget.length}개 삭제`}
+    onconfirm={() => void deleteConfirmed()}
+    oncancel={() => (deleteTarget = null)}
   />
 {/if}
+
+{#if keptNotice !== null}
+  <ConfirmDialog
+    title="휴지통에 있던 메모를 보관하고 있어요"
+    message={`휴지통 화면이 없어졌어요. 휴지통에 있던 메모 ${keptNotice}개는 지워지지 않았고, 자동으로 지워지지도 않아요. 설정의 백업에 있는 '지운 메모'에서 언제든 되돌리거나 완전히 지울 수 있어요.`}
+    confirmLabel="모두 되돌리기"
+    cancelLabel="그대로 두기"
+    danger={false}
+    onconfirm={() => void closeKeptNotice(true)}
+    oncancel={() => void closeKeptNotice(false)}
+  />
+{/if}
+
+<!-- 안내가 바뀌면 앞의 안내는 사라지고 새 안내가 뜬다. 항목마다 자기 값을 쥐고 있어 늦게 끝난 타이머가 새 안내를 닫지 않는다. -->
+{#each toast ? [toast] : [] as item (item.key)}
+  <Toast
+    message={item.message}
+    actionLabel={item.undo ? "실행 취소" : null}
+    duration={item.undo ? UNDO_DURATION : DONE_DURATION}
+    {busy}
+    onaction={() => void undoDelete(item)}
+    onclose={() => closeToast(item.key)}
+  />
+{/each}
 
 {#if folderTarget}
   <ConfirmDialog
@@ -1047,15 +1204,6 @@
 
   .more {
     position: relative;
-  }
-
-  .trash-label {
-    color: var(--pn-text-subtle);
-    font-size: 13.5px;
-  }
-
-  .danger-text {
-    color: var(--pn-danger);
   }
 
   .placeholder,

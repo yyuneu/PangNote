@@ -54,7 +54,6 @@
     { id: "scheduled", label: "예정된 항목", icon: Calendar, count: true },
     { id: "calendar", label: "캘린더", icon: CalendarDays, count: false },
     { id: "favorites", label: "즐겨찾기", icon: Star, count: false },
-    { id: "trash", label: "휴지통", icon: Trash2, count: false },
   ] as const;
 
   /** 폴더 메뉴의 대략적인 높이다. 아래 공간이 이보다 좁으면 위로 연다. */
