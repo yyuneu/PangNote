@@ -2,6 +2,7 @@ mod autostart;
 #[cfg(feature = "bench")]
 mod bench;
 mod commands;
+mod fonts;
 mod links;
 pub mod storage;
 mod tray;
@@ -48,6 +49,8 @@ macro_rules! app_commands {
             commands::save_note,
             commands::set_note_favorite,
             commands::set_note_color,
+            commands::set_note_font,
+            commands::list_fonts,
             commands::trash_note,
             commands::restore_note,
             commands::purge_note,

@@ -17,6 +17,8 @@ pub const CUSTOM_COLORS: &[&str] = &[
     "custom1", "custom2", "custom3", "custom4", "custom5", "custom6",
 ];
 
+/// 글꼴 이름의 최대 글자 수다. Windows의 글꼴 이름보다 넉넉하다.
+const MAX_FONT_CHARS: usize = 128;
 /// 검색어의 최대 글자 수다.
 const MAX_QUERY_CHARS: usize = 100;
 /// 검색 결과에서 찾은 글자 앞뒤로 보여 주는 글자 수다.
@@ -24,7 +26,7 @@ const SNIPPET_BEFORE: usize = 16;
 const SNIPPET_AFTER: usize = 90;
 
 // 메모가 보이는 색은 `COALESCE(custom_color, color)`다. 칸을 정했으면 그 칸이고, 아니면 기본 색이다.
-const NOTE_COLUMNS: &str = "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, COALESCE(custom_color, color), folder_id";
+const NOTE_COLUMNS: &str = "id, revision, title, doc, created_at, updated_at, deleted_at, favorite, COALESCE(custom_color, color), folder_id, font_family";
 const SUMMARY_COLUMNS: &str = "id, revision, title, preview, updated_at, deleted_at, favorite, COALESCE(custom_color, color), open_tasks, next_due, folder_id";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -41,6 +43,8 @@ pub struct Note {
     pub favorite: bool,
     pub color: String,
     pub folder_id: Option<String>,
+    /// 본문에 쓰는 글꼴의 이름이다. 정하지 않았으면 `None`이고 기본 글꼴로 보인다.
+    pub font_family: Option<String>,
 }
 
 /// 목록에 표시하는 메모의 요약이다. 본문은 포함하지 않는다.
@@ -374,6 +378,33 @@ pub fn set_color(conn: &Connection, id: &str, color: &str) -> Result<(), Storage
     changed_one(conn.execute(sql, params![id, color])?)
 }
 
+/// 메모 본문의 글꼴을 바꾼다. `None`이면 기본 글꼴로 되돌린다. 저장한 값을 돌려준다.
+/// 본문이 바뀌지 않으므로 리비전과 수정 시각은 그대로 둔다.
+/// 글꼴이 설치되어 있는지는 확인하지 않는다. 다른 PC에서 가져온 메모의 글꼴 이름도 그대로 남긴다.
+pub fn set_font(
+    conn: &Connection,
+    id: &str,
+    font: Option<&str>,
+) -> Result<Option<String>, StorageError> {
+    let font = normalize_font(font)?;
+    changed_one(conn.execute(
+        "UPDATE notes SET font_family = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+        params![id, font],
+    )?)?;
+    Ok(font)
+}
+
+/// 글꼴 이름의 앞뒤 공백을 지운다. 비어 있으면 기본 글꼴(`None`)이다. 너무 길거나 제어 문자가 있으면 거부한다.
+fn normalize_font(font: Option<&str>) -> Result<Option<String>, StorageError> {
+    let Some(font) = font.map(str::trim).filter(|font| !font.is_empty()) else {
+        return Ok(None);
+    };
+    if font.chars().count() > MAX_FONT_CHARS || font.chars().any(char::is_control) {
+        return Err(StorageError::Other("글꼴 이름이 올바르지 않다".into()));
+    }
+    Ok(Some(font.to_owned()))
+}
+
 /// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다. 리비전과 수정 시각은 그대로 둔다.
 pub fn set_folder(
     conn: &Connection,
@@ -480,12 +511,35 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
         favorite: row.get(7)?,
         color: row.get(8)?,
         folder_id: row.get(9)?,
+        font_family: row.get(10)?,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 글꼴_이름은_공백을_지우고_비어_있으면_기본_글꼴이다() {
+        assert_eq!(normalize_font(None).unwrap(), None);
+        assert_eq!(normalize_font(Some("   ")).unwrap(), None);
+        assert_eq!(
+            normalize_font(Some("  Malgun Gothic ")).unwrap().as_deref(),
+            Some("Malgun Gothic")
+        );
+        assert_eq!(
+            normalize_font(Some("나눔고딕")).unwrap().as_deref(),
+            Some("나눔고딕")
+        );
+    }
+
+    #[test]
+    fn 너무_길거나_제어_문자가_있는_글꼴_이름은_거부한다() {
+        assert!(normalize_font(Some(&"가".repeat(MAX_FONT_CHARS))).is_ok());
+        assert!(normalize_font(Some(&"가".repeat(MAX_FONT_CHARS + 1))).is_err());
+        assert!(normalize_font(Some("Arial\nserif")).is_err());
+        assert!(normalize_font(Some("Arial\u{0}")).is_err());
+    }
 
     #[test]
     fn 검색어의_공백을_정리하고_비어_있으면_검색하지_않는다() {

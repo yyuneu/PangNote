@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
 
   import { popIn, popOut } from "../motion/transitions";
 
@@ -93,7 +93,15 @@
   // 메뉴 안의 항목을 누르면 닫는다. 색상처럼 연속으로 고르는 항목은 `data-keep-open`으로 예외를 둔다.
   function onMenuClick(event: MouseEvent): void {
     const item = (event.target as HTMLElement).closest("button");
-    if (item && !item.hasAttribute("data-keep-open")) open = false;
+    if (!item) return;
+    if (!item.hasAttribute("data-keep-open")) {
+      open = false;
+      return;
+    }
+    // 누른 항목이 메뉴의 다른 화면으로 바뀌어 사라졌으면 강조 배경이 빈자리에 남지 않게 숨긴다.
+    void tick().then(() => {
+      if (!item.isConnected) hidePill();
+    });
   }
 </script>
 
@@ -210,6 +218,23 @@
     height: 1px;
     margin: 6px 4px;
     background: var(--pn-border);
+  }
+
+  /* 항목의 오른쪽에 지금 값을 흐리게 보인다. 길면 줄인다. */
+  .menu :global(.menu-value) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    text-align: right;
+    text-overflow: ellipsis;
+  }
+
+  /* 메뉴 안에서 화면을 바꿔 보일 때 한 화면을 감싼다. */
+  .menu :global(.menu-page) {
+    display: flex;
+    flex-direction: column;
   }
 
   .menu :global(.menu-label) {

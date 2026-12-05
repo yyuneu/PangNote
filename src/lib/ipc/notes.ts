@@ -45,6 +45,16 @@ export interface Note {
   favorite: boolean;
   color: NoteColor;
   folderId: string | null;
+  /** 본문에 쓰는 글꼴의 이름이다. 정하지 않았으면 `null`이고 기본 글꼴로 보인다. */
+  fontFamily: string | null;
+}
+
+/** PC에 설치된 글꼴 패밀리 하나다. */
+export interface FontFamily {
+  /** 저장하고 화면에 적용할 때 쓰는 이름이다. */
+  family: string;
+  /** 목록에 보여 주는 이름이다. 한국어 이름이 있으면 한국어 이름이다. */
+  name: string;
 }
 
 /** 목록에 표시하는 메모의 요약이다. 본문은 포함하지 않는다. */
@@ -246,6 +256,16 @@ export function setNoteFavorite(id: string, favorite: boolean): Promise<void> {
 
 export function setNoteColor(id: string, color: NoteColor): Promise<void> {
   return invoke<void>("set_note_color", { id, color });
+}
+
+/** 메모 본문의 글꼴을 바꾼다. `null`이면 기본 글꼴로 되돌린다. 문서 내용은 바뀌지 않는다. */
+export function setNoteFont(id: string, font: string | null): Promise<void> {
+  return invoke<void>("set_note_font", { id, font });
+}
+
+/** Windows에 설치된 글꼴의 목록이다. */
+export function listFonts(): Promise<FontFamily[]> {
+  return invoke<FontFamily[]>("list_fonts");
 }
 
 /** 메모를 휴지통으로 옮긴다. 내용은 지워지지 않는다. */

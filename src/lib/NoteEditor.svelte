@@ -37,12 +37,14 @@
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
   import { popIn, popOut } from "./motion/transitions";
+  import { cssFontFamily } from "./fonts";
   import { SaveClient, type SaveState } from "./save/saveClient";
 
   let {
     noteId,
     readonly = false,
     sticky = false,
+    fontFamily = null,
     onsaved,
     onloaded,
     onclose,
@@ -53,6 +55,8 @@
     readonly?: boolean;
     /** 독립 메모 창의 모양으로 표시한다. */
     sticky?: boolean;
+    /** 본문에 쓰는 글꼴의 이름이다. `null`이면 기본 글꼴이다. 바꿔도 편집기를 다시 만들지 않고 문서도 건드리지 않는다. */
+    fontFamily?: string | null;
     /** 변경이 모두 저장될 때마다 호출된다. */
     onsaved?: () => void;
     /** 메모를 불러온 뒤 호출된다. */
@@ -613,7 +617,14 @@
     oninput={scheduleSave}
   />
 
-  <div class="body" class:long={longDoc} bind:this={editorElement}></div>
+  <!-- 메모별 글꼴은 CSS 변수로만 넘긴다. 본문 안의 글에만 적용되고 제목, 도구 모음, 메뉴는 그대로다. -->
+  <div
+    class="body"
+    class:long={longDoc}
+    class:custom-font={fontFamily !== null}
+    style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
+    bind:this={editorElement}
+  ></div>
 
   {#if chipMenu}
     {@const target = chipMenu}
@@ -1337,6 +1348,16 @@
     color: var(--pn-text);
     font-size: 15px;
     line-height: 1.7;
+  }
+
+  /* 메모별 글꼴이다. 그 글꼴이 PC에 없으면 뒤에 둔 앱의 기본 글꼴로 보인다. */
+  .body.custom-font :global(.ProseMirror) {
+    font-family: var(--note-font), var(--pn-font);
+  }
+
+  /* 마감일 표시는 본문의 글이 아니므로 앱의 글꼴 그대로 둔다. */
+  .body.custom-font :global(.pn-trail) {
+    font-family: var(--pn-font);
   }
 
   /* 아주 긴 메모: 화면 밖의 블록은 보일 때까지 배치와 그리기를 건너뛴다. 크기는 처음 그린 뒤 기억한다. */
