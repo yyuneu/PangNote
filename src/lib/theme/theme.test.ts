@@ -63,6 +63,21 @@ describe("메모 색", () => {
     expect(tokens["--pn-text-done"]).toBe("#888888");
   });
 
+  it("메모 색 위의 단추는 올리거나 켜면 메모 색보다 진해지고 아이콘이 보인다", () => {
+    const backgrounds = [...Object.values(NOTE_PRESETS), "#ffffff", "#000000", "#1f1d2b", "#ffff00", "#ff0000", "#808080"];
+    for (const background of backgrounds) {
+      const tokens = noteTokens({ background });
+      const hover = tokens["--note-hover"];
+      const pressed = tokens["--note-pressed"];
+      expect(hover, `${background} 올림`).not.toBe(tokens["--note-body"]);
+      expect(hover, `${background} 머리띠`).not.toBe(tokens["--note-head"]);
+      expect(pressed, `${background} 켬`).not.toBe(hover);
+      // 아이콘은 그래픽이므로 3:1 이상이면 된다.
+      expect(contrast(tokens["--pn-text"], hover), `${background} 올림 아이콘`).toBeGreaterThanOrEqual(3);
+      expect(contrast(tokens["--pn-text"], pressed), `${background} 켬 아이콘`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it("어떤 바탕색이어도 글자와 강조색의 명암비를 지킨다", () => {
     const backgrounds = [...Object.values(NOTE_PRESETS), "#ffffff", "#000000", "#1f1d2b", "#ffff00", "#ff0000", "#808080"];
     for (const background of backgrounds) {

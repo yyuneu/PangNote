@@ -1077,6 +1077,21 @@
     box-shadow: none;
   }
 
+  /* 메모 색 바탕에 바로 놓인 단추는 올리거나 켰을 때 메모 색을 진하게 한 색으로 표시한다.
+     흰 면에 맞춘 색은 메모 색 위에서 눈에 띄지 않는다. 메뉴 안의 단추는 흰 면 위에 있으므로 그대로 둔다. */
+  .note.sticky .group > .pn-icon-button:hover:not(:disabled),
+  .note.sticky .group > div > .pn-icon-button:hover:not(:disabled) {
+    background: var(--note-hover);
+  }
+
+  /* 켠 단추는 올려도 켠 색 그대로다. 올린 색의 규칙보다 뒤에 두고 선택자의 무게를 맞춘다. */
+  .note.sticky .toolbar .group > .pn-icon-button[aria-pressed="true"],
+  .note.sticky .toolbar .group > div > .pn-icon-button[aria-pressed="true"],
+  .note.sticky .toolbar .group > div > .pn-icon-button[aria-expanded="true"] {
+    background: var(--note-pressed);
+    color: var(--pn-text);
+  }
+
   .note.sticky .due-popover {
     bottom: 54px;
     left: 10px;

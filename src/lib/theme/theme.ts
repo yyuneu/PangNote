@@ -115,6 +115,24 @@ function baseTokens(colors: ThemeColors, background: string): Record<string, str
   };
 }
 
+/** 단추의 바탕은 아이콘이 이 명암비 이상으로 보여야 한다. 아이콘은 그래픽이므로 3:1이다. */
+const BUTTON_ICON_CONTRAST = 3;
+const BUTTON_TINT_STEP = 0.04;
+const BUTTON_TINT_MIN = 0.18;
+
+/**
+ * 메모 색 위에 놓인 단추의 바탕이다. 메모 색에 강조색을 섞어 만든다.
+ * 강조색이 글자색과 가까우면 섞을수록 아이콘이 묻히므로, 아이콘이 보일 때까지 섞는 양을 줄인다.
+ * 머리띠보다는 진해야 하므로 최솟값 아래로는 줄이지 않는다.
+ */
+function buttonTint(background: string, accent: string, text: string, amount: number): string {
+  for (let current = amount; current > BUTTON_TINT_MIN; current -= BUTTON_TINT_STEP) {
+    const tint = mix(background, accent, current);
+    if (contrast(text, tint) >= BUTTON_ICON_CONTRAST) return tint;
+  }
+  return mix(background, accent, BUTTON_TINT_MIN);
+}
+
 /** 메모 색 하나의 변수다. 메모 창의 머리띠와 바탕, 목록의 색 점, 메모 안의 버튼·체크박스·달력·구분선에 쓴다. */
 export function noteTokens(colors: ThemeColors): Record<string, string> {
   const background = normalizeHex(colors.background) ?? NOTE_PRESETS.lavender;
@@ -125,6 +143,9 @@ export function noteTokens(colors: ThemeColors): Record<string, string> {
     "--note-dot": background,
     "--note-head": mix(background, tokens["--pn-accent"], 0.14),
     "--note-line": mix(background, tokens["--pn-accent"], 0.3),
+    // 메모 색 바탕에 바로 놓인 단추를 올렸을 때와 켰을 때의 색이다. 머리띠(0.14) 위에서도 구별되게 그보다 진하다.
+    "--note-hover": buttonTint(background, tokens["--pn-accent"], tokens["--pn-text"], 0.26),
+    "--note-pressed": buttonTint(background, tokens["--pn-accent"], tokens["--pn-text"], 0.38),
   };
 }
 
