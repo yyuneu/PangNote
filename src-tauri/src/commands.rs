@@ -11,9 +11,9 @@ use tauri::{
 
 use crate::autostart;
 use crate::storage::{
-    BackupInfo, CalendarItem, Event, EventInput, Folder, ListFilter, Note, NoteCounts, NoteSummary,
-    NoteVersion, NoteVersionDetail, NoteWindowState, SaveNote, SaveResult, Scope, Storage,
-    StorageError, TaskChange, TaskPatch, WindowGeometry,
+    BackupInfo, CALENDAR_WIDGET, CalendarItem, Event, EventInput, Folder, ListFilter, Note,
+    NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail, NoteWindowState, SaveNote, SaveResult,
+    Scope, Storage, StorageError, TaskChange, TaskPatch, WidgetWindowState, WindowGeometry,
 };
 use crate::taskbar::{self, TaskbarPolicy};
 
@@ -23,6 +23,10 @@ const MAX_LIST_LIMIT: u32 = 200;
 pub const MAIN_WINDOW: &str = "main";
 /// 독립 메모 창의 라벨 접두어다. 라벨은 `note-{메모 ID}` 형식이다.
 pub const NOTE_WINDOW_PREFIX: &str = "note-";
+/// 독립 캘린더 위젯 창의 라벨이다. 창은 하나만 연다.
+pub const CALENDAR_WINDOW: &str = "calendar";
+/// 캘린더 위젯을 창마다 따로 묶을 때 앱 사용자 모델 ID의 끝에 붙는 이름이다.
+const CALENDAR_WINDOW_ID: &str = "widget";
 
 /// 다른 창에서 메모가 만들어지거나 저장되었음을 메모 관리 창에 알리는 이벤트다.
 const NOTES_CHANGED: &str = "notes-changed";
@@ -32,7 +36,7 @@ const NOTE_COLOR_CHANGED: &str = "note-color-changed";
 const NOTE_FONT_CHANGED: &str = "note-font-changed";
 /// 작업 표시줄 설정이 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 바뀐 설정이다.
 const TASKBAR_POLICY_CHANGED: &str = "taskbar-policy-changed";
-/// 백업으로 되돌렸음을 메모 관리 창에 알리는 이벤트다. 메모 관리 창은 화면을 다시 불러온다.
+/// 백업으로 되돌렸음을 메모 관리 창과 캘린더 위젯에 알리는 이벤트다. 받은 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
 /// 캘린더에 보이는 할 일이나 일정이 바뀌었음을 모든 창에 알리는 이벤트다. 캘린더를 보여 주는 창이 다시 읽는다.
 const CALENDAR_CHANGED: &str = "calendar-changed";
@@ -45,6 +49,8 @@ const NOTE_WINDOW_OPENED: &str = "note-window-opened";
 
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
+const CALENDAR_WINDOW_SIZE: (f64, f64) = (380.0, 520.0);
+const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 320.0);
 /// 저장된 위치가 화면 안에 있는지 확인할 때 창의 왼쪽 위에서 안쪽으로 들어간 지점을 본다.
 const VISIBLE_INSET: (i32, i32) = (60, 20);
 /// 창은 숨긴 채 만들고 화면이 내용을 그린 뒤 스스로 보이게 한다. 화면이 실패해도 이 시간이 지나면 보이게 한다.
@@ -232,7 +238,12 @@ pub async fn restore_backup(
         ));
     }
     storage.restore_backup(file_name).await?;
+    // 되돌린 DB에는 백업할 때의 위젯 상태가 들어 있다. 지금 열려 있는 위젯은 다음 실행에도 열리게 다시 기록한다.
+    if app.get_webview_window(CALENDAR_WINDOW).is_some() {
+        let _ = storage.set_widget_window_open(CALENDAR_WIDGET, true).await;
+    }
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
+    let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());
     notify_calendar(&app);
     Ok(())
 }
@@ -521,7 +532,7 @@ pub fn get_taskbar_policy(storage: State<'_, Storage>) -> TaskbarPolicy {
     TaskbarPolicy::load(&storage)
 }
 
-/// 작업 표시줄 설정을 저장하고 열려 있는 메모 창에 바로 적용한다. 창마다 아이콘을 다시 그리도록 알린다.
+/// 작업 표시줄 설정을 저장하고 열려 있는 위젯 창에 바로 적용한다. 창마다 아이콘을 다시 그리도록 알린다.
 #[tauri::command]
 pub async fn set_taskbar_policy(
     app: AppHandle,
@@ -536,6 +547,8 @@ pub async fn set_taskbar_policy(
     for (label, window) in app.webview_windows() {
         if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
             taskbar::reapply(&window, policy, taskbar::NOTE_KIND, note_id);
+        } else if label == CALENDAR_WINDOW {
+            taskbar::reapply(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
         }
     }
     let _ = app.emit(TASKBAR_POLICY_CHANGED, policy);
@@ -614,22 +627,10 @@ pub async fn save_note_window_geometry(
     storage: State<'_, Storage>,
 ) -> Result<(), StorageError> {
     let note_id = note_id_of(&window)?.to_owned();
-    // 최소화된 창의 위치는 화면 밖의 값이므로 저장하지 않는다.
-    if window.is_minimized().map_err(window_error)? {
-        return Ok(());
+    match current_geometry(&window)? {
+        Some(geometry) => storage.set_note_window_geometry(note_id, geometry).await,
+        None => Ok(()),
     }
-    let position = window.outer_position().map_err(window_error)?;
-    let size = window.inner_size().map_err(window_error)?;
-    if size.width == 0 || size.height == 0 {
-        return Ok(());
-    }
-    let geometry = WindowGeometry {
-        x: position.x,
-        y: position.y,
-        width: size.width,
-        height: size.height,
-    };
-    storage.set_note_window_geometry(note_id, geometry).await
 }
 
 /// 사용자가 독립 메모 창을 닫았음을 기록한다. 다음 실행 때 이 창을 다시 열지 않는다.
@@ -645,6 +646,61 @@ pub async fn mark_note_window_closed(
         return Ok(());
     }
     storage.set_note_window_open(note_id, false).await
+}
+
+/// 독립 캘린더 위젯을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
+#[tauri::command]
+pub async fn open_calendar_widget(app: AppHandle) -> Result<(), StorageError> {
+    show_calendar_widget(&app).await
+}
+
+/// 호출한 위젯 창의 저장된 상태를 반환한다.
+#[tauri::command]
+pub async fn widget_window_state(
+    window: WebviewWindow,
+    storage: State<'_, Storage>,
+) -> Result<WidgetWindowState, StorageError> {
+    storage.get_widget_window(widget_kind_of(&window)?)
+}
+
+/// 호출한 위젯 창을 다른 창 위에 항상 표시할지 정한다.
+#[tauri::command]
+pub async fn set_widget_window_pinned(
+    window: WebviewWindow,
+    storage: State<'_, Storage>,
+    pinned: bool,
+) -> Result<(), StorageError> {
+    let kind = widget_kind_of(&window)?;
+    window.set_always_on_top(pinned).map_err(window_error)?;
+    storage.set_widget_window_pinned(kind, pinned).await
+}
+
+/// 호출한 위젯 창의 현재 위치와 크기를 저장한다.
+#[tauri::command]
+pub async fn save_widget_window_geometry(
+    window: WebviewWindow,
+    storage: State<'_, Storage>,
+) -> Result<(), StorageError> {
+    let kind = widget_kind_of(&window)?;
+    match current_geometry(&window)? {
+        Some(geometry) => storage.set_widget_window_geometry(kind, geometry).await,
+        None => Ok(()),
+    }
+}
+
+/// 사용자가 위젯 창을 닫았음을 기록한다. 다음 실행 때 이 창을 다시 열지 않는다.
+#[tauri::command]
+pub async fn mark_widget_window_closed(
+    window: WebviewWindow,
+    storage: State<'_, Storage>,
+    quitting: State<'_, crate::tray::Quitting>,
+) -> Result<(), StorageError> {
+    let kind = widget_kind_of(&window)?;
+    // 알림 영역의 "종료"로 닫히는 창은 다음 실행에 다시 열도록 그대로 둔다.
+    if quitting.is_set() {
+        return Ok(());
+    }
+    storage.set_widget_window_open(kind, false).await
 }
 
 /// 메모 관리 창을 앞으로 가져온다. 닫혀 있으면 다시 만든다.
@@ -712,15 +768,84 @@ pub fn open_note_window_for(
     // 메모 관리 창이 아직 없거나 닫힌 경우의 전송 실패는 무시한다.
     let _ = app.emit_to(MAIN_WINDOW, NOTE_WINDOW_OPENED, note_id);
 
-    // 모니터 구성이 바뀌어 저장된 위치가 화면 밖이면 기본 위치에 둔다.
-    if let Some(geometry) = state.and_then(|state| state.geometry)
-        && is_on_screen(&window, geometry)
+    place(&window, state.and_then(|state| state.geometry))?;
+    reveal_later(window);
+    Ok(())
+}
+
+/// 캘린더 위젯을 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다. 명령과 알림 영역의 메뉴가 함께 쓴다.
+pub async fn show_calendar_widget(app: &AppHandle) -> Result<(), StorageError> {
+    let storage = app.state::<Storage>();
+    let state = storage.get_widget_window(CALENDAR_WIDGET)?;
+    open_calendar_widget_for(app, &state).map_err(window_error)?;
+    storage.set_widget_window_open(CALENDAR_WIDGET, true).await
+}
+
+/// 캘린더 위젯 창을 만든다. 저장된 위치, 크기, 항상 위 고정 여부를 되돌린다.
+///
+/// 메모 창과 같은 방식으로 숨긴 채 만들고 화면이 내용을 그리면 보이게 한다.
+/// 바탕을 비치게 할 수 있도록 투명한 창으로 만든다. 바탕색과 투명도는 화면이 칠한다.
+pub fn open_calendar_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        return window.set_focus();
+    }
+    let policy = TaskbarPolicy::load(&app.state::<Storage>());
+    let url = WebviewUrl::App("index.html?widget=calendar".into());
+    let window = WebviewWindowBuilder::new(app, CALENDAR_WINDOW, url)
+        .title("pangnote 캘린더")
+        .inner_size(CALENDAR_WINDOW_SIZE.0, CALENDAR_WINDOW_SIZE.1)
+        .min_inner_size(CALENDAR_WINDOW_MIN_SIZE.0, CALENDAR_WINDOW_MIN_SIZE.1)
+        .decorations(false)
+        .transparent(true)
+        .skip_taskbar(!policy.calendar)
+        .always_on_top(state.pinned)
+        .visible(false)
+        .build()?;
+    taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
+    place(&window, state.geometry)?;
+    reveal_later(window);
+    Ok(())
+}
+
+/// 저장된 위치와 크기로 창을 옮긴다. 모니터 구성이 바뀌어 저장된 위치가 화면 밖이면 기본 위치에 둔다.
+fn place(window: &WebviewWindow, geometry: Option<WindowGeometry>) -> tauri::Result<()> {
+    if let Some(geometry) = geometry
+        && is_on_screen(window, geometry)
     {
         window.set_size(PhysicalSize::new(geometry.width, geometry.height))?;
         window.set_position(PhysicalPosition::new(geometry.x, geometry.y))?;
     }
-    reveal_later(window);
     Ok(())
+}
+
+/// 창의 현재 위치와 크기다. 최소화되었거나 크기가 없으면 저장할 값이 없으므로 `None`이다.
+fn current_geometry(window: &WebviewWindow) -> Result<Option<WindowGeometry>, StorageError> {
+    // 최소화된 창의 위치는 화면 밖의 값이므로 저장하지 않는다.
+    if window.is_minimized().map_err(window_error)? {
+        return Ok(None);
+    }
+    let position = window.outer_position().map_err(window_error)?;
+    let size = window.inner_size().map_err(window_error)?;
+    if size.width == 0 || size.height == 0 {
+        return Ok(None);
+    }
+    Ok(Some(WindowGeometry {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    }))
+}
+
+/// 창의 라벨에서 위젯의 종류를 얻는다. 위젯 창이 아니면 거부한다.
+fn widget_kind_of(window: &WebviewWindow) -> Result<&'static str, StorageError> {
+    if window.label() == CALENDAR_WINDOW {
+        Ok(CALENDAR_WIDGET)
+    } else {
+        Err(StorageError::Other("위젯 창에서만 사용할 수 있다".into()))
+    }
 }
 
 fn note_window_label(note_id: &str) -> String {
