@@ -35,6 +35,7 @@
   import { setIconPolicy, setStickyIconColor } from "../theme/icons";
   import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import ResizeGrips from "../ui/ResizeGrips.svelte";
 
   let {
     noteId,
@@ -292,6 +293,9 @@
     {toolbarEnd}
   />
 </div>
+
+<!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
+<ResizeGrips edges={false} corner={12} />
 
 {#snippet toolbarEnd()}
   <div class="more">

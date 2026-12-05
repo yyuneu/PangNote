@@ -51,6 +51,7 @@
   import { currentTheme } from "../theme/store";
   import { dayLabel, monthGrid, shortDayLabel, yearMonthOf } from "../ui/calendar";
   import { dragRegion } from "../ui/dragRegion";
+  import ResizeGrips from "../ui/ResizeGrips.svelte";
   import { revealWhenReady } from "./reveal";
 
   /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. 메모 창과 같다. */
@@ -479,6 +480,9 @@
     </section>
   {/if}
 </div>
+
+<!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
+<ResizeGrips />
 
 {#if dialog}
   <EventDialog
