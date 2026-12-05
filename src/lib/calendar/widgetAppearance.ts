@@ -40,7 +40,7 @@ export function clampOpacity(value: unknown): number {
 }
 
 /** 저장된 색을 읽는다. 바탕색이 올바르지 않으면 색을 정하지 않은 것으로 본다. */
-function parseColors(raw: unknown): ThemeColors | null {
+export function parseColors(raw: unknown): ThemeColors | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { background, accent, text } = raw as Record<string, unknown>;
   const base = typeof background === "string" ? normalizeHex(background) : null;
