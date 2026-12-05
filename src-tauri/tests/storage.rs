@@ -1151,3 +1151,239 @@ fn 백업은_정해진_개수만_남긴다() {
     assert_eq!(regular, KEEP_BACKUPS);
     storage.shutdown();
 }
+
+/// 여덟 번째 마이그레이션까지 적용된 DB를 만든다. 휴지통 화면이 있던 때의 형식이다.
+fn version_8_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_7_db(path);
+    conn.execute_batch(include_str!("../migrations/0008_calendar.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (8, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 휴지통을_없애도_휴지통에_있던_메모는_남고_자동으로_지워지지_않는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_8_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('a', '남은 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 1, 't', 'u');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, deleted_at) VALUES
+            ('c', '오래전에 버린 메모', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 'u', '2020-01-01T00:00:00.000Z');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('c', 2, '오래전에 버린 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    // 휴지통에 있던 메모는 보관 중인 메모로 남고, 완전히 지울 시각이 없다.
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (1, 1));
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+    let note = storage.get_note("c").unwrap();
+    assert_eq!(note.title, "오래전에 버린 메모");
+    assert_eq!(note.revision, 3);
+    assert!(note.doc.contains("내용"));
+    assert_eq!(storage.list_note_versions("c").unwrap().len(), 1);
+
+    // 모두 되돌리면 목록에 다시 나온다.
+    assert_eq!(
+        block_on(storage.restore_deleted_notes()).unwrap(),
+        vec!["c".to_string()]
+    );
+    assert_eq!(storage.count_notes().unwrap().all, 2);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    storage.shutdown();
+}
+
+#[test]
+fn 메모를_지우면_내용은_남고_늦게_온_저장이_되살리지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
+
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+
+    // 내용은 그대로 남고 목록에서만 빠진다.
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert_eq!(loaded.title, "제목 지울 메모");
+    assert!(loaded.deleted_at.is_some());
+    assert_eq!(storage.count_notes().unwrap().all, 0);
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (1, 0));
+
+    // 지우기 전에 보낸 저장이 늦게 도착해도 메모를 되살리거나 내용을 바꾸지 않는다.
+    let late = block_on(storage.save_note(save_input(&note.id, 1, "늦은 저장")));
+    assert!(matches!(late, Err(StorageError::NotFound)));
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "제목 지울 메모");
+    assert_eq!(storage.count_notes().unwrap().all, 0);
+    // 이미 지운 메모는 다시 지울 수 없다.
+    let again = block_on(storage.delete_notes(vec![note.id.clone()], vec![]));
+    assert!(matches!(again, Err(StorageError::NotFound)));
+
+    // 되돌리면 지우기 전의 내용과 리비전 그대로이고, 이어서 저장할 수 있다.
+    assert_eq!(
+        block_on(storage.restore_notes(vec![note.id.clone()])).unwrap(),
+        vec![note.id.clone()]
+    );
+    let restored = storage.get_note(&note.id).unwrap();
+    assert_eq!(restored.deleted_at, None);
+    assert_eq!(restored.title, "제목 지울 메모");
+    assert_eq!(restored.revision, 1);
+    block_on(storage.save_note(save_input(&note.id, 1, "이어서 저장"))).unwrap();
+    // 같은 되돌리기를 다시 받아도 바뀌는 것이 없다.
+    assert!(
+        block_on(storage.restore_notes(vec![note.id.clone()]))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 여러_메모를_지울_때_하나라도_지울_수_없으면_아무것도_지우지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_note(None)).unwrap();
+    let second = block_on(storage.create_note(None)).unwrap();
+    let third = block_on(storage.create_note(None)).unwrap();
+
+    // 없는 메모가 섞여 있으면 앞의 메모도 지우지 않는다.
+    let failed = block_on(storage.delete_notes(
+        vec![first.id.clone(), "없는-id".into(), second.id.clone()],
+        vec![],
+    ));
+    assert!(matches!(failed, Err(StorageError::NotFound)));
+    assert_eq!(storage.count_notes().unwrap().all, 3);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    assert!(block_on(storage.delete_notes(vec![], vec![])).is_err());
+
+    // 같은 식별자가 두 번 들어 있어도 한 번만 지운다.
+    block_on(storage.delete_notes(
+        vec![first.id.clone(), second.id.clone(), first.id.clone()],
+        vec![],
+    ))
+    .unwrap();
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+    assert_eq!(storage.deleted_notes().unwrap().total, 2);
+
+    // 이미 지운 메모가 섞여 있으면 남은 메모도 지우지 않는다.
+    let mixed = block_on(storage.delete_notes(vec![third.id.clone(), first.id.clone()], vec![]));
+    assert!(matches!(mixed, Err(StorageError::NotFound)));
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+
+    // 지운 메모 가운데 일부만 되돌릴 수 있다.
+    let restored =
+        block_on(storage.restore_notes(vec![second.id.clone(), third.id.clone()])).unwrap();
+    assert_eq!(restored, vec![second.id.clone()]);
+    assert_eq!(storage.count_notes().unwrap().all, 2);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 지우면서_닫은_메모_창은_되돌리면_다시_여는_창으로_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let floating = block_on(storage.create_note(None)).unwrap();
+    let stale = block_on(storage.create_note(None)).unwrap();
+    let geometry = WindowGeometry {
+        x: 40,
+        y: 60,
+        width: 420,
+        height: 520,
+    };
+    block_on(storage.set_note_window_geometry(floating.id.clone(), geometry)).unwrap();
+    block_on(storage.set_note_window_pinned(floating.id.clone(), true)).unwrap();
+    // 창을 닫으면 닫힌 것으로 기록된다. 지우는 명령은 창을 닫은 뒤에 저장소를 부른다.
+    block_on(storage.set_note_window_open(floating.id.clone(), false)).unwrap();
+    // 창이 없는데 열린 것으로 남아 있던 기록이다.
+    block_on(storage.set_note_window_open(stale.id.clone(), true)).unwrap();
+
+    block_on(storage.delete_notes(
+        vec![floating.id.clone(), stale.id.clone()],
+        vec![floating.id.clone()],
+    ))
+    .unwrap();
+    // 지운 메모의 창은 다음 실행 때 열지 않는다.
+    assert!(storage.list_open_note_windows().unwrap().is_empty());
+
+    block_on(storage.restore_notes(vec![floating.id.clone(), stale.id.clone()])).unwrap();
+    let reopened = storage.list_open_note_windows().unwrap();
+    assert_eq!(reopened.len(), 1);
+    assert_eq!(reopened[0].note_id, floating.id);
+    assert_eq!(reopened[0].geometry, Some(geometry));
+    assert!(reopened[0].pinned);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 보관_기간이_지난_메모만_완전히_지운다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let expired = block_on(storage.create_note(None)).unwrap();
+    let recent = block_on(storage.create_note(None)).unwrap();
+    let legacy = block_on(storage.create_note(None)).unwrap();
+    let live = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.save_note(save_input(&expired.id, 0, "기한이 지난 메모"))).unwrap();
+    block_on(storage.set_note_window_pinned(expired.id.clone(), true)).unwrap();
+    block_on(storage.delete_notes(
+        vec![expired.id.clone(), recent.id.clone(), legacy.id.clone()],
+        vec![],
+    ))
+    .unwrap();
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    // 지운 때부터 30일 뒤가 완전히 지울 시각이다.
+    let days: f64 = conn
+        .query_row(
+            "SELECT julianday(purge_at) - julianday(deleted_at) FROM notes WHERE id = ?1",
+            [&recent.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!((days - 30.0).abs() < 0.001, "보관 기간 {days}일");
+    // 한 메모는 기한이 지난 것으로, 한 메모는 이전 휴지통의 메모처럼 기한이 없는 것으로 바꾼다.
+    conn.execute(
+        "UPDATE notes SET purge_at = '2020-01-01T00:00:00.000Z' WHERE id = ?1",
+        [&expired.id],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE notes SET deleted_at = '2019-01-01T00:00:00.000Z', purge_at = NULL WHERE id = ?1",
+        [&legacy.id],
+    )
+    .unwrap();
+    drop(conn);
+
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 1);
+    assert!(matches!(
+        storage.get_note(&expired.id),
+        Err(StorageError::NotFound)
+    ));
+    // 메모와 함께 버전 기록과 창 상태도 지워진다.
+    assert!(storage.list_note_versions(&expired.id).unwrap().is_empty());
+    assert_eq!(storage.get_note_window(&expired.id).unwrap(), None);
+    // 기한이 남은 메모와 기한이 없는 메모는 남는다.
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (2, 1));
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+
+    // 사용자가 확인하여 모두 지울 때도 지우지 않은 메모는 남는다.
+    assert_eq!(block_on(storage.purge_deleted_notes()).unwrap(), 2);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    assert!(storage.get_note(&live.id).is_ok());
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+
+    storage.shutdown();
+}

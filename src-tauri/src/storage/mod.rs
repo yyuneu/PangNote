@@ -31,8 +31,8 @@ pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
 pub use notes::{
-    CUSTOM_COLORS, ListFilter, Note, NoteCounts, NoteSummary, NoteView, PRESET_COLORS, SaveNote,
-    SaveResult,
+    CUSTOM_COLORS, DeletedNotes, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteSummary,
+    NoteView, PRESET_COLORS, SaveNote, SaveResult,
 };
 pub use recurrence::Freq;
 pub use tasks::{TaskChange, TaskPatch};
@@ -224,13 +224,53 @@ impl Storage {
     /// 휴지통의 메모를 되돌린다.
     pub async fn restore_note(&self, id: String) -> Result<(), StorageError> {
         self.writer
-            .write(move |conn| notes::restore(conn, &id))
+            .write(move |conn| notes::restore_trashed(conn, &id))
             .await
     }
 
     /// 휴지통의 메모를 완전히 지운다.
     pub async fn purge_note(&self, id: String) -> Result<(), StorageError> {
         self.writer.write(move |conn| notes::purge(conn, &id)).await
+    }
+
+    /// 메모를 지운다. 하나라도 지울 수 없으면 아무것도 지우지 않는다. 내용은 보관 기간 동안 남는다.
+    /// `reopen`은 지우면서 닫은 메모 창이며, 되돌릴 때 다시 열도록 기록한다.
+    pub async fn delete_notes(
+        &self,
+        ids: Vec<String>,
+        reopen: Vec<String>,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| notes::delete(conn, &ids, &reopen))
+            .await
+    }
+
+    /// 지운 메모를 되돌린다. 실제로 되돌린 메모의 식별자를 돌려준다.
+    pub async fn restore_notes(&self, ids: Vec<String>) -> Result<Vec<String>, StorageError> {
+        self.writer
+            .write(move |conn| notes::restore(conn, &ids))
+            .await
+    }
+
+    /// 보관 중인 지운 메모를 모두 되돌린다.
+    pub async fn restore_deleted_notes(&self) -> Result<Vec<String>, StorageError> {
+        self.writer.write(notes::restore_all).await
+    }
+
+    /// 보관 중인 지운 메모의 수다.
+    pub fn deleted_notes(&self) -> Result<DeletedNotes, StorageError> {
+        let reader = self.lock_reader()?;
+        notes::deleted_counts(&reader)
+    }
+
+    /// 보관 중인 지운 메모를 모두 완전히 지운다. 사용자가 확인한 뒤에만 부른다.
+    pub async fn purge_deleted_notes(&self) -> Result<usize, StorageError> {
+        self.writer.write(|conn| notes::purge_all(conn)).await
+    }
+
+    /// 보관 기간이 지난 메모를 완전히 지운다. 지운 수를 돌려준다.
+    pub async fn purge_expired_notes(&self) -> Result<usize, StorageError> {
+        self.writer.write(|conn| notes::purge_expired(conn)).await
     }
 
     pub fn get_note_window(&self, note_id: &str) -> Result<Option<NoteWindowState>, StorageError> {
