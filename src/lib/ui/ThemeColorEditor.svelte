@@ -5,14 +5,17 @@
   import { onDestroy } from "svelte";
 
   import { isCustomColor, NOTE_COLOR_NAMES, PRESET_COLORS, type NoteColor } from "../ipc/notes";
-  import { normalizeHex } from "../theme/color";
+  import { contrast, normalizeHex } from "../theme/color";
   import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
   import {
     APP_DEFAULT,
     appTokens,
+    autoText,
+    defaultBackground,
     NOTE_PRESETS,
     noteColors,
     noteTokens,
+    READABLE_CONTRAST,
     type ThemeColors,
     type ThemeSettings,
   } from "../theme/theme";
@@ -37,13 +40,16 @@
   /** 내 색 칸인지 여부다. 기본값이 없으므로 복원 대신 지운다. */
   const custom = $derived(kind === "note" && isCustomColor(color));
   /** 펼쳐 둔 색 선택기다. 한 번에 하나만 펼친다. */
-  let picking = $state<"background" | "accent" | null>(null);
+  let picking = $state<"background" | "accent" | "text" | null>(null);
 
   /** 화면에 보이는 값이다. 사용자가 입력 중인 글자를 그대로 둔다. */
   let backgroundText = $state("");
   let accentText = $state("");
+  let textText = $state("");
   /** 강조색을 바탕색에서 자동으로 만들지 여부다. */
   let autoAccent = $state(true);
+  /** 글자색을 바탕색에 맞춰 자동으로 정할지 여부다. */
+  let autoTextColor = $state(true);
   /** 앱 색을 원래 디자인 그대로 쓸지 여부다. 계산한 색이 아니라 `app.css`의 값을 쓴다. */
   let useDefault = $state(false);
   let saving = $state(false);
@@ -58,7 +64,16 @@
 
   const background = $derived(normalizeHex(backgroundText));
   const accent = $derived(autoAccent ? null : normalizeHex(accentText));
-  const valid = $derived(background !== null && (autoAccent || accent !== null));
+  const text = $derived(autoTextColor ? null : normalizeHex(textText));
+  const valid = $derived(background !== null && (autoAccent || accent !== null) && (autoTextColor || text !== null));
+  /** 지금 바탕색에 맞춰 자동으로 정한 글자색이다. 자동일 때 입력 칸에 보여 준다. */
+  const effectiveText = $derived(
+    kind === "app" && useDefault ? APP_DEFAULT.text : autoText(background ?? APP_DEFAULT.background),
+  );
+  /** 직접 고른 글자색이 바탕색 위에서 읽기 어려운지 여부다. 알리기만 하고 색을 고치지 않는다. */
+  const hardToRead = $derived(text !== null && background !== null && contrast(text, background) < READABLE_CONTRAST);
+  /** 이 색의 기본 바탕색이다. 내 색 칸은 기본값이 없다. */
+  const baseBackground = $derived(kind === "app" ? APP_DEFAULT.background : custom ? null : defaultBackground(color));
   /** 지금 값으로 만든 강조색이다. 자동일 때 입력 칸에 보여 준다. */
   const effectiveAccent = $derived(
     background === null
@@ -78,12 +93,16 @@
       backgroundText = app?.background ?? APP_DEFAULT.background;
       autoAccent = app !== null && !app.accent;
       accentText = app ? (app.accent ?? "") : APP_DEFAULT.accent;
+      autoTextColor = !app?.text;
+      textText = app?.text ?? "";
     } else {
       const stored = settings.notes[color];
       useDefault = false;
       backgroundText = noteColors(settings, color).background;
       autoAccent = !stored?.accent;
       accentText = stored?.accent ?? "";
+      autoTextColor = !stored?.text;
+      textText = stored?.text ?? "";
     }
     dirty = false;
     error = null;
@@ -116,7 +135,7 @@
     const base = currentTheme();
     if (kind === "app" && useDefault) return { ...base, app: null };
     if (!valid || background === null) return null;
-    const colors: ThemeColors = accent ? { background, accent } : { background };
+    const colors: ThemeColors = { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) };
     if (kind === "app") return { ...base, app: colors };
     return { ...base, notes: { ...base.notes, [color]: colors } };
   }
@@ -126,7 +145,9 @@
   $effect(() => {
     void background;
     void accent;
+    void text;
     void autoAccent;
+    void autoTextColor;
     void useDefault;
     if (!dirty) return;
     cancelAnimationFrame(frame);
@@ -197,6 +218,8 @@
   function usePreset(item: Preset): void {
     touch();
     backgroundText = item.hex;
+    // 미리 정한 색을 고르면 글자색은 그 바탕에 맞춰 다시 자동으로 정한다.
+    autoTextColor = true;
     if (item.isDefault) {
       // 원래 디자인이다. 강조색도 원래 값이다.
       useDefault = true;
@@ -265,6 +288,22 @@
         }}
       />
     </span>
+    {#if baseBackground !== null}
+      <button
+        type="button"
+        class="auto-toggle"
+        data-keep-open
+        aria-pressed={background === baseBackground}
+        title="바탕색만 기본값으로 되돌려요"
+        onclick={() => {
+          if (background === baseBackground) return;
+          touch();
+          backgroundText = baseBackground;
+        }}
+      >
+        기본
+      </button>
+    {/if}
   </div>
   {#if picking === "background"}
     <div class="picker" transition:expand={{ duration: 260 }}>
@@ -334,6 +373,80 @@
         }}
       />
     </div>
+  {/if}
+
+  <div class="row">
+    <span class="row-label">글자색</span>
+    <span class="field" class:invalid={!autoTextColor && text === null} class:auto={autoTextColor}>
+      <button
+        type="button"
+        class="chip"
+        data-keep-open
+        aria-label="글자색 고르기"
+        aria-expanded={picking === "text"}
+        style:--chip={text ?? effectiveText}
+        onclick={() => (picking = picking === "text" ? null : "text")}
+      ></button>
+      <input
+        class="hex"
+        type="text"
+        maxlength="7"
+        spellcheck="false"
+        aria-label="글자색 HEX"
+        placeholder={effectiveText}
+        value={autoTextColor ? "" : textText}
+        oninput={(event) => {
+          touch();
+          textText = event.currentTarget.value;
+          autoTextColor = event.currentTarget.value.trim() === "";
+        }}
+      />
+    </span>
+    <button
+      type="button"
+      class="auto-toggle"
+      data-keep-open
+      aria-pressed={autoTextColor}
+      title="바탕색에 맞춰 잘 보이는 색으로 정해요"
+      onclick={() => {
+        const next = !autoTextColor;
+        if (!next) textText = effectiveText;
+        touch();
+        autoTextColor = next;
+      }}
+    >
+      자동
+    </button>
+  </div>
+  {#if picking === "text"}
+    <div class="picker" transition:expand={{ duration: 260 }}>
+      <ColorPicker
+        label="글자색"
+        value={text ?? effectiveText}
+        onchange={(hex) => {
+          touch();
+          autoTextColor = false;
+          textText = hex;
+        }}
+      />
+    </div>
+  {/if}
+  {#if hardToRead}
+    <!-- 글자가 안 보이면 다른 버튼도 읽을 수 없으므로, 늘 읽히는 이 안내 안에 되돌리는 버튼을 둔다. -->
+    <p class="message warn" transition:expand={{ duration: 220 }}>
+      <span class="warn-text">글자색이 바탕색과 비슷해서 읽기 어려울 수 있어요.</span>
+      <button
+        type="button"
+        class="warn-action"
+        data-keep-open
+        onclick={() => {
+          touch();
+          autoTextColor = true;
+        }}
+      >
+        자동으로
+      </button>
+    </p>
   {/if}
 
   <!-- 지금 상태를 한 줄로 알린다. 저장했는지, 아직인지가 늘 보인다. -->
@@ -581,6 +694,46 @@
 
   .message.bad {
     color: var(--pn-danger);
+  }
+
+  /* 읽기 어려운 조합의 안내다. 글자색을 따르면 이 문구도 안 보이므로 테마와 관계없는 경고 색을 쓴다. */
+  .message.warn {
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--pn-warning-soft);
+    color: var(--pn-warning);
+  }
+
+  .warn-text {
+    flex: 1;
+  }
+
+  .warn-action {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--pn-warning);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pn-warning);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .warn-action:hover {
+    background: var(--pn-warning);
+    color: var(--pn-warning-soft);
+    scale: 1.05;
+  }
+
+  .warn-action:active {
+    scale: 0.94;
   }
 
   .message.good,
