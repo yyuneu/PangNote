@@ -6,7 +6,7 @@
   import { expand, fadeIn } from "../motion/transitions";
   import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
-  import { formatMm, formatUm, type CoverField, type CoverOutcome } from "./engine";
+  import { formatMm, formatInput, type CoverField, type CoverOutcome } from "./engine";
   import { CUSTOM_FORMAT, findFormat, formatLabel, TRIM_FORMATS } from "./formats";
   import NumberField from "./NumberField.svelte";
   import { coverInput, type CoverState } from "./state";
@@ -43,9 +43,9 @@
   /** 가로를 어떻게 더했는지다. 시안처럼 식으로 보여 준다. */
   const formula = $derived.by(() => {
     if (!outcome.ok || spineMm === null) return "";
-    const parts = [`(${formatUm(input.trimWidth ?? 0)} × 2)`, formatMm(spineMm)];
-    if (cover.flaps) parts.push(`날개(${formatUm(input.flapFront ?? 0)} × 2)`);
-    parts.push(`도련(${formatUm(input.bleedLeft ?? 0)} × 2)`);
+    const parts = [`(${formatInput(input.trimWidth ?? 0)} × 2)`, formatMm(spineMm)];
+    if (cover.flaps) parts.push(`날개(${formatInput(input.flapFront ?? 0)} × 2)`);
+    parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
     // 항의 안에서는 줄을 바꾸지 않는다. 좁은 창에서는 더하기 기호 앞에서만 줄이 바뀐다.
     return parts.map((part) => part.replaceAll(" ", " ")).join(" + ");
   });
@@ -167,7 +167,7 @@
           {#if cover.flaps}<span class="part flap">날개</span>{/if}
           <span class="part">
             뒷표지
-            <small>{formatUm(input.trimWidth ?? 0)} mm</small>
+            <small>{formatInput(input.trimWidth ?? 0)} mm</small>
           </span>
           <span class="part spine">
             책등
@@ -176,7 +176,7 @@
           </span>
           <span class="part">
             앞표지
-            <small>{formatUm(input.trimWidth ?? 0)} mm</small>
+            <small>{formatInput(input.trimWidth ?? 0)} mm</small>
           </span>
           {#if cover.flaps}<span class="part flap">날개</span>{/if}
         </div>

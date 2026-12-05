@@ -5,7 +5,7 @@
 
   import { MAX_GSM, MAX_NAME_CHARS, type CustomPaper, type CustomPaperInput } from "../ipc/seneca";
   import { expand } from "../motion/transitions";
-  import { formatUm, MAX_THICKNESS_UM, parseNumber } from "./engine";
+  import { formatInput, MAX_THICKNESS_UM, parseNumber } from "./engine";
   import NumberField from "./NumberField.svelte";
   import Sheet from "./Sheet.svelte";
 
@@ -53,8 +53,8 @@
     editing = paper.id;
     name = paper.name;
     maker = paper.maker;
-    gsmText = formatUm(paper.gsm);
-    thicknessText = formatUm(paper.thicknessUm);
+    gsmText = formatInput(paper.gsm);
+    thicknessText = formatInput(paper.thicknessUm);
     tried = false;
   }
 
@@ -87,9 +87,9 @@
       {#each papers as paper (paper.id)}
         <li class="sn-row">
           <span class="sn-row-main static">
-            <span class="sn-row-title">{paper.name} {formatUm(paper.gsm)}g</span>
+            <span class="sn-row-title">{paper.name} {formatInput(paper.gsm)}g</span>
             <span class="sn-row-sub">
-              {formatUm(paper.thicknessUm)} μm{paper.maker === "" ? "" : ` · ${paper.maker}`}
+              {formatInput(paper.thicknessUm)} μm{paper.maker === "" ? "" : ` · ${paper.maker}`}
             </span>
           </span>
           <button type="button" class="pn-icon-button" aria-label={`${paper.name} 고치기`} onclick={() => startEdit(paper)}>

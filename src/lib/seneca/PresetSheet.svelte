@@ -5,7 +5,7 @@
 
   import { MAX_NAME_CHARS, type PrinterPreset, type PrinterPresetInput } from "../ipc/seneca";
   import { expand } from "../motion/transitions";
-  import { formatUm, MAX_ALLOWANCE_MM, parseNumber } from "./engine";
+  import { formatInput, MAX_ALLOWANCE_MM, parseNumber } from "./engine";
   import NumberField from "./NumberField.svelte";
   import Sheet from "./Sheet.svelte";
 
@@ -57,8 +57,8 @@
   function startEdit(preset: PrinterPreset): void {
     editing = preset.id;
     name = preset.name;
-    allowanceText = formatUm(preset.allowanceMm);
-    bleedText = formatUm(preset.bleedMm);
+    allowanceText = formatInput(preset.allowanceMm);
+    bleedText = formatInput(preset.bleedMm);
     tried = false;
   }
 
@@ -91,7 +91,7 @@
         <li class="sn-row">
           <button type="button" class="sn-row-main" title="이 값을 계산기에 넣어요" onclick={() => onapply(preset)}>
             <span class="sn-row-title">{preset.name}</span>
-            <span class="sn-row-sub">제본 보정 {formatUm(preset.allowanceMm)} mm · 도련 {formatUm(preset.bleedMm)} mm</span>
+            <span class="sn-row-sub">제본 보정 {formatInput(preset.allowanceMm)} mm · 도련 {formatInput(preset.bleedMm)} mm</span>
           </button>
           <button type="button" class="sn-link" onclick={() => onapply(preset)}>적용</button>
           <button type="button" class="pn-icon-button" aria-label={`${preset.name} 고치기`} onclick={() => startEdit(preset)}>

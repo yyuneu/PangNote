@@ -1,6 +1,11 @@
+<script lang="ts" module>
+  /** 판에 보일 오류를 넘기는 컨텍스트의 이름이다. 계산기 창이 오류를 읽는 함수를 넣는다. */
+  export const SHEET_ERROR = "seneca-sheet-error";
+</script>
+
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import { onMount, type Snippet } from "svelte";
+  import { getContext, onMount, type Snippet } from "svelte";
 
   import { fadeSoft, riseIn } from "../motion/transitions";
   import { trapFocus } from "../ui/focusTrap";
@@ -19,6 +24,9 @@
   } = $props();
 
   let sheet: HTMLElement;
+  /** 판이 떠 있는 동안 생긴 오류다. 판이 창을 덮으므로 판 안에 보인다. */
+  const readError = getContext<(() => string | null) | undefined>(SHEET_ERROR);
+  const error = $derived(readError?.() ?? null);
 
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -32,7 +40,14 @@
     // 찾기 칸처럼 먼저 쓰는 칸이 있으면 거기에, 없으면 돌아가기 단추에 포커스를 둔다.
     (sheet.querySelector<HTMLElement>("[data-autofocus]") ?? sheet.querySelector<HTMLElement>("button"))?.focus();
     window.addEventListener("keydown", onWindowKeydown);
-    return () => window.removeEventListener("keydown", onWindowKeydown);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeydown);
+      // 판을 연 메뉴 항목은 닫을 때 이미 사라져 있다. 포커스가 갈 곳이 없으면 판을 여는 단추에 둔다.
+      queueMicrotask(() => {
+        if (document.activeElement !== null && document.activeElement !== document.body) return;
+        document.querySelector<HTMLElement>("[data-sheet-return]")?.focus();
+      });
+    };
   });
 </script>
 
@@ -59,6 +74,9 @@
       <div class="actions">{@render actions()}</div>
     {/if}
   </header>
+  {#if error}
+    <p class="sn-error error" role="alert">{error}</p>
+  {/if}
   <div class="body" data-no-drag>
     {@render children()}
   </div>
@@ -101,6 +119,11 @@
     flex: none;
     align-items: center;
     gap: 4px;
+  }
+
+  .error {
+    flex: none;
+    padding: 0 20px 8px;
   }
 
   .body {

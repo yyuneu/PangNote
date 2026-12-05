@@ -19,7 +19,7 @@
   import Save from "@lucide/svelte/icons/save";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import X from "@lucide/svelte/icons/x";
-  import { onMount } from "svelte";
+  import { onMount, setContext } from "svelte";
 
   import {
     addNoteText,
@@ -49,7 +49,7 @@
     type SenecaAppearance,
   } from "../seneca/appearance";
   import CoverSection from "../seneca/CoverSection.svelte";
-  import { formatMm, formatUm, type IssueReason, type PrintMode } from "../seneca/engine";
+  import { formatInput, formatMm, type IssueReason, type PrintMode } from "../seneca/engine";
   import HelpSheet from "../seneca/HelpSheet.svelte";
   import HistorySheet from "../seneca/HistorySheet.svelte";
   import MemoSheet from "../seneca/MemoSheet.svelte";
@@ -59,6 +59,7 @@
   import PaperPicker from "../seneca/PaperPicker.svelte";
   import PresetSheet from "../seneca/PresetSheet.svelte";
   import "../seneca/seneca.css";
+  import { SHEET_ERROR } from "../seneca/Sheet.svelte";
   import { SenecaData } from "../seneca/senecaData.svelte";
   import SenecaIcon from "../seneca/SenecaIcon.svelte";
   import {
@@ -76,6 +77,7 @@
     restoreThickness,
     serializeState,
     STATE_KEY,
+    withMixed,
     type CalcState,
     type CoverState,
     type GroupState,
@@ -234,12 +236,27 @@
     appearanceTimer = setTimeout(() => void persistAppearance(json), SAVE_DELAY);
   });
 
+  /** 보이는 오류가 입력이나 모양을 저장하다 난 것인지다. 다음 저장이 되면 그 오류를 지운다. */
+  let persistFailed = false;
+
+  function persisted(): void {
+    if (!persistFailed) return;
+    persistFailed = false;
+    error = null;
+  }
+
+  function persistError(cause: unknown): void {
+    persistFailed = true;
+    error = describeError(cause);
+  }
+
   async function persistCalc(json: string): Promise<void> {
     try {
       await setSetting(STATE_KEY, json);
       savedCalc = json;
+      persisted();
     } catch (cause) {
-      error = describeError(cause);
+      persistError(cause);
     }
   }
 
@@ -247,8 +264,9 @@
     try {
       await setSetting(SENECA_WIDGET_KEY, json);
       savedAppearance = json;
+      persisted();
     } catch (cause) {
-      error = describeError(cause);
+      persistError(cause);
     }
   }
 
@@ -263,17 +281,28 @@
     if (appearanceJson !== savedAppearance) await persistAppearance(appearanceJson);
   }
 
-  /** 저장소를 부르는 동작이다. 실패하면 창 위쪽에 까닭을 보이고 `false`를 돌려준다. */
+  /** 저장소를 부르는 동작이다. 실패하면 창 위쪽이나 떠 있는 판에 까닭을 보이고 `false`를 돌려준다. */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     try {
       await action();
       error = null;
+      persistFailed = false;
       return true;
     } catch (cause) {
+      persistFailed = false;
       error = describeError(cause);
       return false;
     }
   }
+
+  // 판은 창을 덮으므로 판이 떠 있는 동안의 오류는 판 안에 보인다.
+  setContext(SHEET_ERROR, () => error);
+
+  // 판을 열거나 닫으면 앞선 오류를 지운다. 다른 화면의 오류가 남아 따라다니지 않게 한다.
+  $effect(() => {
+    void sheet;
+    error = null;
+  });
 
   function notify(message: string, actionLabel?: string, onaction?: () => void): void {
     toast = { id: ++toastId, message, actionLabel, onaction };
@@ -296,7 +325,7 @@
   /** 혼합 내지를 켜고 끈다. 처음 켜면 둘째 묶음을 하나 놓는다. 끄더라도 넣어 둔 묶음은 남는다. */
   function setMixed(mixed: boolean): void {
     const groups = mixed && calc.groups.length === 1 ? [...calc.groups, newGroup()] : calc.groups;
-    calc = { ...calc, mixed, groups };
+    calc = withMixed({ ...calc, groups }, mixed);
   }
 
   /** 더하는 묶음은 첫 묶음의 인쇄 방식을 따르고 용지는 비워 둔다. */
@@ -311,7 +340,7 @@
 
   function removeGroup(index: number): void {
     const groups = calc.groups.filter((_, at) => at !== index);
-    calc = { ...calc, groups, mixed: groups.length > 1 };
+    calc = withMixed({ ...calc, groups }, groups.length > 1);
   }
 
   function pick(index: number, choice: PaperPick): void {
@@ -404,7 +433,11 @@
   function applyPreset(preset: PrinterPreset): void {
     sheet = null;
     replaceCalc(
-      { ...calc, allowance: formatUm(preset.allowanceMm), cover: { ...calc.cover, bleed: formatUm(preset.bleedMm) } },
+      {
+        ...calc,
+        allowance: formatInput(preset.allowanceMm),
+        cover: { ...calc.cover, bleed: formatInput(preset.bleedMm) },
+      },
       `${preset.name} 프리셋을 적용했어요.`,
     );
   }
@@ -573,6 +606,7 @@
           type="button"
           class="pn-icon-button"
           aria-label="더보기"
+          data-sheet-return
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           title="더보기"
@@ -622,7 +656,7 @@
     </div>
   </header>
 
-  {#if error}
+  {#if error && sheet === null}
     <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
 
@@ -862,7 +896,7 @@
       ondelete={(paper) =>
         (confirm = {
           title: "용지를 지울까요?",
-          message: `"${paper.name} ${formatUm(paper.gsm)}g"을 지워요. 이 용지의 즐겨찾기도 함께 지워져요. 저장해 둔 계산 기록은 그대로예요.`,
+          message: `"${paper.name} ${formatInput(paper.gsm)}g"을 지워요. 이 용지의 즐겨찾기도 함께 지워져요. 저장해 둔 계산 기록은 그대로예요.`,
           confirmLabel: "지우기",
           run: async () => {
             await data.deletePaper(paper.id);

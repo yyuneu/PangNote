@@ -10,8 +10,12 @@
     (sum, paper) => sum + paper.weights.filter((weight) => weight.values.length > 0).length,
     0,
   );
-  /** 평량과 두께를 모두 확인하지 못한 용지의 수다. */
-  const unverified = PAPERS.filter((paper) => paper.weights.every((weight) => weight.values.length === 0)).length;
+  /** 두께를 하나도 확인하지 못한 용지다. */
+  const unverifiedPapers = PAPERS.filter((paper) => paper.weights.every((weight) => weight.values.length === 0));
+  const unverified = unverifiedPapers.length;
+  /** 두께를 확인한 용지에서 값만 비워 둔 평량의 수다. 위의 용지와 겹쳐 세지 않는다. */
+  const partial =
+    weights - verified - unverifiedPapers.reduce((sum, paper) => sum + paper.weights.length, 0);
   const [year, month, day] = CATALOG_CHECKED.split("-").map(Number);
 </script>
 
@@ -47,8 +51,8 @@
       직접 넣을 수 있어요. 직접 넣은 값은 그 계산에만 쓰고 카탈로그는 바꾸지 않아요.
     </p>
     <p>
-      평량과 두께를 확인하지 못한 용지 {unverified}종과, 두께를 확인하지 못한 평량 {weights - verified}개는 값을 비워 두었어요. 그럴 때는
-      인쇄소에서 받은 두께를 직접 입력해 주세요.
+      두께를 확인하지 못한 용지 {unverified}종과 다른 용지의 평량 {partial}개는 값을 비워 두었어요. 그럴 때는 인쇄소에서 받은 두께를
+      직접 입력해 주세요.
     </p>
   </section>
 

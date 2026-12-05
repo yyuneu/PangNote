@@ -20,7 +20,7 @@
     type CatalogPaper,
     type PaperCategory,
   } from "./catalog";
-  import { formatUm } from "./engine";
+  import { formatInput, formatUm } from "./engine";
   import Sheet from "./Sheet.svelte";
   import { customPaperId, type PaperPick } from "./state";
 
@@ -100,8 +100,8 @@
   function customRow(paper: CustomPaper): Row {
     return {
       key: `custom:${paper.id}`,
-      title: `${paper.name} ${formatUm(paper.gsm)}g`,
-      sub: [`${formatUm(paper.thicknessUm)} μm`, paper.maker].filter((part) => part !== "").join(" · "),
+      title: `${paper.name} ${formatInput(paper.gsm)}g`,
+      sub: [`${formatInput(paper.thicknessUm)} μm`, paper.maker].filter((part) => part !== "").join(" · "),
       tag: "사용자 지정",
       picked: current === `custom:${paper.id}`,
       pick: { kind: "custom", paper },

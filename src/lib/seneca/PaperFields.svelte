@@ -19,7 +19,7 @@
     sourceOf,
     thicknessRange,
   } from "./catalog";
-  import { formatUm, type IssueReason } from "./engine";
+  import { formatInput, formatUm, type IssueReason } from "./engine";
   import NumberField from "./NumberField.svelte";
   import {
     catalogWeight,
@@ -135,7 +135,7 @@
         />
       </div>
     {:else if group.gsm !== null}
-      <span class="weight fixed">{formatUm(group.gsm)} g/m²</span>
+      <span class="weight fixed">{formatInput(group.gsm)} g/m²</span>
     {/if}
     <button
       type="button"
@@ -174,7 +174,7 @@
     <button
       type="button"
       class="sn-link restore"
-      title={fallback === null ? "확인한 기본값이 없어요" : `기본값 ${formatUm(fallback)} μm로 되돌리기`}
+      title={fallback === null ? "확인한 기본값이 없어요" : `기본값 ${formatInput(fallback)} μm로 되돌리기`}
       disabled={fallback === null || origin.kind === "default"}
       onclick={() => onchange(restoreThickness(group, papers))}
     >
@@ -210,7 +210,7 @@
             {@const picked =
               (origin.kind === "source" && origin.source === entry.source) ||
               (origin.kind === "default" && origin.source === entry.source)}
-            <li>
+            <li role="presentation">
               <button
                 type="button"
                 class="source"
