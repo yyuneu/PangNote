@@ -170,7 +170,7 @@ pub fn apply(
         }
         TaskChange::Done { .. } | TaskChange::Due { .. } => {
             let id = block_id.ok_or(StorageError::NotFound)?;
-            let found = edit_paragraph(&mut root, id, &mut |attrs| match &change {
+            let mut edit = |attrs: &mut Map<String, Value>| match &change {
                 TaskChange::Done { done } => {
                     attrs.insert("checked".into(), Value::Bool(*done));
                 }
@@ -178,7 +178,10 @@ pub fn apply(
                     attrs.insert("due".into(), due.clone().map_or(Value::Null, Value::String));
                 }
                 TaskChange::Append { .. } => {}
-            });
+            };
+            // 식별자가 같은 문단이 여럿이면 색인과 같이 마감일이 있는 첫 문단을 고친다.
+            let found = edit_paragraph(&mut root, id, true, &mut edit)
+                || edit_paragraph(&mut root, id, false, &mut edit);
             if !found {
                 return Err(StorageError::NotFound);
             }
@@ -223,21 +226,28 @@ fn normalize(change: TaskChange) -> Result<TaskChange, StorageError> {
     })
 }
 
-/// 식별자가 `block_id`인 문단을 찾아 속성을 고친다. 찾았으면 `true`다.
+/// 식별자가 `block_id`인 첫 문단을 찾아 속성을 고친다. 찾았으면 `true`다.
+/// `with_due`이면 마감일이 올바른 문단만 찾는다. 색인이 캘린더에 올리는 문단과 같은 조건이다.
 fn edit_paragraph(
     node: &mut Value,
     block_id: &str,
+    with_due: bool,
     edit: &mut dyn FnMut(&mut Map<String, Value>),
 ) -> bool {
     let Some(object) = node.as_object_mut() else {
         return false;
     };
+    let attrs = object.get("attrs");
     let is_target = object.get("type").and_then(Value::as_str) == Some("paragraph")
-        && object
-            .get("attrs")
+        && attrs
             .and_then(|attrs| attrs.get("id"))
             .and_then(Value::as_str)
-            == Some(block_id);
+            == Some(block_id)
+        && (!with_due
+            || attrs
+                .and_then(|attrs| attrs.get("due"))
+                .and_then(Value::as_str)
+                .is_some_and(|due| dates::Date::parse(due).is_some()));
     if is_target {
         if let Some(attrs) = object.get_mut("attrs").and_then(Value::as_object_mut) {
             edit(attrs);
@@ -251,7 +261,7 @@ fn edit_paragraph(
         .is_some_and(|children| {
             children
                 .iter_mut()
-                .any(|child| edit_paragraph(child, block_id, edit))
+                .any(|child| edit_paragraph(child, block_id, with_due, edit))
         })
 }
 
@@ -306,14 +316,32 @@ mod tests {
                      "content":[{"type":"text","text":"목록 안"}]}]}]}]}"#,
         )
         .unwrap();
-        let found = edit_paragraph(&mut root, "b", &mut |attrs| {
+        let found = edit_paragraph(&mut root, "b", false, &mut |attrs| {
             attrs.insert("checked".into(), Value::Bool(true));
         });
         assert!(found);
         let index = index_doc(&root.to_string());
         assert_eq!(index.tasks[0].checked, Some(true));
         assert_eq!(index.tasks[0].title, "목록 안");
-        assert!(!edit_paragraph(&mut root, "없는 문단", &mut |_| {}));
+        assert!(!edit_paragraph(&mut root, "없는 문단", false, &mut |_| {}));
+    }
+
+    #[test]
+    fn 식별자가_겹치면_캘린더에_보이는_마감일_있는_문단을_고친다() {
+        let mut root: Value = serde_json::from_str(
+            r#"{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"x","checked":null,"due":null}},
+                {"type":"paragraph","attrs":{"id":"x","checked":false,"due":"2026-12-18"}}]}"#,
+        )
+        .unwrap();
+        let mut check = |attrs: &mut Map<String, Value>| {
+            attrs.insert("checked".into(), Value::Bool(true));
+        };
+        assert!(edit_paragraph(&mut root, "x", true, &mut check));
+        // 색인이 가리키는 문단이 바뀌고 앞의 문단은 그대로다.
+        assert_eq!(root["content"][0]["attrs"]["checked"], Value::Null);
+        assert_eq!(root["content"][1]["attrs"]["checked"], true);
+        assert_eq!(index_doc(&root.to_string()).tasks[0].checked, Some(true));
     }
 
     #[test]

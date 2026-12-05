@@ -2,15 +2,21 @@ import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 import type { TaskPatch } from "../ipc/calendar";
+import { isValidDateString } from "./dday";
 
-function findParagraph(doc: ProseMirrorNode, id: string): { node: ProseMirrorNode; pos: number } | null {
-  let found: { node: ProseMirrorNode; pos: number } | null = null;
+type Found = { node: ProseMirrorNode; pos: number };
+
+/**
+ * 식별자가 `id`인 문단을 찾는다. 같은 식별자의 문단이 여럿이면 마감일이 있는 첫 문단을 고른다.
+ * 저장소가 캘린더에 올리고 고치는 문단과 같은 문단이어야 한다.
+ */
+function findParagraph(doc: ProseMirrorNode, id: string): Found | null {
+  const matches: Found[] = [];
   doc.descendants((node, pos) => {
-    if (found !== null) return false;
-    if (node.type.name === "paragraph" && node.attrs.id === id) found = { node, pos };
+    if (node.type.name === "paragraph" && node.attrs.id === id) matches.push({ node, pos });
     return true;
   });
-  return found;
+  return matches.find(({ node }) => isValidDateString(node.attrs.due)) ?? matches[0] ?? null;
 }
 
 /**
