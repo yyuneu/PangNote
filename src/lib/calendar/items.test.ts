@@ -88,8 +88,8 @@ describe("withTaskDone", () => {
 describe("daySummary", () => {
   it("할 일과 일정의 수를 쓴다", () => {
     expect(daySummary([])).toBe("");
-    expect(daySummary([task()])).toBe("할 일 1개");
-    expect(daySummary([task(), event(), event({ eventId: "e2" })])).toBe("할 일 1개, 일정 2개");
+    expect(daySummary([task()])).toBe("Todo 1개");
+    expect(daySummary([task(), event(), event({ eventId: "e2" })])).toBe("Todo 1개, 일정 2개");
   });
 });
 
@@ -114,7 +114,7 @@ describe("itemName", () => {
   });
 
   it("비어 있으면 종류에 맞는 말을 쓴다", () => {
-    expect(itemName(task({ title: "  " }))).toBe("내용 없는 할 일");
+    expect(itemName(task({ title: "  " }))).toBe("내용 없는 Todo");
     expect(itemName(event({ title: "" }))).toBe("제목 없음");
   });
 });

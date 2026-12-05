@@ -61,7 +61,7 @@
     { value: "list", label: "목록" },
   ];
   const QUICK_KINDS: { value: "task" | "event"; label: string }[] = [
-    { value: "task", label: "할 일" },
+    { value: "task", label: "Todo" },
     { value: "event", label: "일정" },
   ];
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
@@ -360,8 +360,8 @@
     />
     <input
       class="quick-input"
-      placeholder={quickKind === "task" ? "할 일 더하기" : "일정 더하기"}
-      aria-label={quickKind === "task" ? "더할 할 일" : "더할 일정"}
+      placeholder={quickKind === "task" ? "Todo 더하기" : "일정 더하기"}
+      aria-label={quickKind === "task" ? "더할 Todo" : "더할 일정"}
       maxlength={MAX_EVENT_TITLE_CHARS}
       bind:value={quickTitle}
       onkeydown={onQuickKeydown}
@@ -500,16 +500,16 @@
       </div>
 
       {#if layout !== "mini"}
-        <aside class="panel" aria-label={`${dayLabel(selected)}의 할 일과 일정`}>
+        <aside class="panel" aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
           {@render dayCard()}
         </aside>
       {/if}
     {:else if view === "day"}
-      <section class="panel day" aria-label={`${dayLabel(selected)}의 할 일과 일정`} in:fadeIn>
+      <section class="panel day" aria-label={`${dayLabel(selected)}의 Todo와 일정`} in:fadeIn>
         {@render dayCard()}
       </section>
     {:else}
-      <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 할 일과 일정`} in:fadeIn>
+      <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 Todo와 일정`} in:fadeIn>
         {#each agenda as cell (cell.date)}
           <div class="agenda-day" class:picked={cell.date === selected}>
             <button type="button" class="agenda-date" class:sun={cell.weekday === 0} onclick={() => select(cell.date)}>
@@ -529,7 +529,7 @@
             </div>
           </div>
         {:else}
-          <p class="agenda-empty">이 달에는 할 일과 일정이 없어요.</p>
+          <p class="agenda-empty">이 달에는 Todo와 일정이 없어요.</p>
         {/each}
       </section>
     {/if}

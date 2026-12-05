@@ -67,8 +67,8 @@
   const COLOR_ORDER: PresetColor[] = ["lavender", "sage", "butter", "rose", "sky", "white"];
   const ALL_WEEKDAYS = 0b111_1111;
   const KINDS: { value: "task" | "event"; label: string }[] = [
-    { value: "task", label: "할 일" },
-    { value: "event", label: "일반 일정" },
+    { value: "task", label: "Todo" },
+    { value: "event", label: "일정" },
   ];
 
   // 창을 여는 동안 대상은 바뀌지 않는다. 처음 값만 읽는다.
@@ -133,7 +133,7 @@
   );
   /** 반복 일정 가운데 한 날의 일정을 고치는 중이다. 저장하거나 지울 때 범위를 묻는다. */
   const inSeries = $derived(original !== null && original.repeat !== null && original.occurrence !== null);
-  const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "할 일" : "일정 수정");
+  const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "Todo" : "일정 수정");
   /** 저장된 연결이 목록에 없을 때도 고른 값이 사라지지 않게 한다. */
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 
@@ -345,7 +345,7 @@
       {#if mode === "task" && editing}
         <!-- 할 일의 글은 메모에 있다. 여기에서는 날짜와 완료 여부만 바꾼다. -->
         <div class="task-card" class:done>
-          <p class="task-title">{editing.title.trim() || "내용 없는 할 일"}</p>
+          <p class="task-title">{editing.title.trim() || "내용 없는 Todo"}</p>
           <div class="task-source">
             <NotepadText size={14} />
             <span class="source-name">{editing.noteTitle?.trim() || "제목 없음"}</span>
@@ -361,7 +361,7 @@
       {:else}
         <input
           class="input"
-          placeholder={kind === "task" ? "할 일" : "일정 제목"}
+          placeholder={kind === "task" ? "Todo 제목" : "일정 제목"}
           aria-label="제목"
           maxlength={MAX_EVENT_TITLE_CHARS}
           disabled={loading}
@@ -408,7 +408,7 @@
           >
             {#snippet icon()}<NotepadText size={16} />{/snippet}
           </SelectMenu>
-          <p class="hint">고른 메모의 끝에 할 일로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
+          <p class="hint">고른 메모의 끝에 Todo로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
         </div>
       {/if}
 
@@ -506,7 +506,7 @@
         <button
           type="button"
           class="pn-button"
-          title="마감일만 지워요. 할 일은 메모에 그대로 남아요."
+          title="마감일만 지워요. Todo는 메모에 그대로 남아요."
           disabled={saving}
           onclick={removeFromCalendar}
         >
