@@ -340,6 +340,9 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    /* 안의 내용이 창보다 넓어져도 창 전체가 옆으로 밀리지 않게 한다. 밀리면 앱 색의 스크롤 막대와 바탕이 드러난다. */
+    min-width: 0;
+    overflow: hidden;
     background: var(--note-body);
     transition: background-color 200ms var(--pn-ease-out);
   }

@@ -2,6 +2,7 @@
   import ALargeSmall from "@lucide/svelte/icons/a-large-small";
   import Bold from "@lucide/svelte/icons/bold";
   import Check from "@lucide/svelte/icons/check";
+  import ChevronsRight from "@lucide/svelte/icons/chevrons-right";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import FileText from "@lucide/svelte/icons/file-text";
@@ -131,6 +132,8 @@
 
   /** 파일·폴더 링크의 화면 상태다. */
   let linkMenuOpen = $state(false);
+  /** 좁은 창에서 숨긴 서식·목록·링크 단추를 여는 메뉴다. */
+  let overflowMenuOpen = $state(false);
   /** 링크 추가·수정 창이다. `editPos`가 있으면 그 자리의 링크를 고친다. */
   let linkDialog = $state<{ mode: LinkMode; path: string; name: string; editPos: number | null } | null>(null);
   /** 링크를 오른쪽 클릭해 연 메뉴다. 좌표는 메모 영역 기준이다. */
@@ -337,6 +340,7 @@
   async function startLink(mode: LinkMode): Promise<void> {
     if (!editable || linkDialog !== null) return;
     linkMenuOpen = false;
+    overflowMenuOpen = false;
     rememberLinkRange();
     if (mode === "file" || mode === "folder") {
       let picked: string | null;
@@ -744,6 +748,108 @@
     {/key}
   {/if}
 
+  <!-- 서식, 목록, 링크 단추는 도구 모음과 좁은 창의 숨은 도구 메뉴가 같이 쓴다.
+       `data-keep-open`은 메뉴 안에서 이어서 누를 수 있게 메뉴를 닫지 않는다는 표시다. -->
+  {#snippet formatButtons()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="굵게"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.bold}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleBold().run()}
+    >
+      <Bold size={ICON_SIZE} />
+    </button>
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="기울임"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.italic}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleItalic().run()}
+    >
+      <Italic size={ICON_SIZE} />
+    </button>
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="밑줄"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.underline}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleUnderline().run()}
+    >
+      <Underline size={ICON_SIZE} />
+    </button>
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="취소선"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.strike}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleStrike().run()}
+    >
+      <Strikethrough size={ICON_SIZE} />
+    </button>
+  {/snippet}
+
+  {#snippet listButtons()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="글머리 기호 목록"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.bulletList}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleBulletList().run()}
+    >
+      <List size={ICON_SIZE} />
+    </button>
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="번호 목록"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.orderedList}
+      disabled={!editable}
+      onclick={() => editor?.chain().focus().toggleOrderedList().run()}
+    >
+      <ListOrdered size={ICON_SIZE} />
+    </button>
+  {/snippet}
+
+  {#snippet linkItems()}
+    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
+      <FileText size={17} />
+      <span class="link-label">파일 선택…</span>
+      <kbd class="pn-kbd">Ctrl+O</kbd>
+    </button>
+    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
+      <FolderIcon size={17} />
+      <span class="link-label">폴더 선택…</span>
+      <kbd class="pn-kbd">Ctrl+Shift+O</kbd>
+    </button>
+    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
+      <Network size={17} />
+      <span class="link-label">네트워크 경로 입력…</span>
+    </button>
+    <div class="menu-separator"></div>
+    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
+      <Pencil size={17} />
+      <span class="link-label">직접 경로 입력…</span>
+    </button>
+  {/snippet}
+
   <footer class="toolbar">
     <div class="group">
       <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
@@ -807,75 +913,11 @@
     </div>
 
     <div class="group format" data-help="format">
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="굵게"
-        use:pressPop
-        aria-pressed={active.bold}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleBold().run()}
-      >
-        <Bold size={ICON_SIZE} />
-      </button>
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="기울임"
-        use:pressPop
-        aria-pressed={active.italic}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleItalic().run()}
-      >
-        <Italic size={ICON_SIZE} />
-      </button>
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="밑줄"
-        use:pressPop
-        aria-pressed={active.underline}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleUnderline().run()}
-      >
-        <Underline size={ICON_SIZE} />
-      </button>
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="취소선"
-        use:pressPop
-        aria-pressed={active.strike}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleStrike().run()}
-      >
-        <Strikethrough size={ICON_SIZE} />
-      </button>
+      {@render formatButtons()}
     </div>
 
     <div class="group lists" data-help="lists">
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="글머리 기호 목록"
-        use:pressPop
-        aria-pressed={active.bulletList}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleBulletList().run()}
-      >
-        <List size={ICON_SIZE} />
-      </button>
-      <button
-        type="button"
-        class="pn-icon-button"
-        aria-label="번호 목록"
-        use:pressPop
-        aria-pressed={active.orderedList}
-        disabled={!editable}
-        onclick={() => editor?.chain().focus().toggleOrderedList().run()}
-      >
-        <ListOrdered size={ICON_SIZE} />
-      </button>
+      {@render listButtons()}
     </div>
 
     <div class="group links">
@@ -898,25 +940,37 @@
           <FolderIcon size={ICON_SIZE} />
         </button>
         <PopoverMenu bind:open={linkMenuOpen} placement="above" label="파일/폴더 링크">
-          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
-            <FileText size={17} />
-            <span class="link-label">파일 선택…</span>
-            <kbd class="pn-kbd">Ctrl+O</kbd>
-          </button>
-          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
-            <FolderIcon size={17} />
-            <span class="link-label">폴더 선택…</span>
-            <kbd class="pn-kbd">Ctrl+Shift+O</kbd>
-          </button>
-          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
-            <Network size={17} />
-            <span class="link-label">네트워크 경로 입력…</span>
-          </button>
+          {@render linkItems()}
+        </PopoverMenu>
+      </div>
+    </div>
+
+    <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
+    <div class="group overflow">
+      <div class="overflow-pick">
+        <button
+          type="button"
+          class="pn-icon-button"
+          aria-label="숨은 도구"
+          title="숨은 도구"
+          aria-haspopup="menu"
+          aria-expanded={overflowMenuOpen}
+          disabled={!editable}
+          onclick={() => {
+            rememberLinkRange();
+            overflowMenuOpen = !overflowMenuOpen;
+          }}
+        >
+          <ChevronsRight size={ICON_SIZE} />
+        </button>
+        <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
+          <!-- 굵게처럼 이어서 누르는 단추라서 눌러도 메뉴를 닫지 않는다. -->
+          <div class="overflow-tools">
+            <div class="overflow-row format">{@render formatButtons()}</div>
+            <div class="overflow-row">{@render listButtons()}</div>
+          </div>
           <div class="menu-separator"></div>
-          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
-            <Pencil size={17} />
-            <span class="link-label">직접 경로 입력…</span>
-          </button>
+          {@render linkItems()}
         </PopoverMenu>
       </div>
     </div>
@@ -1045,6 +1099,8 @@
     transition: border-color 200ms var(--pn-ease-soft);
     /* 도구 모음의 너비에 따라 표시할 묶음을 정한다. */
     container: toolbar / inline-size;
+    /* 숨은 도구 메뉴는 단추가 아니라 도구 모음의 왼쪽 끝에 맞춰 연다. */
+    position: relative;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -1063,6 +1119,44 @@
 
   .link-pick {
     position: relative;
+  }
+
+  /* 숨긴 묶음이 있을 때만 보인다. 아래의 너비 조건이 켠다.
+     메뉴가 도구 모음을 기준으로 놓이도록 이 묶음은 위치의 기준이 되지 않는다. 그래서 구분선도 흐름 안에 그린다. */
+  .toolbar .group.overflow {
+    position: static;
+    display: none;
+  }
+
+  .toolbar .group.overflow::before {
+    position: static;
+    align-self: stretch;
+    margin: 0 6px 0 -9px;
+  }
+
+  /* 좁은 창에서 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
+  .overflow-pick :global(.menu) {
+    right: auto;
+    left: 8px;
+    box-sizing: border-box;
+    min-width: min(264px, calc(100% - 16px));
+    max-width: calc(100% - 16px);
+  }
+
+  .overflow-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .overflow-row {
+    display: flex;
+    gap: 2px;
+  }
+
+  /* 서식 단추는 도구 모음에서 숨겼을 때만 메뉴에 나온다. */
+  .overflow-row.format {
+    display: none;
   }
 
   /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다. */
@@ -1352,18 +1446,27 @@
     }
   }
 
-  /* 독립 메모 창처럼 더 좁은 창에서는 목록 버튼을, 그다음에는 서식 버튼을 숨긴다.
-     숨긴 기능은 단축키로 사용할 수 있다. */
-  @container toolbar (max-width: 380px) {
+  /* 독립 메모 창처럼 더 좁은 창에서는 목록과 링크 묶음을, 그다음에는 서식 묶음을 숨긴다.
+     숨긴 묶음은 숨은 도구 단추의 메뉴에서 쓴다. 기준은 남은 묶음이 한 줄에 다 들어가는 너비다.
+     묶음을 모두 보이려면 457px, 서식까지 보이려면 374px, 그보다 좁으면 223px가 든다. */
+  @container toolbar (max-width: 464px) {
     .group.lists,
     .group.links {
       display: none;
     }
+
+    .toolbar .group.overflow {
+      display: flex;
+    }
   }
 
-  @container toolbar (max-width: 300px) {
+  @container toolbar (max-width: 380px) {
     .group.format {
       display: none;
+    }
+
+    .overflow-row.format {
+      display: flex;
     }
   }
 
