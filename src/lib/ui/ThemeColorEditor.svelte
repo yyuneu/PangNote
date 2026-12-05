@@ -1,7 +1,9 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
+  import Plus from "@lucide/svelte/icons/plus";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import X from "@lucide/svelte/icons/x";
   import { onDestroy } from "svelte";
 
   import { isCustomColor, NOTE_COLOR_NAMES, PRESET_COLORS, type NoteColor } from "../ipc/notes";
@@ -9,6 +11,7 @@
   import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
   import {
     APP_DEFAULT,
+    APP_SAVED_LIMIT,
     appTokens,
     autoText,
     defaultBackground,
@@ -16,8 +19,10 @@
     noteColors,
     noteTokens,
     READABLE_CONTRAST,
+    sameColors,
     type ThemeColors,
     type ThemeSettings,
+    withSaved,
   } from "../theme/theme";
   import { expand, popIn } from "../motion/transitions";
   import ColorPicker from "./ColorPicker.svelte";
@@ -56,7 +61,7 @@
   /** 열고 나서 값을 바꿨고 아직 저장하지 않았는지 여부다. */
   let dirty = $state(false);
   /** 방금 한 일의 안내다. 값을 다시 바꾸면 사라진다. */
-  let notice = $state<"saved" | "restored" | null>(null);
+  let notice = $state<"saved" | "restored" | "kept" | "dropped" | null>(null);
   /** 저장된 테마가 바뀔 때마다 늘어난다. 저장된 값에 기대는 표시를 다시 계산하게 한다. */
   let themeVersion = $state(0);
   let error = $state<string | null>(null);
@@ -130,12 +135,16 @@
     if (!saving && !dirty) load(settings);
   });
 
+  /** 지금 입력한 색이다. 올바르지 않으면 null이다. */
+  const colors = $derived<ThemeColors | null>(
+    !valid || background === null ? null : { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) },
+  );
+
   /** 지금 입력한 값으로 만든 테마 전체다. */
   function draft(): ThemeSettings | null {
     const base = currentTheme();
     if (kind === "app" && useDefault) return { ...base, app: null };
-    if (!valid || background === null) return null;
-    const colors: ThemeColors = { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) };
+    if (colors === null) return null;
     if (kind === "app") return { ...base, app: colors };
     return { ...base, notes: { ...base.notes, [color]: colors } };
   }
@@ -234,6 +243,64 @@
     return item.isDefault ? useDefault : !useDefault && background === item.hex;
   }
 
+  /** 앱 색으로 담아 둔 내 색이다. 메모의 내 색 칸처럼 여섯 칸이고, 지워도 다른 칸의 자리는 그대로다. */
+  const slots = $derived.by(() => {
+    const saved = themeVersion >= 0 && kind === "app" ? currentTheme().saved : [];
+    return Array.from({ length: APP_SAVED_LIMIT }, (_, index) => saved[index] ?? null);
+  });
+  /** 지금 색을 담을 수 있는지 여부다. 원래 디자인과 이미 담은 색은 다시 담지 않는다. */
+  const canKeep = $derived(
+    !useDefault && colors !== null && !slots.some((item) => item !== null && sameColors(item, colors)),
+  );
+  /** 내 색을 담거나 지우는 중인지 여부다. */
+  let keeping = $state(false);
+
+  /** 담아 둔 색의 강조색이다. 견본의 귀퉁이에 점으로 보여 바탕색이 같은 색을 구분한다. */
+  function savedAccent(item: ThemeColors): string {
+    return appTokens(item)["--pn-accent"];
+  }
+
+  function savedPressed(item: ThemeColors): boolean {
+    return !useDefault && colors !== null && sameColors(item, colors);
+  }
+
+  /** 담아 둔 색을 입력 칸에 올린다. 미리 정한 색처럼 미리 보이고, 저장을 눌러야 앱 색이 된다. */
+  function useSaved(item: ThemeColors): void {
+    touch();
+    backgroundText = item.background;
+    autoAccent = !item.accent;
+    accentText = item.accent ?? "";
+    autoTextColor = !item.text;
+    textText = item.text ?? "";
+  }
+
+  /** 내 색의 한 칸을 바꿔 저장한다. 앱 색은 건드리지 않는다. */
+  async function storeSaved(index: number, value: ThemeColors | null): Promise<void> {
+    if (keeping || saving) return;
+    keeping = true;
+    error = null;
+    try {
+      const base = currentTheme();
+      await saveTheme({ ...base, saved: withSaved(base.saved, index, value) });
+      // 저장하면 저장된 테마가 화면에 다시 입혀진다. 미리 보던 색이 있으면 그 색을 다시 입힌다.
+      const preview = dirty ? draft() : null;
+      if (preview) applyTheme(preview);
+      notice = value ? "kept" : "dropped";
+    } catch (cause) {
+      error = (cause as { message?: string })?.message ?? String(cause);
+    } finally {
+      keeping = false;
+    }
+  }
+
+  function keep(index: number): void {
+    if (canKeep && colors !== null) void storeSaved(index, colors);
+  }
+
+  function drop(index: number): void {
+    void storeSaved(index, null);
+  }
+
   /** 저장된 값이 기본 색인지 여부다. 기본이면 복원할 것이 없다. */
   const isDefault = $derived(
     themeVersion >= 0 && !dirty && (kind === "app" ? currentTheme().app === null : !currentTheme().notes[color]),
@@ -259,6 +326,67 @@
             <span class="tick" in:popIn={{ y: 0, scale: 0.3, duration: 360 }}><Check size={15} strokeWidth={3} /></span>
           {/if}
         </button>
+      {/each}
+    </div>
+  {/if}
+  {#if kind === "app" && !compact}
+    <!-- 내 색이다. 빈칸을 누르면 지금 입력한 바탕색·강조색·글자색을 담고, 담은 색을 누르면 입력 칸에 다시 올린다. -->
+    <div class="presets" role="group" aria-label="내 색">
+      {#each slots as item, index (index)}
+        {#if item}
+          <span class="saved" in:popIn={{ y: 0, scale: 0.5, duration: 320 }}>
+            <button
+              type="button"
+              class="preset"
+              data-keep-open
+              title={`내 색 ${index + 1}`}
+              aria-label={`내 색 ${index + 1} ${item.background}`}
+              aria-pressed={savedPressed(item)}
+              style:--swatch={item.background}
+              style:--tick={noteTokens({ background: item.background })["--pn-text"]}
+              style:--dot={savedAccent(item)}
+              onclick={() => useSaved(item)}
+              onkeydown={(event) => {
+                if (event.key === "Delete") drop(index);
+              }}
+            >
+              {#if savedPressed(item)}
+                <span class="tick" in:popIn={{ y: 0, scale: 0.3, duration: 360 }}><Check size={15} strokeWidth={3} /></span>
+              {/if}
+              <span class="saved-dot" aria-hidden="true"></span>
+            </button>
+            <button
+              type="button"
+              class="saved-remove"
+              data-keep-open
+              aria-label={`내 색 ${index + 1} 지우기`}
+              title="내 색 지우기 (Delete)"
+              disabled={keeping}
+              onclick={() => drop(index)}
+            >
+              <X size={10} strokeWidth={3.5} />
+            </button>
+          </span>
+        {:else}
+          <button
+            type="button"
+            class="preset empty"
+            data-keep-open
+            aria-label="지금 색을 내 색에 담기"
+            title={canKeep
+              ? "지금 색을 내 색에 담아요"
+              : useDefault
+                ? "기본 색은 담지 않아도 늘 있어요"
+                : colors === null
+                  ? "색을 올바르게 적으면 담을 수 있어요"
+                  : "이미 담은 색이에요"}
+            disabled={!canKeep || keeping}
+            onclick={() => keep(index)}
+            in:popIn={{ y: 0, scale: 0.5, duration: 320 }}
+          >
+            <Plus size={14} />
+          </button>
+        {/if}
       {/each}
     </div>
   {/if}
@@ -463,7 +591,15 @@
     {:else if notice}
       <p class="message good" in:popIn={{ y: -3, duration: 220 }}>
         <Check size={13} strokeWidth={3} />
-        {notice === "saved" ? "저장했어요. 다시 실행해도 유지돼요." : custom ? "색을 지웠어요." : "기본 색상으로 되돌렸어요."}
+        {notice === "saved"
+          ? "저장했어요. 다시 실행해도 유지돼요."
+          : notice === "kept"
+            ? "내 색에 담았어요. 언제든 다시 고를 수 있어요."
+            : notice === "dropped"
+              ? "내 색을 지웠어요."
+              : custom
+                ? "색을 지웠어요."
+                : "기본 색상으로 되돌렸어요."}
       </p>
     {:else if kind === "note"}
       <p class="message">이 색을 쓰는 모든 메모가 바뀌어요.</p>
@@ -551,6 +687,82 @@
 
   .tick {
     display: grid;
+  }
+
+  /* 내 색의 빈칸이다. 메모의 내 색 칸과 같은 모양이다. 점선 테두리에 더하기 표시가 있고 올리면 강조색으로 바뀐다. */
+  .preset.empty {
+    border: 1px dashed var(--pn-accent-line);
+    background: transparent;
+    color: var(--pn-text-secondary);
+  }
+
+  .preset.empty:hover:not(:disabled) {
+    border-color: var(--pn-accent);
+    background: var(--pn-hover);
+    color: var(--pn-accent-text);
+  }
+
+  .preset.empty:disabled {
+    opacity: 0.5;
+    cursor: default;
+    scale: 1;
+  }
+
+  /* 담아 둔 색 하나다. 지우는 버튼을 견본의 귀퉁이에 얹는다. 견본의 자리는 그대로다. */
+  .saved {
+    position: relative;
+    display: grid;
+  }
+
+  .saved .preset {
+    position: relative;
+  }
+
+  /* 이 색의 강조색이다. 바탕색이 같은 색을 구분한다. */
+  .saved-dot {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--dot);
+    box-shadow: 0 0 0 1.5px var(--swatch);
+  }
+
+  .saved-remove {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--pn-border);
+    border-radius: 999px;
+    background: var(--pn-surface);
+    color: var(--pn-text-subtle);
+    opacity: 0;
+    scale: 0.6;
+    cursor: pointer;
+    transition:
+      opacity 160ms var(--pn-ease-soft),
+      scale 260ms var(--pn-ease-spring),
+      background-color 160ms var(--pn-ease-soft),
+      color 160ms var(--pn-ease-soft);
+  }
+
+  .saved:hover .saved-remove,
+  .saved:focus-within .saved-remove {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .saved-remove:hover {
+    border-color: var(--pn-danger);
+    background: var(--pn-danger);
+    color: var(--pn-on-accent);
   }
 
   .row {
