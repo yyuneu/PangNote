@@ -188,6 +188,17 @@ impl Storage {
             .await
     }
 
+    /// 메모 본문의 글꼴을 바꾼다. `None`이면 기본 글꼴로 되돌린다. 저장한 값을 돌려준다.
+    pub async fn set_note_font(
+        &self,
+        id: String,
+        font: Option<String>,
+    ) -> Result<Option<String>, StorageError> {
+        self.writer
+            .write(move |conn| notes::set_font(conn, &id, font.as_deref()))
+            .await
+    }
+
     /// 메모를 휴지통으로 옮긴다.
     pub async fn trash_note(&self, id: String) -> Result<(), StorageError> {
         self.writer.write(move |conn| notes::trash(conn, &id)).await

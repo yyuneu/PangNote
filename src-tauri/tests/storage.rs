@@ -183,6 +183,115 @@ fn 내_색_칸을_더해도_기존_메모와_버전_기록과_창_상태가_남�
     storage.shutdown();
 }
 
+/// 여섯 번째 마이그레이션까지 적용된 DB를 만든다. 메모별 글꼴이 생기기 전의 형식이다.
+fn version_6_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_5_db(path);
+    conn.execute_batch(include_str!("../migrations/0006_note_custom_color.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (6, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 글꼴_열을_더해도_기존_메모와_버전_기록과_창_상태가_남는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_6_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, custom_color, folder_id) VALUES
+            ('a', '첫째', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 4, 't', 'u', 1, 'sage', 'custom2', 'f');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '첫째', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    // 기존 메모는 글꼴이 없고 나머지는 그대로다.
+    assert_eq!(note.font_family, None);
+    assert_eq!(note.color, "custom2");
+    assert_eq!(note.revision, 4);
+    assert_eq!(note.updated_at, "u");
+    assert!(note.favorite);
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.doc.contains("내용"));
+    storage.shutdown();
+}
+
+#[test]
+fn 메모의_글꼴은_메모마다_따로_저장되고_다시_열어도_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_note(None)).unwrap();
+    let second = block_on(storage.create_note(None)).unwrap();
+    assert_eq!(first.font_family, None);
+    block_on(storage.save_note(save_input(&first.id, first.revision, "본문"))).unwrap();
+    let before = storage.get_note(&first.id).unwrap();
+
+    let stored = block_on(storage.set_note_font(first.id.clone(), Some("  나눔고딕 ".into())));
+    assert_eq!(stored.unwrap().as_deref(), Some("나눔고딕"));
+
+    let after = storage.get_note(&first.id).unwrap();
+    assert_eq!(after.font_family.as_deref(), Some("나눔고딕"));
+    // 본문, 리비전, 수정 시각은 바뀌지 않는다.
+    assert_eq!(after.doc, before.doc);
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.updated_at, before.updated_at);
+    // 다른 메모에는 적용되지 않는다.
+    assert_eq!(storage.get_note(&second.id).unwrap().font_family, None);
+    storage.shutdown();
+
+    // 앱을 다시 켜도 남는다. PC에 없는 글꼴 이름이어도 지우지 않는다.
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(
+        storage.get_note(&first.id).unwrap().font_family.as_deref(),
+        Some("나눔고딕")
+    );
+    // 저장해도 글꼴은 그대로다.
+    block_on(storage.save_note(save_input(&first.id, before.revision, "고친 본문"))).unwrap();
+    assert_eq!(
+        storage.get_note(&first.id).unwrap().font_family.as_deref(),
+        Some("나눔고딕")
+    );
+
+    // 기본 글꼴로 되돌린다.
+    let cleared = block_on(storage.set_note_font(first.id.clone(), None)).unwrap();
+    assert_eq!(cleared, None);
+    assert_eq!(storage.get_note(&first.id).unwrap().font_family, None);
+
+    // 올바르지 않은 이름과 없는 메모는 거부한다.
+    assert!(block_on(storage.set_note_font(first.id.clone(), Some("a\nb".into()))).is_err());
+    assert!(matches!(
+        block_on(storage.set_note_font("없는-메모".into(), Some("Arial".into()))),
+        Err(StorageError::NotFound)
+    ));
+    storage.shutdown();
+}
+
 #[test]
 fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
     let (_dir, path) = temp_db();
