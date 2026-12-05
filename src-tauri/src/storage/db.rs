@@ -71,6 +71,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../../migrations/0010_seneca.sql"),
         after: None,
     },
+    Migration {
+        version: 11,
+        sql: include_str!("../../migrations/0011_note_extra_color.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
