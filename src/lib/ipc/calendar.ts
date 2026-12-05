@@ -167,6 +167,21 @@ export function saveWidgetWindowGeometry(): Promise<void> {
   return invoke<void>("save_widget_window_geometry");
 }
 
+/** 이 위젯 창의 크기를 바꾼다. 화면 밖으로 넘어가면 창이 안으로 옮겨진다. */
+export function resizeWidgetWindow(width: number, height: number): Promise<void> {
+  return invoke<void>("resize_widget_window", { width, height });
+}
+
+/** 일정 창이 들어가도록 이 위젯 창을 키운다. 이미 충분히 크면 그대로 둔다. */
+export function expandWidgetWindow(): Promise<void> {
+  return invoke<void>("expand_widget_window");
+}
+
+/** 일정 창을 띄우느라 키운 이 위젯 창을 원래 위치와 크기로 되돌린다. */
+export function restoreWidgetWindow(): Promise<void> {
+  return invoke<void>("restore_widget_window");
+}
+
 /** 사용자가 이 위젯 창을 닫았음을 기록한다. 다음 실행 때 다시 열지 않는다. */
 export function markWidgetWindowClosed(): Promise<void> {
   return invoke<void>("mark_widget_window_closed");

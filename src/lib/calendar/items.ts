@@ -57,3 +57,17 @@ export function daySummary(items: CalendarItem[]): string {
     .filter((part) => part !== null)
     .join(", ");
 }
+
+const NO_ITEMS: CalendarItem[] = [];
+
+/** 하루의 항목을 보이는 순서로 놓는다. 할 일을 먼저, 일정을 다음에 놓는다. */
+export function dayItemsOf(byDate: Map<DateString, CalendarItem[]>, date: DateString): CalendarItem[] {
+  const list = byDate.get(date) ?? NO_ITEMS;
+  if (list.length < 2) return list;
+  return [...list.filter((item) => item.kind === "task"), ...list.filter((item) => item.kind === "event")];
+}
+
+/** 항목의 이름이다. 비어 있으면 종류에 맞는 말을 쓴다. */
+export function itemName(item: Pick<CalendarItem, "title" | "kind">): string {
+  return item.title.trim() || (item.kind === "task" ? "내용 없는 할 일" : "제목 없음");
+}

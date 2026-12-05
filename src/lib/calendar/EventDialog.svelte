@@ -3,6 +3,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import NotepadText from "@lucide/svelte/icons/notepad-text";
   import Repeat from "@lucide/svelte/icons/repeat";
   import SquareCheck from "@lucide/svelte/icons/square-check";
@@ -17,8 +18,6 @@
     getEvent,
     MAX_EVENT_DESCRIPTION_CHARS,
     MAX_EVENT_TITLE_CHARS,
-    MAX_REPEAT_COUNT,
-    MAX_REPEAT_INTERVAL,
     setTaskDone,
     setTaskDue,
     updateEvent,
@@ -30,7 +29,6 @@
     describeError,
     listNotes,
     NOTE_COLOR_NAMES,
-    PRESET_COLORS,
     type NoteSummary,
     type PresetColor,
   } from "../ipc/notes";
@@ -41,19 +39,8 @@
   import Toggle from "../ui/Toggle.svelte";
   import DateField from "./DateField.svelte";
   import type { DialogTarget } from "./items";
-  import {
-    clampsToMonthEnd,
-    describeRepeat,
-    FREQ_OPTIONS,
-    INTERVAL_UNITS,
-    repeatForm,
-    repeatOf,
-    ruleDateOf,
-    sameRepeat,
-    WEEKDAY_BITS,
-    weekdayBit,
-    type RepeatForm,
-  } from "./repeat";
+  import { describeRepeat, repeatForm, repeatOf, ruleDateOf, sameRepeat, type RepeatForm } from "./repeat";
+  import RepeatDialog from "./RepeatDialog.svelte";
   import ScopeDialog from "./ScopeDialog.svelte";
   import { rememberedTaskNote, rememberTaskNote } from "./taskTarget";
 
@@ -75,6 +62,8 @@
 
   /** 한 번에 불러오는 메모의 수다. 메모를 고르는 목록에 쓴다. */
   const NOTE_LIMIT = 200;
+  /** 색을 놓는 순서다. 시안의 순서를 따른다. */
+  const COLOR_ORDER: PresetColor[] = ["lavender", "sage", "butter", "rose", "sky", "white"];
   const ALL_WEEKDAYS = 0b111_1111;
 
   // 창을 여는 동안 대상은 바뀌지 않는다. 처음 값만 읽는다.
@@ -93,6 +82,7 @@
   let startTime = $state("09:00");
   let endTime = $state("10:00");
   let repeat = $state<RepeatForm>(repeatForm(null, initialDate));
+  /** 반복 규칙 창이 열려 있는지다. */
   let repeatOpen = $state(false);
   /** 반복 설정을 건드렸는지다. 건드리지 않았으면 날짜만 옮겨도 규칙이 바뀐 것으로 보지 않는다. */
   let repeatTouched = $state(false);
@@ -163,10 +153,6 @@
   function touchRepeat(change: Partial<RepeatForm>): void {
     repeat = { ...repeat, ...change };
     repeatTouched = true;
-  }
-
-  function toggleWeekday(bit: number): void {
-    touchRepeat({ weekdays: repeat.weekdays ^ bit });
   }
 
   function input(): EventInput {
@@ -263,7 +249,7 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || scopeAsk !== null || confirmDelete) return;
+    if (event.key !== "Escape" || scopeAsk !== null || confirmDelete || repeatOpen) return;
     event.preventDefault();
     onclose();
   }
@@ -313,7 +299,7 @@
   });
 </script>
 
-<div class="backdrop" inert={scopeAsk !== null || confirmDelete} in:fadeSoft={{ duration: 200 }} out:fadeSoft>
+<div class="backdrop" inert={scopeAsk !== null || confirmDelete || repeatOpen} in:fadeSoft={{ duration: 200 }} out:fadeSoft>
   <div
     class="dialog"
     role="dialog"
@@ -378,6 +364,23 @@
 
       <DateField value={date} {today} label="날짜" disabled={loading} onchange={setDate} />
 
+      {#if eventForm}
+        <!-- 시안의 반복 줄이다. 누르면 반복 규칙 창이 뜨고, 지금 규칙을 한 줄로 보인다. -->
+        <button
+          type="button"
+          class="repeat-row"
+          aria-haspopup="dialog"
+          disabled={loading}
+          in:fadeIn
+          onclick={() => (repeatOpen = true)}
+        >
+          <Repeat size={16} />
+          <span class="repeat-label">반복</span>
+          <span class="repeat-value">{describeRepeat(rule, ruleDate)}</span>
+          <span class="chevron"><ChevronRight size={16} /></span>
+        </button>
+      {/if}
+
       {#if mode === "task" && editing && editing.done !== null}
         <div class="row">
           <span class="row-label">완료</span>
@@ -424,149 +427,6 @@
             {/if}
           {/if}
 
-          <!-- 반복 설정은 필요할 때만 펼친다. 접혀 있을 때는 지금 규칙을 한 줄로 보인다. -->
-          <div class="repeat" class:open={repeatOpen}>
-            <button
-              type="button"
-              class="repeat-toggle"
-              aria-expanded={repeatOpen}
-              disabled={loading}
-              onclick={() => (repeatOpen = !repeatOpen)}
-            >
-              <Repeat size={16} />
-              <span class="repeat-label">반복</span>
-              <span class="repeat-value">{describeRepeat(rule, ruleDate)}</span>
-              <span class="chevron"><ChevronDown size={15} /></span>
-            </button>
-            {#if repeatOpen}
-              <div class="repeat-panel" transition:expand>
-                <div class="repeat-inner">
-                  <div class="segments" role="group" aria-label="반복 주기">
-                    {#each FREQ_OPTIONS as option (option.value)}
-                      <button
-                        type="button"
-                        class="segment"
-                        aria-pressed={repeat.freq === option.value}
-                        onclick={() => touchRepeat({ freq: option.value })}
-                      >
-                        {option.label}
-                      </button>
-                    {/each}
-                  </div>
-
-                  {#if repeat.freq !== "none"}
-                    {@const freq = repeat.freq}
-                    {#if freq === "weekly"}
-                      <div class="group">
-                        <span class="group-label" id="event-weekdays">반복 요일</span>
-                        <div class="weekdays" role="group" aria-labelledby="event-weekdays">
-                          {#each WEEKDAY_BITS as day (day.bit)}
-                            {@const start = day.bit === weekdayBit(ruleDate)}
-                            <!-- 시작일의 요일은 늘 반복하는 날이다. -->
-                            <button
-                              type="button"
-                              class="weekday"
-                              aria-label={`${day.label}요일`}
-                              aria-pressed={start || (repeat.weekdays & day.bit) !== 0}
-                              disabled={start}
-                              title={start ? "일정이 있는 날의 요일이에요" : undefined}
-                              onclick={() => toggleWeekday(day.bit)}
-                            >
-                              {day.label}
-                            </button>
-                          {/each}
-                        </div>
-                      </div>
-                    {/if}
-
-                    <div class="row">
-                      <label class="row-label" for="event-interval">반복 간격</label>
-                      <span class="number">
-                        <input
-                          id="event-interval"
-                          type="number"
-                          class="input"
-                          min="1"
-                          max={MAX_REPEAT_INTERVAL}
-                          inputmode="numeric"
-                          value={repeat.interval}
-                          oninput={(event) => touchRepeat({ interval: event.currentTarget.valueAsNumber })}
-                        />
-                        <span>{INTERVAL_UNITS[freq]}마다</span>
-                      </span>
-                    </div>
-
-                    <div class="group">
-                      <span class="group-label" id="event-end">종료 조건</span>
-                      <div class="ends" role="radiogroup" aria-labelledby="event-end">
-                        <label class="end">
-                          <input
-                            type="radio"
-                            name="event-end"
-                            checked={repeat.end === "never"}
-                            onchange={() => touchRepeat({ end: "never" })}
-                          />
-                          <span>계속 반복</span>
-                        </label>
-                        <div class="end">
-                          <label>
-                            <input
-                              type="radio"
-                              name="event-end"
-                              checked={repeat.end === "until"}
-                              onchange={() => touchRepeat({ end: "until" })}
-                            />
-                            <span>특정 날짜까지</span>
-                          </label>
-                          {#if repeat.end === "until"}
-                            <div class="end-value" in:fadeIn>
-                              <DateField
-                                value={repeat.until}
-                                {today}
-                                label="반복을 끝내는 날짜"
-                                onchange={(next) => touchRepeat({ until: next < date ? date : next })}
-                              />
-                            </div>
-                          {/if}
-                        </div>
-                        <div class="end">
-                          <label>
-                            <input
-                              type="radio"
-                              name="event-end"
-                              checked={repeat.end === "count"}
-                              onchange={() => touchRepeat({ end: "count" })}
-                            />
-                            <span>정해진 횟수만큼</span>
-                          </label>
-                          {#if repeat.end === "count"}
-                            <span class="number end-value" in:fadeIn>
-                              <input
-                                type="number"
-                                class="input"
-                                aria-label="반복 횟수"
-                                min="1"
-                                max={MAX_REPEAT_COUNT}
-                                inputmode="numeric"
-                                value={repeat.count}
-                                oninput={(event) => touchRepeat({ count: event.currentTarget.valueAsNumber })}
-                              />
-                              <span>회</span>
-                            </span>
-                          {/if}
-                        </div>
-                      </div>
-                    </div>
-
-                    {#if clampsToMonthEnd(freq, ruleDate)}
-                      <p class="hint">그 날이 없는 달에는 그 달의 마지막 날에 보여요.</p>
-                    {/if}
-                  {/if}
-                </div>
-              </div>
-            {/if}
-          </div>
-
           <div class="group">
             <label class="group-label" for="event-link-note">연결할 메모</label>
             <div class="link-row">
@@ -596,7 +456,7 @@
           <div class="group">
             <span class="group-label" id="event-color">색상</span>
             <div class="colors" role="group" aria-labelledby="event-color">
-              {#each PRESET_COLORS as option (option)}
+              {#each COLOR_ORDER as option (option)}
                 <button
                   type="button"
                   class="color"
@@ -666,6 +526,17 @@
   />
 {/if}
 
+{#if repeatOpen}
+  <RepeatDialog
+    form={repeat}
+    {ruleDate}
+    minUntil={date}
+    {today}
+    onchange={touchRepeat}
+    onclose={() => (repeatOpen = false)}
+  />
+{/if}
+
 {#if confirmDelete}
   <ConfirmDialog
     title="일정을 지울까요?"
@@ -688,7 +559,25 @@
     background: var(--pn-scrim);
   }
 
-  /* 작은 위젯 창에서도 들어가도록 창보다 커지지 않고, 넘치는 내용은 안에서 스크롤한다. */
+  /*
+   * 위젯 창에서는 일정 창이 창 전체를 채운다. 창이 작아 따로 띄울 자리가 없고, 투명한 창에는
+   * 어두운 바탕을 깔 수 없기 때문이다. 위젯은 일정 창이 떠 있는 동안 창을 키운다.
+   */
+  :global(html[data-window="widget"]) .backdrop {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: stretch;
+    padding: 0;
+    background: transparent;
+  }
+
+  :global(html[data-window="widget"]) .dialog {
+    width: auto;
+    max-height: none;
+    border-radius: 18px;
+    box-shadow: none;
+  }
+
+  /* 창보다 커지지 않고, 넘치는 내용은 안에서 스크롤한다. */
   .dialog {
     display: flex;
     flex-direction: column;
@@ -730,6 +619,11 @@
     overflow-y: auto;
   }
 
+  /* 창이 낮아 내용이 넘칠 때 입력 칸이 눌려 줄어들지 않고 스크롤된다. */
+  .body > :global(*) {
+    flex: none;
+  }
+
   .event-fields {
     display: flex;
     flex-direction: column;
@@ -743,7 +637,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 4px;
     padding: 4px;
-    border-radius: 12px;
+    border-radius: 999px;
     background: var(--pn-accent-soft);
   }
 
@@ -752,9 +646,9 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 34px;
+    height: 36px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: transparent;
     color: var(--pn-text-subtle);
     font: inherit;
@@ -994,45 +888,40 @@
     font-size: 13px;
   }
 
-  /* 반복 설정이다. 접혀 있으면 한 줄이고, 펼치면 같은 테두리 안에서 아래로 늘어난다. */
-  .repeat {
-    border: 1px solid var(--pn-border);
-    border-radius: 10px;
-    transition: border-color 200ms var(--pn-ease-soft);
-  }
-
-  .repeat.open {
-    border-color: var(--pn-accent-line);
-  }
-
-  .repeat-toggle {
+  /* 반복 줄이다. 입력 칸과 같은 테두리를 두르고 지금 규칙을 오른쪽에 보인다. */
+  .repeat-row {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 8px;
+    box-sizing: border-box;
     width: 100%;
     height: 38px;
-    padding: 0 10px 0 12px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
+    padding: 0 8px 0 12px;
+    border: 1px solid var(--pn-border);
+    border-radius: 10px;
+    background: var(--pn-surface);
     color: var(--pn-text);
     font: inherit;
     font-size: 13.5px;
     text-align: left;
     cursor: pointer;
-    transition: background-color 200ms var(--pn-ease-soft);
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      border-color 200ms var(--pn-ease-soft);
   }
 
-  .repeat-toggle > :global(svg) {
+  .repeat-row > :global(svg) {
     flex: none;
     color: var(--pn-accent-text);
   }
 
-  .repeat-toggle:hover:not(:disabled) {
+  .repeat-row:hover:not(:disabled) {
+    border-color: var(--pn-accent-line);
     background: var(--pn-hover);
   }
 
-  .repeat-toggle:disabled {
+  .repeat-row:disabled {
     opacity: 0.6;
     cursor: default;
   }
@@ -1056,164 +945,20 @@
     display: inline-flex;
     flex: none;
     color: var(--pn-text-subtle);
-    transition: rotate 320ms var(--pn-ease-spring);
-  }
-
-  .repeat-toggle[aria-expanded="true"] .chevron {
-    rotate: 180deg;
-  }
-
-  .repeat-inner {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 8px 12px 12px;
-  }
-
-  .segments {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 2px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--pn-accent-soft);
-  }
-
-  .segment {
-    height: 30px;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .segment:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .segment[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
-  }
-
-  .weekdays {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 4px;
-  }
-
-  /* 요일 버튼의 크기는 늘 같다. 고르면 색만 바뀌고 글자만 통통 튄다. */
-  .weekday {
-    display: grid;
-    place-items: center;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--pn-border);
-    border-radius: 999px;
-    background: var(--pn-surface);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 200ms var(--pn-ease-soft),
-      border-color 200ms var(--pn-ease-soft),
-      color 200ms var(--pn-ease-soft);
-  }
-
-  .weekday:hover:not(:disabled):not([aria-pressed="true"]) {
-    background: var(--pn-hover);
-  }
-
-  .weekday[aria-pressed="true"] {
-    border-color: var(--pn-accent);
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
-  }
-
-  .weekday:disabled {
-    cursor: default;
-  }
-
-  .number {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--pn-text);
-    font-size: 13.5px;
-  }
-
-  .number .input {
-    width: 68px;
-    height: 34px;
-    padding: 0 8px;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-
-  .ends {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .end {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 10px;
-    min-height: 36px;
-    font-size: 13.5px;
-  }
-
-  .end label,
-  label.end {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    cursor: pointer;
-  }
-
-  .end input[type="radio"] {
-    width: 16px;
-    height: 16px;
-    margin: 0;
-    accent-color: var(--pn-accent);
-  }
-
-  .end-value {
-    flex: 1;
-    min-width: 150px;
-    max-width: 210px;
-  }
-
-  .number.end-value {
-    flex: none;
-    min-width: 0;
   }
 
   .colors {
     display: flex;
-    gap: 10px;
+    gap: 12px;
+    padding: 2px 2px 0;
   }
 
   .color {
     display: grid;
     flex: none;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 1px solid var(--note-line);
     border-radius: 999px;
@@ -1254,10 +999,22 @@
     flex: 1;
   }
 
+  /* 시안의 취소와 저장이다. 폭이 넉넉한 둥근 버튼이다. */
   .foot .pn-button,
   .foot .pn-button-primary {
-    height: 36px;
-    padding: 0 16px;
+    min-width: 76px;
+    height: 38px;
+    padding: 0 18px;
+    border-radius: 12px;
+  }
+
+  .foot .pn-button {
+    border-color: transparent;
+    background: var(--pn-accent-soft);
+  }
+
+  .foot .pn-button:hover:not(:disabled) {
+    background: var(--pn-app-selected);
   }
 
   .danger-text {

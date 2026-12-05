@@ -1,5 +1,5 @@
 /**
- * 캘린더 위젯의 모양이다. 보기(월·주), 창의 투명도, 사용자가 정한 색을 설정 표의 값 하나에 JSON으로 보관한다.
+ * 캘린더 위젯의 모양이다. 종류(기본형·오늘 중심형·미니형), 창의 투명도, 사용자가 정한 색을 설정 표의 값 하나에 JSON으로 보관한다.
  * 색을 정하지 않으면 앱의 테마를 그대로 따른다.
  */
 import { normalizeHex } from "../theme/color";
@@ -12,15 +12,25 @@ export const MIN_OPACITY = 40;
 export const MAX_OPACITY = 100;
 export const OPACITY_STEP = 5;
 
+/** 위젯의 종류다. 시안의 세 가지다. */
+export type WidgetType = "basic" | "today" | "mini";
+
+/** 종류의 이름과, 그 종류로 바꿀 때 맞추는 창의 크기다. 크기는 논리 픽셀이다. */
+export const WIDGET_TYPES: { value: WidgetType; label: string; hint: string; width: number; height: number }[] = [
+  { value: "basic", label: "기본형", hint: "달력과 오늘 할 일을 함께 봐요", width: 540, height: 300 },
+  { value: "today", label: "오늘 중심형", hint: "오늘 할 일에 집중해요", width: 300, height: 300 },
+  { value: "mini", label: "미니형", hint: "작은 공간에 월간 달력만 둬요", width: 270, height: 290 },
+];
+
 export interface WidgetAppearance {
-  view: "month" | "week";
+  type: WidgetType;
   /** 창의 불투명도다. 100이면 비치지 않는다. */
   opacity: number;
   /** 사용자가 정한 바탕색·강조색·글자색이다. `null`이면 앱의 테마를 따른다. */
   colors: ThemeColors | null;
 }
 
-export const DEFAULT_APPEARANCE: WidgetAppearance = { view: "month", opacity: MAX_OPACITY, colors: null };
+export const DEFAULT_APPEARANCE: WidgetAppearance = { type: "basic", opacity: MAX_OPACITY, colors: null };
 
 /** 불투명도를 허용하는 범위와 단계에 맞춘다. 숫자가 아니면 비치지 않는 값이다. */
 export function clampOpacity(value: unknown): number {
@@ -53,9 +63,9 @@ export function parseAppearance(json: string | null): WidgetAppearance {
     return DEFAULT_APPEARANCE;
   }
   if (typeof raw !== "object" || raw === null) return DEFAULT_APPEARANCE;
-  const { view, opacity, colors } = raw as Record<string, unknown>;
+  const { type, opacity, colors } = raw as Record<string, unknown>;
   return {
-    view: view === "week" ? "week" : "month",
+    type: WIDGET_TYPES.find((option) => option.value === type)?.value ?? DEFAULT_APPEARANCE.type,
     opacity: clampOpacity(opacity),
     colors: parseColors(colors),
   };
@@ -63,7 +73,7 @@ export function parseAppearance(json: string | null): WidgetAppearance {
 
 export function serializeAppearance(appearance: WidgetAppearance): string {
   return JSON.stringify({
-    view: appearance.view,
+    type: appearance.type,
     opacity: clampOpacity(appearance.opacity),
     colors: appearance.colors,
   });

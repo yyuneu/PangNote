@@ -69,6 +69,9 @@ macro_rules! app_commands {
             commands::widget_window_state,
             commands::set_widget_window_pinned,
             commands::save_widget_window_geometry,
+            commands::resize_widget_window,
+            commands::expand_widget_window,
+            commands::restore_widget_window,
             commands::mark_widget_window_closed,
             commands::open_link,
             commands::pick_link_path,
@@ -109,6 +112,7 @@ pub fn run() {
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
             app.manage(taskbar::TaskbarIcons::default());
+            app.manage(commands::WidgetRoom::default());
             let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()

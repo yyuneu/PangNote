@@ -21,7 +21,7 @@ describe("위젯의 모양 읽기", () => {
 
   it("저장한 값을 다시 읽으면 같다", () => {
     const appearance = {
-      view: "week" as const,
+      type: "mini" as const,
       opacity: 70,
       colors: { background: "#fff4d6", accent: "#c98a1a", text: "#3b3347" },
     };
@@ -29,8 +29,15 @@ describe("위젯의 모양 읽기", () => {
     expect(parseAppearance(serializeAppearance(DEFAULT_APPEARANCE))).toEqual(DEFAULT_APPEARANCE);
   });
 
-  it("모르는 보기는 월 보기로 읽는다", () => {
-    expect(parseAppearance('{"view":"day"}').view).toBe("month");
+  it("모르는 종류와 이전 형식의 값은 기본형으로 읽는다", () => {
+    expect(parseAppearance('{"type":"weekly"}').type).toBe("basic");
+    expect(parseAppearance('{"view":"week","opacity":70}')).toEqual({ type: "basic", opacity: 70, colors: null });
+  });
+
+  it("세 종류를 모두 읽는다", () => {
+    for (const type of ["basic", "today", "mini"] as const) {
+      expect(parseAppearance(JSON.stringify({ type })).type).toBe(type);
+    }
   });
 
   it("바탕색이 올바르지 않으면 색을 정하지 않은 것으로 본다", () => {
@@ -69,7 +76,7 @@ describe("위젯에 입히는 색", () => {
   });
 
   it("색을 정하면 바탕색과 파생 색을 변수로 만든다", () => {
-    const style = appearanceStyle({ view: "month", opacity: 100, colors: { background: "#fff4d6", accent: "#c98a1a" } });
+    const style = appearanceStyle({ type: "basic", opacity: 100, colors: { background: "#fff4d6", accent: "#c98a1a" } });
     expect(style).toContain("--pn-bg:#fff4d6");
     expect(style).toContain("--pn-surface:");
     expect(style).toContain("--pn-text:");

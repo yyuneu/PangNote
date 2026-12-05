@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CalendarItem } from "../ipc/calendar";
-import { chipLayout, daySummary, groupByDate, itemKey, timeRange, withTaskDone } from "./items";
+import { chipLayout, dayItemsOf, daySummary, groupByDate, itemKey, itemName, timeRange, withTaskDone } from "./items";
 
 function task(change: Partial<CalendarItem> = {}): CalendarItem {
   return {
@@ -90,5 +90,31 @@ describe("daySummary", () => {
     expect(daySummary([])).toBe("");
     expect(daySummary([task()])).toBe("할 일 1개");
     expect(daySummary([task(), event(), event({ eventId: "e2" })])).toBe("할 일 1개, 일정 2개");
+  });
+});
+
+describe("dayItemsOf", () => {
+  it("할 일을 먼저, 일정을 뒤에 두고 종류 안의 순서는 그대로 둔다", () => {
+    const first = event({ eventId: "e1" });
+    const second = task({ blockId: "b1" });
+    const third = event({ eventId: "e2" });
+    const fourth = task({ blockId: "b2" });
+    const byDate = groupByDate([first, second, third, fourth]);
+    expect(dayItemsOf(byDate, "2026-12-18")).toEqual([second, fourth, first, third]);
+  });
+
+  it("항목이 없는 날은 빈 목록이다", () => {
+    expect(dayItemsOf(groupByDate([task()]), "2026-12-19")).toEqual([]);
+  });
+});
+
+describe("itemName", () => {
+  it("제목이 있으면 그대로 쓴다", () => {
+    expect(itemName(task())).toBe("콘텐츠 정리");
+  });
+
+  it("비어 있으면 종류에 맞는 말을 쓴다", () => {
+    expect(itemName(task({ title: "  " }))).toBe("내용 없는 할 일");
+    expect(itemName(event({ title: "" }))).toBe("제목 없음");
   });
 });

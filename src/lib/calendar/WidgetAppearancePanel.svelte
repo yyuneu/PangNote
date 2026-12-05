@@ -8,7 +8,7 @@
   import { APP_DEFAULT, appTokens, autoText, type ThemeColors } from "../theme/theme";
   import ColorPicker from "../ui/ColorPicker.svelte";
   import Toggle from "../ui/Toggle.svelte";
-  import { MAX_OPACITY, MIN_OPACITY, OPACITY_STEP, type WidgetAppearance } from "./widgetAppearance";
+  import { MAX_OPACITY, MIN_OPACITY, OPACITY_STEP, WIDGET_TYPES, type WidgetAppearance } from "./widgetAppearance";
 
   let {
     appearance,
@@ -129,6 +129,21 @@
   in:popIn={{ y: -6, scale: 0.9, origin: "top right" }}
   out:popOut={{ y: -4, scale: 0.94, origin: "top right" }}
 >
+  <!-- 시안의 세 종류다. 고르면 창이 그 종류의 크기로 바뀐다. -->
+  <div class="types" role="group" aria-label="위젯 종류">
+    {#each WIDGET_TYPES as option (option.value)}
+      <button
+        type="button"
+        class="type"
+        aria-pressed={appearance.type === option.value}
+        title={option.hint}
+        onclick={() => onchange({ ...appearance, type: option.value })}
+      >
+        {option.label}
+      </button>
+    {/each}
+  </div>
+
   <label class="row">
     <span class="row-label">투명도</span>
     <input
@@ -239,6 +254,42 @@
     box-shadow: var(--pn-shadow-md);
     color: var(--pn-text);
     cursor: default;
+  }
+
+  .types {
+    display: grid;
+    flex: none;
+    grid-template-columns: 1fr 1.4fr 1fr;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--pn-accent-soft);
+  }
+
+  .type {
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--pn-text-subtle);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      color 220ms var(--pn-ease-soft);
+  }
+
+  .type:hover:not([aria-pressed="true"]) {
+    color: var(--pn-text);
+  }
+
+  .type[aria-pressed="true"] {
+    background: var(--pn-accent);
+    color: var(--pn-on-accent);
   }
 
   .row {
