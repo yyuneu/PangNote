@@ -50,7 +50,7 @@
     modal?: boolean;
     /** 메모를 연다. 없으면 메모를 여는 버튼을 보이지 않는다. */
     onopennote?: (noteId: string) => void;
-    /** 캘린더를 바탕화면의 위젯으로 띄운다. 없으면 메뉴에 보이지 않는다. */
+    /** 캘린더를 바탕화면의 위젯으로 띄운다. 없으면 띄우는 버튼과 메뉴 항목을 보이지 않는다. */
     onpopout?: () => void;
   } = $props();
 
@@ -398,6 +398,19 @@
     <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>오늘</button>
     <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
     <span class="spacer"></span>
+    {#if onpopout}
+      <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
+      <button
+        type="button"
+        class="widget-button"
+        aria-label="위젯으로 띄우기"
+        title="캘린더를 바탕화면에 위젯으로 띄워요"
+        onclick={onpopout}
+      >
+        <PictureInPicture2 size={16} />
+        <span class="add-label">위젯</span>
+      </button>
+    {/if}
     <button type="button" class="add" aria-label="일정 추가" onclick={() => openNew(selected)}>
       <Plus size={17} />
       <span class="add-label">일정 추가</span>
@@ -660,7 +673,39 @@
     scale: 0.96;
   }
 
-  .narrow .add {
+  /* 위젯을 띄우는 버튼이다. 주 버튼인 "일정 추가"보다 옅게 둔다. */
+  .widget-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 16px 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .widget-button:hover {
+    background: var(--pn-app-selected);
+    scale: 1.03;
+  }
+
+  .widget-button:active {
+    scale: 0.96;
+  }
+
+  .narrow .add,
+  .narrow .widget-button {
     width: 36px;
     padding: 0;
   }
