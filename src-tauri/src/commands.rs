@@ -112,7 +112,7 @@ pub async fn create_note(
     Ok(note)
 }
 
-/// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
+/// 메모를 조회한다. 지운 메모도 조회한다.
 #[tauri::command]
 pub async fn get_note(storage: State<'_, Storage>, id: String) -> Result<Note, StorageError> {
     storage.get_note(&id)
@@ -401,48 +401,6 @@ pub async fn list_fonts() -> Result<Vec<crate::fonts::FontFamily>, StorageError>
         .await
         .map_err(|error| StorageError::Other(error.to_string()))?
         .map_err(StorageError::Other)
-}
-
-/// 메모를 휴지통으로 옮긴다. 독립 창에서 편집 중인 메모는 옮기지 않는다.
-#[tauri::command]
-pub async fn trash_note(
-    app: AppHandle,
-    storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    if app.get_webview_window(&note_window_label(&id)).is_some() {
-        return Err(StorageError::Other(
-            "독립 창에서 열려 있는 메모는 휴지통으로 옮길 수 없다".into(),
-        ));
-    }
-    storage.trash_note(id).await?;
-    // 휴지통의 메모에 있는 할 일은 캘린더에 보이지 않는다.
-    notify_calendar(&app);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn restore_note(
-    app: AppHandle,
-    storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    storage.restore_note(id).await?;
-    notify_calendar(&app);
-    Ok(())
-}
-
-/// 휴지통의 메모를 완전히 지운다. 되돌릴 수 없다.
-#[tauri::command]
-pub async fn purge_note(
-    app: AppHandle,
-    storage: State<'_, Storage>,
-    id: String,
-) -> Result<(), StorageError> {
-    storage.purge_note(id).await?;
-    // 지운 메모에 연결되어 있던 일정은 연결만 끊긴다.
-    notify_calendar(&app);
-    Ok(())
 }
 
 /// 메모를 지운다. 여러 메모를 한 번에 지우며, 하나라도 지울 수 없으면 아무것도 지우지 않는다.
@@ -734,7 +692,7 @@ pub async fn open_note_window(
     storage: State<'_, Storage>,
     id: String,
 ) -> Result<(), StorageError> {
-    // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다. 휴지통의 메모는 열지 않는다.
+    // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다. 지운 메모는 열지 않는다.
     let note = storage.get_note(&id)?;
     if note.deleted_at.is_some() {
         return Err(StorageError::NotFound);

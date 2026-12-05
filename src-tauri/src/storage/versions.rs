@@ -113,7 +113,7 @@ pub fn get(conn: &Connection, version_id: i64) -> Result<NoteVersionDetail, Stor
 
 /// 메모를 버전의 내용으로 되돌린다.
 ///
-/// 지금 내용을 먼저 버전으로 남기므로 되돌리기도 되돌릴 수 있다. 휴지통의 메모는 되돌리지 않는다.
+/// 지금 내용을 먼저 버전으로 남기므로 되돌리기도 되돌릴 수 있다. 지운 메모는 되돌리지 않는다.
 /// 리비전이 올라가므로 메모를 편집 중인 창은 다시 불러와야 한다.
 pub fn restore(
     conn: &mut Connection,

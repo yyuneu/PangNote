@@ -16,7 +16,7 @@ pub struct Folder {
     pub name: String,
     pub color: String,
     pub position: i64,
-    /// 휴지통에 없는 메모의 수다.
+    /// 지우지 않은 메모의 수다.
     pub note_count: i64,
 }
 

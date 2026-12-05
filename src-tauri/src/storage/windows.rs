@@ -37,7 +37,7 @@ pub fn get(conn: &Connection, note_id: &str) -> Result<Option<NoteWindowState>, 
         .optional()?)
 }
 
-/// 열려 있던 창의 상태를 조회한다. 휴지통에 있는 메모의 창은 제외한다.
+/// 열려 있던 창의 상태를 조회한다. 지운 메모의 창은 제외한다.
 pub fn list_open(conn: &Connection) -> Result<Vec<NoteWindowState>, StorageError> {
     let mut statement = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM note_windows

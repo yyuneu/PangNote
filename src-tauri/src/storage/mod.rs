@@ -75,13 +75,13 @@ impl Storage {
             .await
     }
 
-    /// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
+    /// 메모를 조회한다. 지운 메모도 조회한다.
     pub fn get_note(&self, id: &str) -> Result<Note, StorageError> {
         let reader = self.lock_reader()?;
         notes::get(&reader, id)
     }
 
-    /// 메모 한 건의 요약을 조회한다. 휴지통에 있는 메모는 찾지 않는다.
+    /// 메모 한 건의 요약을 조회한다. 지운 메모는 찾지 않는다.
     pub fn get_note_summary(&self, id: &str) -> Result<NoteSummary, StorageError> {
         let reader = self.lock_reader()?;
         notes::summary(&reader, id)
@@ -214,23 +214,6 @@ impl Storage {
         self.writer
             .write(move |conn| notes::set_font(conn, &id, font.as_deref()))
             .await
-    }
-
-    /// 메모를 휴지통으로 옮긴다.
-    pub async fn trash_note(&self, id: String) -> Result<(), StorageError> {
-        self.writer.write(move |conn| notes::trash(conn, &id)).await
-    }
-
-    /// 휴지통의 메모를 되돌린다.
-    pub async fn restore_note(&self, id: String) -> Result<(), StorageError> {
-        self.writer
-            .write(move |conn| notes::restore_trashed(conn, &id))
-            .await
-    }
-
-    /// 휴지통의 메모를 완전히 지운다.
-    pub async fn purge_note(&self, id: String) -> Result<(), StorageError> {
-        self.writer.write(move |conn| notes::purge(conn, &id)).await
     }
 
     /// 메모를 지운다. 하나라도 지울 수 없으면 아무것도 지우지 않는다. 내용은 보관 기간 동안 남는다.

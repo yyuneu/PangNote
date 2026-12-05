@@ -293,7 +293,7 @@ fn 캘린더를_더하면_기존_메모는_그대로이고_마감일_문단이_�
     assert_eq!(count("note_windows"), 1);
     assert_eq!(count("folders"), 1);
     assert_eq!(count("settings"), 1);
-    // 일정과 위젯 창은 비어 있고, 색인에는 식별자와 마감일이 있는 문단만 들어간다. 휴지통의 메모도 색인한다.
+    // 일정과 위젯 창은 비어 있고, 색인에는 식별자와 마감일이 있는 문단만 들어간다. 지운 메모도 색인한다.
     assert_eq!(count("events"), 0);
     assert_eq!(count("event_exceptions"), 0);
     assert_eq!(count("widget_windows"), 0);
@@ -319,9 +319,9 @@ fn 캘린더를_더하면_기존_메모는_그대로이고_마감일_문단이_�
     assert_eq!(note.font_family.as_deref(), Some("나눔고딕"));
     assert_eq!(note.folder_id.as_deref(), Some("f"));
     assert!(note.favorite);
-    assert_eq!(storage.count_notes().unwrap().trash, 1);
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
 
-    // 휴지통에 없는 메모의 할 일만 캘린더에 보인다.
+    // 지우지 않은 메모의 할 일만 캘린더에 보인다.
     let items = storage.list_calendar("2026-12-01", "2026-12-31").unwrap();
     let found: Vec<_> = items
         .iter()
@@ -336,8 +336,8 @@ fn 캘린더를_더하면_기존_메모는_그대로이고_마감일_문단이_�
     );
     assert_eq!(items[0].color, "custom2");
 
-    // 휴지통에서 되돌리면 그 메모의 할 일도 보인다.
-    block_on(storage.restore_note("c".into())).unwrap();
+    // 지운 메모를 되돌리면 그 메모의 할 일도 보인다.
+    block_on(storage.restore_notes(vec!["c".into()])).unwrap();
     assert_eq!(
         storage
             .list_calendar("2026-12-01", "2026-12-31")
@@ -627,7 +627,7 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
         storage.get_note_summary("없는 메모"),
         Err(StorageError::NotFound)
     ));
-    block_on(storage.trash_note(second.id.clone())).unwrap();
+    block_on(storage.delete_notes(vec![second.id.clone()], vec![])).unwrap();
     assert!(matches!(
         storage.get_note_summary(&second.id),
         Err(StorageError::NotFound)
@@ -735,7 +735,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
     let task = block_on(storage.create_note(None)).unwrap();
     let later = block_on(storage.create_note(None)).unwrap();
     let sooner = block_on(storage.create_note(None)).unwrap();
-    let trashed = block_on(storage.create_note(None)).unwrap();
+    let deleted = block_on(storage.create_note(None)).unwrap();
 
     save_doc(&storage, &task.id, 0, task_doc("false", "null", "할 일"));
     save_doc(
@@ -751,7 +751,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
         task_doc("false", r#""2026-12-01""#, "먼저"),
     );
     block_on(storage.set_note_favorite(plain.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+    block_on(storage.delete_notes(vec![deleted.id.clone()], vec![])).unwrap();
 
     let ids = |view: NoteView| -> Vec<String> {
         storage
@@ -762,7 +762,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
             .collect()
     };
     assert_eq!(ids(NoteView::All).len(), 4);
-    assert!(!ids(NoteView::All).contains(&trashed.id));
+    assert!(!ids(NoteView::All).contains(&deleted.id));
     let mut tasks = ids(NoteView::Tasks);
     tasks.sort();
     let mut expected = vec![task.id.clone(), sooner.id.clone()];
@@ -774,72 +774,14 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
         vec![sooner.id.clone(), later.id.clone()]
     );
     assert_eq!(ids(NoteView::Favorites), vec![plain.id.clone()]);
-    assert_eq!(ids(NoteView::Trash), vec![trashed.id.clone()]);
 
     let counts = storage.count_notes().unwrap();
     assert_eq!(
-        (
-            counts.all,
-            counts.tasks,
-            counts.scheduled,
-            counts.favorites,
-            counts.trash
-        ),
-        (4, 2, 2, 1, 1)
+        (counts.all, counts.tasks, counts.scheduled, counts.favorites),
+        (4, 2, 2, 1)
     );
-
-    storage.shutdown();
-}
-
-#[test]
-fn 휴지통으로_옮긴_메모는_내용이_남아_있고_되돌릴_수_있다() {
-    let (_dir, path) = temp_db();
-    let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note(None)).unwrap();
-    block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
-
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-
-    // 내용은 그대로 조회되고 휴지통에 있다는 표시가 붙는다.
-    let loaded = storage.get_note(&note.id).unwrap();
-    assert_eq!(loaded.title, "제목 지울 메모");
-    assert!(loaded.deleted_at.is_some());
-    // 휴지통의 메모는 저장하거나 다시 휴지통으로 옮길 수 없다.
-    let saved = block_on(storage.save_note(save_input(&note.id, 1, "덮어쓰기")));
-    assert!(matches!(saved, Err(StorageError::NotFound)));
-    let again = block_on(storage.trash_note(note.id.clone()));
-    assert!(matches!(again, Err(StorageError::NotFound)));
-
-    block_on(storage.restore_note(note.id.clone())).unwrap();
-    let restored = storage.get_note(&note.id).unwrap();
-    assert_eq!(restored.deleted_at, None);
-    assert_eq!(restored.title, "제목 지울 메모");
-    assert_eq!(restored.revision, 1);
-
-    storage.shutdown();
-}
-
-#[test]
-fn 완전히_지우는_것은_휴지통의_메모만_가능하다() {
-    let (_dir, path) = temp_db();
-    let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note(None)).unwrap();
-
-    // 휴지통에 없는 메모는 지워지지 않는다.
-    let refused = block_on(storage.purge_note(note.id.clone()));
-    assert!(matches!(refused, Err(StorageError::NotFound)));
-    assert!(storage.get_note(&note.id).is_ok());
-
-    block_on(storage.set_note_window_pinned(note.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-    block_on(storage.purge_note(note.id.clone())).unwrap();
-
-    assert!(matches!(
-        storage.get_note(&note.id),
-        Err(StorageError::NotFound)
-    ));
-    // 메모와 함께 창 상태도 지워진다.
-    assert_eq!(storage.get_note_window(&note.id).unwrap(), None);
+    // 지운 메모는 어느 목록에도 나오지 않고 보관 중인 메모로만 센다.
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
 
     storage.shutdown();
 }
@@ -888,7 +830,7 @@ fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회
     let storage = Storage::open(&path).unwrap();
     let open = block_on(storage.create_note(None)).unwrap();
     let closed = block_on(storage.create_note(None)).unwrap();
-    let trashed = block_on(storage.create_note(None)).unwrap();
+    let deleted = block_on(storage.create_note(None)).unwrap();
     let geometry = WindowGeometry {
         x: -1200,
         y: 80,
@@ -901,8 +843,8 @@ fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회
     block_on(storage.set_note_window_geometry(open.id.clone(), geometry)).unwrap();
     block_on(storage.set_note_window_open(closed.id.clone(), true)).unwrap();
     block_on(storage.set_note_window_open(closed.id.clone(), false)).unwrap();
-    block_on(storage.set_note_window_open(trashed.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+    block_on(storage.set_note_window_open(deleted.id.clone(), true)).unwrap();
+    block_on(storage.delete_notes(vec![deleted.id.clone()], vec![])).unwrap();
 
     // 항목을 따로 저장해도 다른 항목이 지워지지 않는다.
     let state = storage.get_note_window(&open.id).unwrap().unwrap();
