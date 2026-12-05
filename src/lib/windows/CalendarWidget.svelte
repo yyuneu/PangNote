@@ -525,6 +525,8 @@
     background: linear-gradient(128deg, var(--pn-app-selected) 0%, var(--pn-bg) 64%);
     color: var(--pn-text);
     container-type: size;
+    /* 어디를 끌어도 창이 옮겨지므로 글자는 선택되지 않게 한다. */
+    user-select: none;
     transition: opacity 200ms var(--pn-ease-soft);
     animation: widget-in 320ms var(--pn-ease-soft) backwards;
   }
@@ -563,7 +565,6 @@
     height: 52px;
     padding: 14px 14px 0 26px;
     pointer-events: none;
-    user-select: none;
   }
 
   .title,
