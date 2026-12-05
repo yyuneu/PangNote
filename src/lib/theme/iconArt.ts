@@ -139,6 +139,7 @@ export function noteOwnArt(policy: TaskbarPolicy | null, settings: ThemeSettings
 /**
  * 메모 창의 큰 아이콘이다. 작업표시줄과 창 전환 화면에 나온다.
  * 메모 관리 창과 하나로 묶여 작업표시줄에 나오면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다. 그 밖에는 메모 창 자신의 아이콘이다.
+ * 메모 창끼리 묶을 때도 창마다 자기 색의 아이콘을 쓰므로, 묶음의 단추에는 그 가운데 한 메모의 색이 나온다.
  */
 export function noteTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings, color: NoteColor): IconLayer[] {
   if (policy?.note && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
@@ -154,8 +155,6 @@ export function calendarTaskbarArt(policy: TaskbarPolicy | null, settings: Theme
 /** 작업표시줄에 나오는 단추 하나다. 설정 화면의 미리보기가 쓴다. */
 export interface TaskbarButton {
   id: string;
-  /** 단추가 나타내는 창의 이름이다. */
-  label: string;
   layers: IconLayer[];
   /** 메모 관리 창의 단추인지다. 미리보기에서 지금 쓰는 창으로 표시한다. */
   main: boolean;
@@ -170,16 +169,16 @@ const SAMPLE_NOTES: NoteColor[] = ["butter", "rose", "sky"];
  */
 export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): TaskbarButton[] {
   const buttons: TaskbarButton[] = [
-    { id: "main", label: "pangnote", layers: mainArt(iconTheme(policy, settings)), main: true },
+    { id: "main", layers: mainArt(iconTheme(policy, settings)), main: true },
   ];
   if (policy.note && policy.grouping !== "app") {
     const shown = policy.grouping === "window" ? SAMPLE_NOTES : SAMPLE_NOTES.slice(0, 1);
     for (const color of shown) {
-      buttons.push({ id: `note-${color}`, label: "메모", layers: noteTaskbarArt(policy, settings, color), main: false });
+      buttons.push({ id: `note-${color}`, layers: noteTaskbarArt(policy, settings, color), main: false });
     }
   }
   if (policy.calendar && policy.grouping !== "app") {
-    buttons.push({ id: "calendar", label: "캘린더", layers: calendarTaskbarArt(policy, settings), main: false });
+    buttons.push({ id: "calendar", layers: calendarTaskbarArt(policy, settings), main: false });
   }
   return buttons;
 }

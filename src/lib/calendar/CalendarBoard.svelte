@@ -378,7 +378,7 @@
   </div>
 {/snippet}
 
-<section class="board" class:narrow data-layout={layout} data-view={view} bind:this={root}>
+<section class="board" class:narrow data-layout={layout} bind:this={root}>
   <h1><CalendarDays size={18} /> 캘린더</h1>
 
   <div class="bar">

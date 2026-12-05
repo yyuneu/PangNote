@@ -6,8 +6,6 @@
   interface Option {
     value: T;
     label: string;
-    /** 올렸을 때 보이는 설명이다. */
-    title?: string;
   }
 
   let {
@@ -69,7 +67,6 @@
       class="segment"
       data-value={option.value}
       aria-pressed={value === option.value}
-      title={option.title}
       {disabled}
       onclick={() => {
         if (option.value !== value) onchange(option.value);
