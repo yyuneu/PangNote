@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CUSTOM_COLORS, NOTE_COLORS } from "../ipc/notes";
 import { contrast, ensureContrast, isDark, mix, normalizeHex } from "./color";
 import {
+  APP_SAVED_LIMIT,
   appTokens,
   autoText,
   EMPTY_THEME,
@@ -11,7 +12,9 @@ import {
   noteTokens,
   parseTheme,
   READABLE_CONTRAST,
+  sameColors,
   themeCss,
+  withSaved,
 } from "./theme";
 
 describe("HEX 검사", () => {
@@ -85,7 +88,7 @@ describe("메모 색", () => {
 
   it("내 색 칸은 만든 값을 쓰고, 비어 있으면 라벤더로 보인다", () => {
     expect(CUSTOM_COLORS).toHaveLength(6);
-    const settings = { notes: { custom2: { background: "#224466", accent: "#ffcc00" } }, app: null };
+    const settings = { ...EMPTY_THEME, notes: { custom2: { background: "#224466", accent: "#ffcc00" } } };
     expect(noteColors(settings, "custom2").background).toBe("#224466");
     expect(noteColors(settings, "custom1").background).toBe(NOTE_PRESETS.lavender);
     expect(themeCss(settings)).toContain('[data-note-color="custom2"]{');
@@ -95,7 +98,7 @@ describe("메모 색", () => {
 describe("앱 색", () => {
   it("바꾸지 않으면 원래 디자인(CSS 기본값)을 쓰고 바꾸면 덮어쓴다", () => {
     expect(themeCss(EMPTY_THEME)).not.toContain(":root");
-    const css = themeCss({ notes: {}, app: { background: "#1f1d2b", accent: "#ff8a65" } });
+    const css = themeCss({ ...EMPTY_THEME, app: { background: "#1f1d2b", accent: "#ff8a65" } });
     expect(css.startsWith(":root{")).toBe(true);
     const tokens = appTokens({ background: "#1f1d2b", accent: "#ff8a65" });
     expect(contrast(tokens["--pn-text"], "#1f1d2b")).toBeGreaterThanOrEqual(4.5);
@@ -110,13 +113,54 @@ describe("앱 색", () => {
   });
 });
 
+describe("앱 색으로 담아 둔 내 색", () => {
+  it("칸의 자리를 지키며 읽고, 올바르지 않거나 겹치는 색은 빈칸으로 둔다", () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({ background: `#10203${index}` }));
+    expect(parseTheme(null, null, JSON.stringify(many)).saved).toHaveLength(APP_SAVED_LIMIT);
+    const parsed = parseTheme(
+      null,
+      null,
+      JSON.stringify([
+        { background: "#ABCDEF", accent: "#123456" },
+        { background: "nope" },
+        { background: "#abcdef", accent: "#123456" },
+        { background: "#abcdef" },
+        "broken",
+      ]),
+    );
+    expect(parsed.saved).toEqual([{ background: "#abcdef", accent: "#123456" }, null, null, { background: "#abcdef" }]);
+    expect(parseTheme(null, null, "{broken").saved).toEqual([]);
+    expect(parseTheme(null, null, JSON.stringify({ background: "#abcdef" })).saved).toEqual([]);
+  });
+
+  it("한 칸만 바꾸고 다른 칸의 자리는 그대로 둔다", () => {
+    const first = { background: "#111111" };
+    const second = { background: "#222222" };
+    expect(withSaved([], 2, first)).toEqual([null, null, first]);
+    expect(withSaved([first, second], 0, null)).toEqual([null, second]);
+    expect(withSaved([first, null, second], 2, null)).toEqual([first]);
+    expect(withSaved([first], APP_SAVED_LIMIT, second)).toEqual([first]);
+  });
+
+  it("담아 둔 색은 화면의 색에 쓰이지 않는다", () => {
+    const kept = { ...EMPTY_THEME, saved: [{ background: "#1f1d2b" }] };
+    expect(themeCss(kept)).toBe(themeCss(EMPTY_THEME));
+  });
+
+  it("비워 둔 강조색과 글자색까지 같아야 같은 색이다", () => {
+    expect(sameColors({ background: "#abcdef" }, { background: "#abcdef" })).toBe(true);
+    expect(sameColors({ background: "#abcdef" }, { background: "#abcdef", accent: "#123456" })).toBe(false);
+    expect(sameColors({ background: "#abcdef", text: "#111111" }, { background: "#abcdef", text: "#222222" })).toBe(false);
+  });
+});
+
 describe("저장된 테마 읽기", () => {
   it("올바른 색만 남기고 손상된 값은 무시한다", () => {
     const parsed = parseTheme(
       JSON.stringify({ rose: { background: "#FF0000", accent: "nope" }, sky: { background: "nope" }, unknown: { background: "#000000" } }),
       "{broken",
     );
-    expect(parsed).toEqual({ notes: { rose: { background: "#ff0000" } }, app: null });
+    expect(parsed).toEqual({ notes: { rose: { background: "#ff0000" } }, app: null, saved: [] });
     expect(parseTheme(JSON.stringify({ custom6: { background: "#ABCDEF" } }), null).notes).toEqual({
       custom6: { background: "#abcdef" },
     });
