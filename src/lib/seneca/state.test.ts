@@ -24,6 +24,7 @@ import {
   serializeState,
   thicknessOrigin,
   typeThickness,
+  usesEstimate,
   withMixed,
   type CalcState,
   type GroupState,
@@ -37,13 +38,13 @@ function basic(): CalcState {
   return { ...state, groups: [{ ...state.groups[0], count: "240" }] };
 }
 
-/** 두께를 확인하지 못한 평량이 있는 용지다. */
-function unverified(): { paper: string; gsm: number } {
+/** 두께를 싣지 못한 평량이 있는 용지다. 카탈로그에 그런 평량이 없으면 `null`이다. */
+function unverified(): { paper: string; gsm: number } | null {
   for (const paper of PAPERS) {
     const weight = paper.weights.find((item) => item.values.length === 0);
     if (weight) return { paper: paper.id, gsm: weight.gsm };
   }
-  throw new Error("두께를 비워 둔 평량이 카탈로그에 없다");
+  return null;
 }
 
 describe("세네카 계산기의 처음 상태", () => {
@@ -98,6 +99,7 @@ describe("용지 고르기", () => {
 
   it("두께를 확인하지 못한 평량은 두께를 비워 직접 넣게 한다", () => {
     const target = unverified();
+    if (!target) return;
     const group = pickCatalog(emptyGroup(), target.paper, target.gsm);
     expect(group.gsm).toBe(target.gsm);
     expect(group.thickness).toBe("");
@@ -569,5 +571,45 @@ describe("기준 인쇄소", () => {
     expect(lines[2]).toBe("기준 인쇄소: 소다프린트");
     expect(lines[3]).toContain("장당 90 μm(소다프린트 책등높이계산법)");
     expect(reportLines(basic(), [])!.some((line) => line.startsWith("기준 인쇄소"))).toBe(false);
+  });
+});
+
+describe("추정한 두께", () => {
+  /** 아이리스 105g을 200쪽 양면으로 넣은 입력이다. 두께를 적은 출처가 없어 추정값 149 μm를 쓴다. */
+  function guessed(): CalcState {
+    const state = defaultState();
+    return { ...state, groups: [{ ...pickCatalog(state.groups[0], "iris", 105), count: "200" }] };
+  }
+
+  it("출처가 없는 평량은 추정값을 기본 두께로 채운다", () => {
+    const state = guessed();
+    expect(state.groups[0].thickness).toBe("149");
+    expect(thicknessOrigin(state.groups[0], [])).toEqual({ kind: "default", source: "estimate" });
+    const { spine } = compute(state);
+    expect(spine.ok && spine.result.spineMm).toBe(14.9);
+  });
+
+  it("추정값으로 계산하는지 알린다", () => {
+    expect(usesEstimate(basic(), [])).toBe(false);
+    expect(usesEstimate(guessed(), [])).toBe(true);
+    // 두께를 직접 넣으면 추정값이 아니다.
+    const state = guessed();
+    expect(usesEstimate({ ...state, groups: [typeThickness(state.groups[0], "150")] }, [])).toBe(false);
+    // 수량을 넣지 않은 묶음은 계산에 쓰지 않으므로 보지 않는다.
+    const mixed: CalcState = { ...basic(), mixed: true, groups: [basic().groups[0], pickCatalog(emptyGroup(), "iris", 105)] };
+    expect(usesEstimate(mixed, [])).toBe(activeGroups(mixed).length === 2);
+  });
+
+  it("계산 내역에 추정값이라고 적고 다시 계산하라고 알린다", () => {
+    const lines = reportLines(guessed(), [])!;
+    expect(lines.some((line) => line.includes("장당 149 μm(추정값)"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("추정한 두께로 계산했어요."))).toBe(true);
+    expect(reportLines(basic(), [])!.some((line) => line.startsWith("추정한 두께"))).toBe(false);
+  });
+
+  it("기준 인쇄소를 바꿔도 추정값은 그대로다", () => {
+    const next = applyBasis(guessed(), "sodaprint", []);
+    expect(next.groups[0].thickness).toBe("149");
+    expect(usesEstimate(next, [])).toBe(true);
   });
 });

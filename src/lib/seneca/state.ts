@@ -248,6 +248,15 @@ export function thicknessOrigin(
   return { kind: "default", source: weight ? (defaultValue(weight, basis)?.source ?? null) : null };
 }
 
+/** 계산에 쓰는 묶음 가운데 추정값을 두께로 쓰는 묶음이 있는지 본다. 결과 옆과 계산 내역에 알린다. */
+export function usesEstimate(state: CalcState, customPapers: readonly CustomPaper[]): boolean {
+  const basis = findPrinter(state.basis);
+  return activeGroups(state).some((group) => {
+    const origin = thicknessOrigin(group, customPapers, basis);
+    return (origin.kind === "default" || origin.kind === "source") && origin.source === "estimate";
+  });
+}
+
 /**
  * 기준 인쇄소를 바꾼다. `null`이면 기준을 푼다.
  * 기본값을 쓰던 묶음의 두께는 새 기준의 기본값으로 바꾼다. 직접 넣은 두께와 따로 고른 출처는 그대로 둔다.
@@ -400,6 +409,9 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
     lines.push(
       `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, 도련 ${formatInput(input.bleedLeft ?? 0)} mm, ${flap})`,
     );
+  }
+  if (usesEstimate(state, customPapers)) {
+    lines.push("추정한 두께로 계산했어요. 출처에서 확인한 값이 아니니 인쇄소에서 받은 두께로 다시 계산하세요.");
   }
   lines.push("계산값은 참고용이에요. 제작 전 인쇄소에 최종 두께를 확인하세요.");
   return lines;

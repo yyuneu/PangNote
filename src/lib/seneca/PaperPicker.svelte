@@ -14,6 +14,7 @@
     defaultValue,
     findPaper,
     findWeight,
+    isEstimate,
     PAPERS,
     searchPapers,
     weightStatus,
@@ -58,7 +59,13 @@
   /** 목록의 한 줄이다. 카탈로그 용지, 평량까지 정해진 용지(즐겨찾기와 최근 사용), 사용자 용지다. */
   type Row = { key: string; title: string; sub: string; tag: string | null; picked: boolean; pick: PaperPick };
 
-  const STATUS_TAGS = { official: null, printer: null, doubt: "두께 확인 필요", none: "두께 미확인" } as const;
+  const STATUS_TAGS = {
+    official: null,
+    printer: null,
+    estimate: "추정값",
+    doubt: "두께 확인 필요",
+    none: "두께 미확인",
+  } as const;
 
   function fold(text: string): string {
     return text.replace(/\s+/g, "").toLowerCase();
@@ -66,7 +73,9 @@
 
   /** 카탈로그 용지의 줄이다. 평량의 목록과 두께를 확인하지 못한 용지인지를 함께 보인다. */
   function catalogRow(paper: CatalogPaper): Row {
-    const known = paper.weights.filter((weight) => defaultValue(weight, basis) !== null);
+    const chosen = paper.weights.map((weight) => defaultValue(weight, basis));
+    const known = chosen.filter((value) => value !== null);
+    const guessed = known.filter(isEstimate);
     return {
       key: paper.id,
       title: paper.name,
@@ -74,7 +83,16 @@
         paper.weights.length === 0
           ? "평량과 두께를 직접 입력해요"
           : `${paper.weights.map((weight) => weight.gsm).join(" / ")} g`,
-      tag: paper.weights.length === 0 ? "두께 미확인" : known.length < paper.weights.length ? "일부 평량 미확인" : null,
+      tag:
+        paper.weights.length === 0
+          ? "두께 미확인"
+          : known.length < paper.weights.length
+            ? "일부 평량 미확인"
+            : guessed.length === 0
+              ? null
+              : guessed.length === known.length
+                ? "추정값"
+                : "일부 평량 추정",
       picked: current === paper.id,
       pick: { kind: "catalog", paper: paper.id, gsm: null },
     };
@@ -95,7 +113,7 @@
       key: `${target.paper}:${target.gsm}`,
       title: weight ? `${paper.name} ${weight.gsm}g` : paper.name,
       sub: value ? `${formatUm(value.um)} μm` : "두께를 직접 입력해요",
-      tag: weight ? STATUS_TAGS[weightStatus(weight)] : "두께 미확인",
+      tag: weight ? STATUS_TAGS[weightStatus(weight, basis)] : "두께 미확인",
       picked: current === paper.id && (weight === null || currentGsm === weight.gsm),
       pick: { kind: "catalog", paper: paper.id, gsm: weight?.gsm ?? null },
     };

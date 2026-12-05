@@ -5,14 +5,15 @@
  * - 출처의 원문을 직접 열어 확인한 값만 싣는다. 확인한 날은 `CATALOG_CHECKED`다.
  * - 출처마다 값이 다르면 모두 싣는다. 평균을 내거나 하나로 합치지 않는다.
  * - 기본값은 제지사가 공개한 값을 먼저 쓰고, 없으면 공식 유통사, 그다음 인쇄소의 값을 쓴다.
- * - 두께를 확인하지 못한 용지와 평량은 값 없이 싣는다. 사용자가 두께를 직접 넣어야 계산한다.
- * - 출처에 없는 평량을 지어내지 않는다.
+ * - 두께를 적은 출처가 없는 평량은 추정값을 싣는다. 추정값은 출처의 값과 섞지 않고 "추정값"으로 따로 표시하며,
+ *   확인한 값이 하나라도 있으면 기본값으로 쓰지 않는다. 추정한 방법을 값마다 적는다.
+ * - 평량은 출처에 있는 것만 싣는다. 출처에 없는 평량을 지어내지 않는다.
  *
  * 사용자가 넣은 두께와 사용자 지정 용지는 여기에 섞지 않고 따로 보관한다.
  * 내용을 고치면 `CATALOG_VERSION`을 올린다.
  */
 
-export const CATALOG_VERSION = 1;
+export const CATALOG_VERSION = 2;
 /** 출처의 원문을 확인한 날이다. */
 export const CATALOG_CHECKED = "2026-12-06";
 
@@ -26,27 +27,30 @@ export const CATEGORIES: { value: PaperCategory; label: string }[] = [
   { value: "special", label: "특수지" },
 ];
 
-/** 값을 낸 곳의 종류다. 앞에 있을수록 기본값으로 먼저 쓴다. */
-export type SourceKind = "manufacturer" | "distributor" | "printer";
+/** 값을 낸 곳의 종류다. 앞에 있을수록 기본값으로 먼저 쓴다. 추정값은 출처가 낸 값이 아니라 계산한 값이다. */
+export type SourceKind = "manufacturer" | "distributor" | "printer" | "estimate";
 
 export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   manufacturer: "제지사 공개값",
   distributor: "유통사 공개값",
   printer: "인쇄소 참고값",
+  estimate: "추정값",
 };
 
-const KIND_RANK: Record<SourceKind, number> = { manufacturer: 0, distributor: 1, printer: 2 };
+const KIND_RANK: Record<SourceKind, number> = { manufacturer: 0, distributor: 1, printer: 2, estimate: 3 };
 
 export interface CatalogSource {
   id: string;
   name: string;
   kind: SourceKind;
-  url: string;
+  /** 원문의 주소다. 추정값은 원문이 없어 `null`이다. */
+  url: string | null;
 }
 
 /**
  * 출처의 목록이다. 같은 종류 안에서는 앞에 있는 출처를 기본값으로 먼저 쓴다.
  * 인쇄소 가운데 프파를 앞에 둔다. 용지와 색상별로 값을 나누어 싣고, 아트지와 스노우지의 값이 제지사 물성표와 맞기 때문이다.
+ * 와팩은 0.01 mm 단위로 줄인 값을 실어 맨 뒤에 둔다.
  */
 export const SOURCES = [
   {
@@ -98,6 +102,19 @@ export const SOURCES = [
     kind: "printer",
     url: "https://printallday.com/create-a-paperback-cover/",
   },
+  {
+    id: "brprint",
+    name: "바른프린팅연구소 책등 계산기",
+    kind: "printer",
+    url: "https://www.brprint.co.kr/cs/seneca_calculator.asp",
+  },
+  {
+    id: "whafac",
+    name: "와팩 종이갤러리",
+    kind: "printer",
+    url: "https://www.whafac.com/CateExpert/Catexpert/general_paper_gallery",
+  },
+  { id: "estimate", name: "추정값", kind: "estimate", url: null },
 ] as const satisfies readonly CatalogSource[];
 
 export type SourceId = (typeof SOURCES)[number]["id"];
@@ -146,6 +163,15 @@ export const PRINTERS: readonly PrinterBasis[] = [
     bleedMm: 4,
     guideUrl: "https://printallday.com/create-a-paperback-cover/",
   },
+  {
+    id: "brprint",
+    name: "바른프린팅연구소",
+    sources: ["brprint"],
+    // 계산기가 쪽수에 용지의 계수만 곱하고 여유를 더하지 않는다.
+    allowanceMm: 0,
+    bleedMm: null,
+    guideUrl: "https://www.brprint.co.kr/cs/seneca_calculator.asp",
+  },
 ];
 
 export function findPrinter(id: string | null): PrinterBasis | null {
@@ -163,6 +189,8 @@ export interface ThicknessValue {
   url?: string;
   /** 값이 의심스러운 까닭이다. 있으면 기본값으로 쓰지 않는다. */
   doubt?: string;
+  /** 추정한 방법이다. 추정값에만 있다. */
+  method?: string;
 }
 
 export interface CatalogWeight {
@@ -208,10 +236,34 @@ function single(make: (um: number) => ThicknessValue, rows: [number, number][]):
   return rows.map(([gsm, um]) => weight(gsm, make(um)));
 }
 
+/** 확인한 평량과 그 두께다. 추정의 근거로 쓴다. */
+type Known = { gsm: number; um: number };
+
+/**
+ * 같은 용지의 확인한 두 평량 사이를 곧게 이은 추정값이다.
+ * 같은 제품은 평량이 달라도 밀도가 거의 같아 두께가 평량을 따라 늘어난다.
+ */
+function between(gsm: number, low: Known, high: Known, from: string): ThicknessValue {
+  const um = Math.round(low.um + ((high.um - low.um) * (gsm - low.gsm)) / (high.gsm - low.gsm));
+  return {
+    source: "estimate",
+    um,
+    method: `${from}의 ${low.gsm}g(${low.um} μm)과 ${high.gsm}g(${high.um} μm) 사이를 평량에 맞추어 이은 값이에요.`,
+  };
+}
+
+/** 가장 가까운 확인한 평량의 두께를 평량에 비례해 옮긴 추정값이다. 확인한 평량의 바깥에 있는 평량에 쓴다. */
+function scaled(gsm: number, near: Known, from: string): ThicknessValue {
+  return {
+    source: "estimate",
+    um: Math.round((near.um * gsm) / near.gsm),
+    method: `${from}의 ${near.gsm}g(${near.um} μm)을 평량에 비례해 옮긴 값이에요.`,
+  };
+}
+
 const NOTE_GENERIC = "제품이 아닌 지종의 이름이에요. 제지사와 제품에 따라 두께가 달라요.";
-const NOTE_PFA_ONLY = "두께의 출처가 인쇄소 한 곳뿐이에요.";
-const NOTE_PFA_RATIO = "두께의 출처가 인쇄소 한 곳뿐이고, 평량에 일정한 수를 곱한 값과 같아 환산값일 수 있어요.";
-const NOTE_UNVERIFIED = "두께를 적은 출처를 확인하지 못했어요. 두께를 직접 입력해 주세요.";
+const NOTE_PFA_RATIO = "프파의 값은 평량에 일정한 수를 곱한 값과 같아 환산값일 수 있어요.";
+const NOTE_WHAFAC_ONLY = "두께의 출처가 와팩 종이갤러리 한 곳뿐이에요. 0.01 mm 단위로 줄인 참고값이에요.";
 
 const ART = 4;
 const RENDEZVOUS = 18;
@@ -241,7 +293,7 @@ function rendezvousWeights(): CatalogWeight[] {
   ];
 }
 
-export const PAPERS: CatalogPaper[] = [
+const LISTED: CatalogPaper[] = [
   // 일반지
   {
     id: "mojo-white",
@@ -309,12 +361,12 @@ export const PAPERS: CatalogPaper[] = [
   {
     id: "new-baeksang",
     name: "뉴백상지",
-    maker: null,
-    line: null,
+    maker: "한솔제지",
+    line: "뉴백상플러스",
     category: "general",
     aliases: ["뉴백상", "뉴백상플러스"],
-    note: "두께를 적은 출처를 확인하지 못했어요. 두께를 직접 입력하거나 백색모조지의 값을 참고해 주세요.",
-    weights: [],
+    note: "평량은 한솔제지 뉴백상플러스의 것이에요. 제지사는 평량만 공개하고 두께를 적은 출처가 없어 모두 추정값이에요.",
+    weights: [weight(80), weight(90), weight(100), weight(120), weight(150), weight(180), weight(220)],
   },
   {
     id: "newplus-white",
@@ -323,7 +375,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "뉴플러스",
     category: "general",
     aliases: ["뉴플러스", "new plus"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g과 90g은 두께를 확인하지 못했어요.",
+    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g과 90g은 두께를 적은 출처가 없어 추정값을 실었어요.",
     weights: [
       weight(70),
       weight(80, pfa(NEWPLUS, 81), value("sodaSpine", 80)),
@@ -339,7 +391,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "뉴플러스",
     category: "general",
     aliases: ["뉴플러스", "new plus"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g, 90g, 120g은 두께를 확인하지 못했어요.",
+    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g, 90g, 120g은 두께를 적은 출처가 없어 추정값을 실었어요.",
     weights: [
       weight(70),
       weight(80, pfa(NEWPLUS, 84), value("sodaSpine", 80)),
@@ -355,7 +407,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "하이플러스",
     category: "general",
     aliases: ["hi plus"],
-    note: "제지사는 평량만 공개해요. 두께를 직접 입력해 주세요.",
+    note: "제지사는 평량만 공개해요. 두께의 출처가 인쇄소 한 곳뿐이고, 120g은 추정값이에요.",
     weights: [weight(90), weight(100), weight(120)],
   },
 
@@ -509,8 +561,8 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "coated",
     aliases: ["듀오 매트", "duo matt"],
-    note: NOTE_UNVERIFIED,
-    weights: [],
+    note: "평량은 북토리의 용지 목록에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요.",
+    weights: [weight(120), weight(150), weight(180)],
   },
   {
     id: "matt-premium",
@@ -519,7 +571,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "Hi-Q 매트프리미엄",
     category: "coated",
     aliases: ["매트 프리미엄", "hi-q"],
-    note: "제지사는 평량만 공개해요. 두께를 직접 입력해 주세요.",
+    note: "제지사는 평량만 공개해요. 두께를 적은 출처가 없어 모두 추정값이에요.",
     weights: [weight(107), weight(132), weight(161)],
   },
   {
@@ -581,7 +633,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "랑데뷰",
     category: "fine",
     aliases: ["랑데부", "x white", "rendezvous"],
-    note: NOTE_UNVERIFIED,
+    note: `${NOTE_WHAFAC_ONLY} 와팩은 랑데뷰의 색을 나누지 않고 값을 하나로 실어요.`,
     weights: [],
   },
   {
@@ -591,7 +643,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "fine",
     aliases: ["montblanc"],
-    note: NOTE_PFA_ONLY,
+    note: "두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요.",
     weights: single(
       (um) => pfa(MONTBLANC, um),
       [
@@ -612,7 +664,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "fine",
     aliases: ["아르테", "arte"],
-    note: NOTE_PFA_ONLY,
+    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요.",
     weights: [
       ...single(
         (um) => pfa(ARTE, um),
@@ -636,7 +688,7 @@ export const PAPERS: CatalogPaper[] = [
     line: "앙상블E클래스",
     category: "fine",
     aliases: ["ensemble"],
-    note: NOTE_PFA_ONLY,
+    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요.",
     weights: single(
       (um) => pfa(ENSEMBLE, um),
       [
@@ -676,7 +728,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "fine",
     aliases: ["르노와르", "르누아르", "renoir"],
-    note: "인쇄소마다 평량과 두께가 맞지 않아 싣지 않았어요. 두께를 직접 입력해 주세요.",
+    note: "두께가 출처마다 많이 달라요. 소다프린트가 120g으로 적은 값은 다른 곳에 없는 평량이라 싣지 않았어요.",
     weights: [],
   },
   {
@@ -686,7 +738,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "fine",
     aliases: ["imagine"],
-    note: NOTE_UNVERIFIED,
+    note: NOTE_WHAFAC_ONLY,
     weights: [],
   },
   {
@@ -696,18 +748,18 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "fine",
     aliases: ["village"],
-    note: NOTE_UNVERIFIED,
+    note: `${NOTE_WHAFAC_ONLY} 120g은 와팩에도 두께가 없어 추정값을 실었어요.`,
     weights: [],
   },
   {
     id: "iris",
     name: "아이리스",
-    maker: null,
+    maker: "삼화페이퍼",
     line: null,
     category: "fine",
     aliases: ["iris"],
-    note: NOTE_UNVERIFIED,
-    weights: [],
+    note: "평량은 프린트올데이의 용지 안내에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요.",
+    weights: [weight(105), weight(130), weight(160), weight(210), weight(230)],
   },
 
   // 벌크지
@@ -736,7 +788,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "bulk",
     aliases: ["하이벌크", "hi bulk"],
-    note: NOTE_UNVERIFIED,
+    note: "제품이 아닌 지종의 이름이라 평량과 두께가 제품마다 달라요. 한솔제지의 제품은 매트프리미엄을 골라 주세요. 그 밖에는 두께를 직접 입력해 주세요.",
     weights: [],
   },
   {
@@ -794,7 +846,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "special",
     aliases: ["크라프트", "kraft"],
-    note: NOTE_UNVERIFIED,
+    note: `${NOTE_WHAFAC_ONLY} 두성종이의 크라프트지로 실은 값이며, 다른 회사의 크라프트지는 두께가 달라요.`,
     weights: [],
   },
   {
@@ -842,7 +894,7 @@ export const PAPERS: CatalogPaper[] = [
     line: null,
     category: "special",
     aliases: ["star dream", "stardream"],
-    note: NOTE_PFA_ONLY,
+    note: "와팩은 240g을 290~320 μm의 범위로 적어 그 값은 싣지 않았어요.",
     weights: single(
       (um) => pfa(STARDREAM, um),
       [
@@ -869,6 +921,286 @@ export const PAPERS: CatalogPaper[] = [
     ),
   },
 ];
+
+/** 용지별 표다. `용지: [[평량, 두께], …]`이며 두께의 단위는 마이크로미터다. */
+type Table = Record<string, [number, number][]>;
+
+/**
+ * 바른프린팅연구소의 책등 계산기가 쓰는 값이다. 계산기는 쪽수에 용지의 계수(쪽당 mm)를 곱한다.
+ * 한 장은 두 쪽이므로 계수에 2를 곱해 한 장의 두께로 옮기고 1 μm 단위로 반올림했다.
+ * 색을 나눈 용지는 색이 맞는 값만, 한 용지에 값이 둘인 평량(앙상블 130g)은 싣지 않았다.
+ */
+const BRPRINT: Table = {
+  "mojo-white": [
+    [70, 85],
+    [80, 92],
+    [100, 118],
+    [120, 135],
+    [150, 170],
+    [180, 207],
+  ],
+  "mojo-cream": [
+    [70, 85],
+    [80, 91],
+    [100, 113],
+  ],
+  "newplus-white": [
+    [80, 81],
+    [100, 101],
+  ],
+  "newplus-cream": [
+    [80, 79],
+    [100, 102],
+  ],
+  hiplus: [
+    [90, 95],
+    [100, 110],
+  ],
+  snow: [
+    [100, 88],
+    [120, 116],
+    [150, 145],
+    [180, 179],
+    [200, 200],
+  ],
+  art: [
+    [100, 83],
+    [120, 100],
+    [150, 123],
+    [180, 150],
+    [200, 192],
+  ],
+  "rendezvous-natural": [
+    [105, 128],
+    [130, 170],
+    [160, 222],
+    [190, 261],
+  ],
+  "rendezvous-ultra": [
+    [105, 135],
+    [130, 161],
+  ],
+  montblanc: [
+    [90, 121],
+    [100, 131],
+    [160, 207],
+  ],
+  arte: [
+    [105, 139],
+    [130, 185],
+    [160, 225],
+  ],
+  ensemble: [
+    [100, 146],
+    [160, 216],
+    [190, 263],
+    [210, 274],
+    [230, 337],
+  ],
+  renoir: [
+    [105, 149],
+    [130, 178],
+    [160, 224],
+    [190, 255],
+  ],
+  "green-light": [[100, 151]],
+};
+
+/**
+ * 와팩 종이갤러리가 용지마다 `평량[두께 mm]`로 적은 값이다. 범위로 적은 값과 두께를 비운 평량은 싣지 않았다.
+ * 제지사나 유통사의 값이 없는 고급지와 특수지에만 싣는다. 이미 실은 용지는 카탈로그에 있는 평량만 옮겼다.
+ */
+const RENDEZVOUS_WHAFAC: [number, number][] = [
+  [105, 130],
+  [130, 170],
+  [160, 210],
+  [190, 250],
+  [210, 270],
+  [240, 310],
+  [310, 410],
+];
+
+const WHAFAC: Table = {
+  "rendezvous-natural": RENDEZVOUS_WHAFAC,
+  "rendezvous-ultra": RENDEZVOUS_WHAFAC,
+  "rendezvous-x": RENDEZVOUS_WHAFAC,
+  montblanc: [
+    [90, 120],
+    [100, 140],
+    [130, 180],
+    [160, 230],
+    [190, 260],
+    [210, 290],
+    [240, 320],
+  ],
+  arte: [
+    [90, 110],
+    [105, 130],
+    [130, 170],
+    [160, 210],
+    [190, 250],
+    [210, 270],
+    [230, 300],
+    [310, 400],
+  ],
+  ensemble: [
+    [90, 120],
+    [100, 140],
+    [130, 170],
+    [160, 200],
+    [190, 240],
+    [210, 260],
+  ],
+  renoir: [
+    [105, 130],
+    [130, 180],
+    [160, 210],
+    [190, 260],
+    [210, 270],
+    [230, 310],
+  ],
+  imagine: [
+    [105, 160],
+    [130, 195],
+    [160, 225],
+    [190, 260],
+    [210, 295],
+    [230, 310],
+  ],
+  village: [
+    [150, 190],
+    [200, 250],
+    [240, 300],
+  ],
+  leathack: [
+    [110, 130],
+    [120, 140],
+    [150, 180],
+  ],
+  kraft: [
+    [110, 150],
+    [127, 160],
+    [150, 190],
+    [161, 240],
+    [175, 250],
+    [205, 280],
+    [225, 330],
+    [250, 350],
+    [275, 370],
+    [300, 420],
+    [337, 480],
+    [440, 620],
+    [469, 640],
+  ],
+  marshmallow: [
+    [105, 123],
+    [128, 150],
+    [157, 180],
+    [186, 211],
+    [209, 235],
+    [233, 255],
+    [262, 286],
+  ],
+  tintoretto: [
+    [200, 285],
+    [250, 350],
+    [300, 430],
+  ],
+  stardream: [[120, 140]],
+  majestic: [
+    [120, 150],
+    [200, 280],
+    [250, 290],
+  ],
+};
+
+const TABLES: { source: SourceId; table: Table }[] = [
+  { source: "brprint", table: BRPRINT },
+  { source: "whafac", table: WHAFAC },
+];
+
+/** 지종이 같은 용지의 같은 평량 값을 옮긴 추정값이다. 그 용지에 확인한 평량이 하나도 없을 때 쓴다. */
+function borrowed(um: number, kind: string, from: string): ThicknessValue {
+  return { source: "estimate", um, method: `같은 ${kind}인 ${from} ${um} μm)을 옮긴 값이에요.` };
+}
+
+/** 아이리스의 추정값이다. 러프글로스지이고 평량이 같은 아르떼의 값을 옮긴다. */
+function likeArte(um: number): ThicknessValue {
+  return borrowed(um, "러프글로스지", "아르떼의 같은 평량(프파");
+}
+
+/** 뉴백상지의 추정값이다. 백상지이고 평량이 같은 백색모조지의 값을 옮긴다. */
+function likeMojo(um: number): ThicknessValue {
+  return borrowed(um, "백상지", "백색모조지의 같은 평량(프파");
+}
+
+/** 듀오매트의 추정값이다. 북토리가 스노우지로 분류한 용지라 평량이 같은 스노우지의 값을 옮긴다. */
+function likeSnow(um: number): ThicknessValue {
+  return borrowed(um, "매트 코팅지", "스노우지의 같은 평량(무림페이퍼");
+}
+
+/**
+ * 매트프리미엄의 추정값이다. 평량 107, 132, 161g이 일반 매트지 120, 150, 180g의 약 0.89배다.
+ * 평량을 낮추고 두께를 지킨 하이벌크지로 보고 그 평량의 스노우지 값을 옮긴다. 이 대응을 적은 출처는 없다.
+ */
+function bulkyMatt(gsm: number, um: number): ThicknessValue {
+  return {
+    source: "estimate",
+    um,
+    method: `평량을 낮추고 두께를 지킨 하이벌크지로 보고 스노우지 ${gsm}g의 값(무림페이퍼 ${um} μm)을 옮긴 값이에요.`,
+  };
+}
+
+/**
+ * 두께를 적은 출처가 없는 평량의 추정값이다. `[용지, 평량, 값]`이다.
+ * 같은 용지에 확인한 평량이 있으면 그 값에서 구하고, 없으면 지종이 같은 용지의 값을 옮긴다.
+ */
+const ESTIMATES: [string, number, ThicknessValue][] = [
+  ["newplus-white", 70, scaled(70, { gsm: 80, um: 81 }, "프파")],
+  ["newplus-white", 90, between(90, { gsm: 80, um: 81 }, { gsm: 100, um: 101 }, "프파")],
+  ["newplus-cream", 70, scaled(70, { gsm: 80, um: 84 }, "프파")],
+  ["newplus-cream", 90, between(90, { gsm: 80, um: 84 }, { gsm: 100, um: 108 }, "프파")],
+  ["newplus-cream", 120, scaled(120, { gsm: 100, um: 108 }, "프파")],
+  ["hiplus", 120, scaled(120, { gsm: 100, um: 110 }, "바른프린팅연구소")],
+  ["village", 120, scaled(120, { gsm: 150, um: 190 }, "와팩")],
+  ["new-baeksang", 80, likeMojo(95)],
+  ["new-baeksang", 90, likeMojo(100)],
+  ["new-baeksang", 100, likeMojo(115)],
+  ["new-baeksang", 120, likeMojo(135)],
+  ["new-baeksang", 150, likeMojo(162)],
+  ["new-baeksang", 180, likeMojo(195)],
+  ["new-baeksang", 220, likeMojo(240)],
+  ["duomatt", 120, likeSnow(108)],
+  ["duomatt", 150, likeSnow(140)],
+  ["duomatt", 180, likeSnow(176)],
+  ["matt-premium", 107, bulkyMatt(120, 108)],
+  ["matt-premium", 132, bulkyMatt(150, 140)],
+  ["matt-premium", 161, bulkyMatt(180, 176)],
+  ["iris", 105, likeArte(149)],
+  ["iris", 130, likeArte(183)],
+  ["iris", 160, likeArte(223)],
+  ["iris", 210, likeArte(286)],
+  ["iris", 230, likeArte(312)],
+];
+
+/** 표와 추정값을 용지의 평량에 붙인다. 용지에 없던 평량은 더하고 가벼운 것부터 놓는다. */
+function withTables(paper: CatalogPaper): CatalogPaper {
+  const extra: [number, ThicknessValue][] = [
+    ...TABLES.flatMap(({ source, table }) =>
+      (table[paper.id] ?? []).map(([gsm, um]): [number, ThicknessValue] => [gsm, { source, um }]),
+    ),
+    ...ESTIMATES.filter(([id]) => id === paper.id).map(([, gsm, entry]): [number, ThicknessValue] => [gsm, entry]),
+  ];
+  if (extra.length === 0) return paper;
+  const weights = new Map(paper.weights.map((item) => [item.gsm, [...item.values]]));
+  for (const [gsm, entry] of extra) weights.set(gsm, [...(weights.get(gsm) ?? []), entry]);
+  return {
+    ...paper,
+    weights: [...weights].sort(([a], [b]) => a - b).map(([gsm, values]) => ({ gsm, values })),
+  };
+}
+
+export const PAPERS: CatalogPaper[] = LISTED.map(withTables);
 
 const PAPER_BY_ID = new Map(PAPERS.map((paper) => [paper.id, paper]));
 
@@ -919,6 +1251,7 @@ export function basisCoverage(basis: PrinterBasis): number {
 /** 기본값으로 고른 까닭이다. 화면과 기록에 보인다. */
 export function defaultReason(entry: ThicknessValue, basis: PrinterBasis | null = null): string {
   const source = sourceOf(entry.source);
+  if (source.kind === "estimate") return "두께를 적은 출처가 없어 추정값을 써요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.";
   if (basis) {
     return basis.sources.includes(entry.source)
       ? `기준으로 고른 ${basis.name}의 값이라 기본값으로 써요.`
@@ -930,23 +1263,36 @@ export function defaultReason(entry: ThicknessValue, basis: PrinterBasis | null 
 }
 
 /** 평량의 두께를 얼마나 확인했는지다. */
-export type WeightStatus = "official" | "printer" | "doubt" | "none";
+export type WeightStatus = "official" | "printer" | "estimate" | "doubt" | "none";
 
-export function weightStatus(item: CatalogWeight): WeightStatus {
-  const chosen = defaultValue(item);
+export function weightStatus(item: CatalogWeight, basis: PrinterBasis | null = null): WeightStatus {
+  const chosen = defaultValue(item, basis);
   if (!chosen) return item.values.length > 0 ? "doubt" : "none";
-  return sourceOf(chosen.source).kind === "printer" ? "printer" : "official";
+  const kind = sourceOf(chosen.source).kind;
+  return kind === "estimate" || kind === "printer" ? kind : "official";
 }
 
-/** 출처들이 낸 두께의 범위다. 의심스러운 값은 뺀다. 값이 없으면 `null`이다. */
+/** 추정값인지 본다. */
+export function isEstimate(entry: ThicknessValue): boolean {
+  return sourceOf(entry.source).kind === "estimate";
+}
+
+/** 출처가 낸 값만 고른다. 추정값은 뺀다. */
+export function sourcedValues(item: CatalogWeight): ThicknessValue[] {
+  return item.values.filter((entry) => !isEstimate(entry));
+}
+
+/** 출처들이 낸 두께의 범위다. 의심스러운 값과 추정값은 뺀다. 값이 없으면 `null`이다. */
 export function thicknessRange(item: CatalogWeight): { min: number; max: number } | null {
-  const values = item.values.filter((entry) => !entry.doubt).map((entry) => entry.um);
+  const values = sourcedValues(item)
+    .filter((entry) => !entry.doubt)
+    .map((entry) => entry.um);
   if (values.length === 0) return null;
   return { min: Math.min(...values), max: Math.max(...values) };
 }
 
-/** 값을 확인한 주소다. */
-export function valueUrl(entry: ThicknessValue): string {
+/** 값을 확인한 주소다. 추정값은 `null`이다. */
+export function valueUrl(entry: ThicknessValue): string | null {
   return entry.url ?? sourceOf(entry.source).url;
 }
 

@@ -12,11 +12,13 @@ import {
   findPaper,
   findPrinter,
   findWeight,
+  isEstimate,
   orderedValues,
   PAPERS,
   PRINTERS,
   type PrinterBasis,
   searchPapers,
+  sourcedValues,
   SOURCES,
   sourceOf,
   thicknessRange,
@@ -58,10 +60,14 @@ describe("카탈로그의 짜임", () => {
     for (const item of PAPERS) expect(known.has(item.category), item.name).toBe(true);
   });
 
-  it("출처의 id가 겹치지 않고 주소가 https다", () => {
+  it("출처의 id가 겹치지 않고 주소가 https다. 추정값만 주소가 없다", () => {
     const ids = SOURCES.map((source) => source.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const source of SOURCES) expect(source.url, source.name).toMatch(/^https:\/\//);
+    for (const source of SOURCES) {
+      if (source.kind === "estimate") expect(source.url).toBeNull();
+      else expect(source.url, source.name).toMatch(/^https:\/\//);
+    }
+    expect(SOURCES.filter((source) => source.kind === "estimate").map((source) => source.id)).toEqual(["estimate"]);
   });
 
   it("평량이 가벼운 것부터 놓이고 겹치지 않는다", () => {
@@ -81,10 +87,19 @@ describe("카탈로그의 짜임", () => {
     }
   });
 
-  it("값마다 확인한 주소가 있다", () => {
+  it("출처의 값마다 확인한 주소가 있고, 추정값마다 추정한 방법이 있다", () => {
     for (const item of PAPERS) {
       for (const entry of item.weights) {
-        for (const one of entry.values) expect(valueUrl(one), `${item.name} ${entry.gsm}g`).toMatch(/^https:\/\//);
+        for (const one of entry.values) {
+          const where = `${item.name} ${entry.gsm}g`;
+          if (isEstimate(one)) {
+            expect(valueUrl(one), where).toBeNull();
+            expect(one.method, where).toMatch(/값이에요\.$/);
+          } else {
+            expect(valueUrl(one), where).toMatch(/^https:\/\//);
+            expect(one.method, where).toBeUndefined();
+          }
+        }
       }
     }
   });
@@ -180,20 +195,19 @@ describe("기본값", () => {
     expect(standard("snow", 350)).toBe(380);
   });
 
-  it("두께를 확인하지 못한 평량은 기본값이 없다", () => {
-    expect(standard("newplus-white", 70)).toBeNull();
-    expect(standard("newplus-white", 90)).toBeNull();
-    expect(standard("newplus-cream", 120)).toBeNull();
-    expect(standard("hiplus", 100)).toBeNull();
-    expect(standard("matt-premium", 132)).toBeNull();
-  });
-
-  it("의심스러운 값만 있으면 기본값으로 쓰지 않는다", () => {
+  it("의심스러운 값은 기본값으로 쓰지 않고 다른 출처의 값을 쓴다", () => {
     const item = findWeight(paper("arte"), 310);
-    expect(item?.values).toHaveLength(1);
-    expect(item && defaultValue(item)).toBeNull();
-    expect(item && weightStatus(item)).toBe("doubt");
-    expect(item && thicknessRange(item)).toBeNull();
+    expect(item && orderedValues(item).map((one) => [one.source, one.um, one.doubt !== undefined])).toEqual([
+      ["whafac", 400, false],
+      ["pfa", 340, true],
+    ]);
+    expect(item && defaultValue(item)?.um).toBe(400);
+    expect(item && thicknessRange(item)).toEqual({ min: 400, max: 400 });
+    // 의심스러운 값뿐이면 기본값이 없다.
+    const doubtful = { gsm: 310, values: item!.values.filter((one) => one.doubt) };
+    expect(defaultValue(doubtful)).toBeNull();
+    expect(weightStatus(doubtful)).toBe("doubt");
+    expect(thicknessRange(doubtful)).toBeNull();
   });
 
   it("출처마다 다른 값을 모두 남긴다", () => {
@@ -202,19 +216,44 @@ describe("기본값", () => {
       ["pfa", 101],
       ["sodaSpine", 95],
       ["printallday", 100],
+      ["brprint", 101],
     ]);
     expect(item && thicknessRange(item)).toEqual({ min: 95, max: 101 });
+  });
+
+  it("용지별 표로 낸 출처의 값을 평량에 붙인다", () => {
+    // 바른프린팅연구소의 계수(쪽당 mm)에 2를 곱한 값이다.
+    expect(standard("hiplus", 90)).toBe(95);
+    expect(standard("hiplus", 100)).toBe(110);
+    expect(standard("renoir", 105)).toBe(149);
+    // 그 인쇄소에 없는 평량은 와팩의 값이다.
+    expect(standard("renoir", 210)).toBe(270);
+    expect(standard("rendezvous-x", 105)).toBe(130);
+    expect(standard("imagine", 130)).toBe(195);
+    expect(standard("village", 150)).toBe(190);
+    expect(standard("kraft", 110)).toBe(150);
+    // 이미 값이 있던 평량의 기본값은 바뀌지 않는다.
+    expect(standard("rendezvous-natural", 105)).toBe(147);
+    expect(standard("ensemble", 230)).toBe(318);
+    const item = findWeight(paper("rendezvous-natural"), 105);
+    expect(item && orderedValues(item).map((one) => [one.source, one.um])).toEqual([
+      ["pfa", 147],
+      ["sodaSpine", 143],
+      ["brprint", 128],
+      ["whafac", 130],
+    ]);
   });
 
   it("고른 까닭과 확인 상태를 알려 준다", () => {
     const art = findWeight(paper("art"), 100);
     const nouveau = findWeight(paper("vent-nouveau"), 122);
     const mojo = findWeight(paper("mojo-white"), 80);
-    const empty = findWeight(paper("hiplus"), 90);
+    const guessed = findWeight(paper("iris"), 105);
     expect(art && weightStatus(art)).toBe("official");
     expect(nouveau && weightStatus(nouveau)).toBe("official");
     expect(mojo && weightStatus(mojo)).toBe("printer");
-    expect(empty && weightStatus(empty)).toBe("none");
+    expect(guessed && weightStatus(guessed)).toBe("estimate");
+    expect(weightStatus({ gsm: 100, values: [] })).toBe("none");
     const reasons = [art, nouveau, mojo].map((item) => {
       const chosen = item && defaultValue(item);
       return chosen ? defaultReason(chosen) : null;
@@ -287,22 +326,12 @@ describe("실은 용지", () => {
     const unverified = PAPERS.filter((item) => item.weights.every((entry) => defaultValue(entry) === null));
     expect({ weights, values, empty, unverified: unverified.map((item) => item.name) }).toMatchInlineSnapshot(`
       {
-        "empty": 11,
+        "empty": 0,
         "unverified": [
-          "뉴백상지",
-          "하이플러스",
-          "듀오매트",
-          "매트프리미엄",
-          "랑데뷰 엑스화이트",
-          "르느와르",
-          "이매진",
-          "빌리지",
-          "아이리스",
           "하이벌크 매트지",
-          "크라프트지",
         ],
-        "values": 228,
-        "weights": 130,
+        "values": 387,
+        "weights": 181,
       }
     `);
   });
@@ -388,7 +417,14 @@ describe("기준 인쇄소", () => {
   });
 
   it("의심스러운 값은 고른 인쇄소의 값이어도 기본값으로 쓰지 않는다", () => {
-    expect(under("pfa", "arte", 310)).toBeNull();
+    expect(under("pfa", "arte", 310)).toEqual([400, "whafac"]);
+  });
+
+  it("바른프린팅연구소는 계산기가 여유를 더하지 않아 보정이 0이다", () => {
+    expect(printer("brprint").allowanceMm).toBe(0);
+    expect(under("brprint", "mojo-white", 80)).toEqual([92, "brprint"]);
+    expect(under("brprint", "snow", 100)).toEqual([88, "brprint"]);
+    expect(under("brprint", "mojo-white", 90)).toEqual([100, "pfa"]);
   });
 
   it("두께를 낸 평량의 수를 센다", () => {
@@ -398,5 +434,78 @@ describe("기준 인쇄소", () => {
     const soda = basisCoverage(printer("sodaprint"));
     expect(soda).toBeGreaterThanOrEqual(27);
     expect(soda).toBeLessThanOrEqual(27 + 24);
+  });
+});
+
+describe("추정값", () => {
+  /** 용지와 평량의 추정값이다. 없으면 `null`이다. */
+  function guess(id: string, gsm: number): number | null {
+    const item = findWeight(paper(id), gsm);
+    if (!item) throw new Error(`평량 없음: ${id} ${gsm}`);
+    return item.values.find(isEstimate)?.um ?? null;
+  }
+
+  it("믿을 수 있는 출처의 값이 있는 평량에는 추정값을 싣지 않는다", () => {
+    for (const item of PAPERS) {
+      for (const entry of item.weights) {
+        const guessed = entry.values.filter(isEstimate);
+        expect(guessed.length, `${item.name} ${entry.gsm}g`).toBeLessThanOrEqual(1);
+        if (guessed.length === 1) {
+          expect(sourcedValues(entry).filter((one) => !one.doubt), `${item.name} ${entry.gsm}g`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("확인한 두 평량 사이는 평량에 맞추어 잇는다", () => {
+    // 프파의 80g 81 μm와 100g 101 μm 사이다.
+    expect(guess("newplus-white", 90)).toBe(91);
+    // 프파의 80g 84 μm와 100g 108 μm 사이다.
+    expect(guess("newplus-cream", 90)).toBe(96);
+  });
+
+  it("확인한 평량의 바깥은 가장 가까운 평량에 비례해 옮긴다", () => {
+    expect(guess("newplus-white", 70)).toBe(Math.round((81 * 70) / 80));
+    expect(guess("newplus-cream", 70)).toBe(Math.round((84 * 70) / 80));
+    expect(guess("newplus-cream", 120)).toBe(Math.round((108 * 120) / 100));
+    expect(guess("hiplus", 120)).toBe(132);
+    expect(guess("village", 120)).toBe(152);
+  });
+
+  it("추정의 근거로 든 값이 카탈로그에 있다", () => {
+    expect(standard("newplus-white", 80)).toBe(81);
+    expect(standard("newplus-white", 100)).toBe(101);
+    expect(standard("newplus-cream", 80)).toBe(84);
+    expect(standard("newplus-cream", 100)).toBe(108);
+    expect(standard("hiplus", 100)).toBe(110);
+    expect(standard("village", 150)).toBe(190);
+    // 아이리스는 평량이 같은 아르떼의 프파 값을 옮긴다.
+    for (const gsm of [105, 130, 160, 210, 230]) expect(guess("iris", gsm)).toBe(standard("arte", gsm));
+    // 뉴백상지는 백색모조지의 프파 값, 듀오매트는 스노우지의 제지사 값을 옮긴다.
+    for (const gsm of [80, 90, 100, 120, 150, 180, 220]) expect(guess("new-baeksang", gsm)).toBe(standard("mojo-white", gsm));
+    for (const gsm of [120, 150, 180]) expect(guess("duomatt", gsm)).toBe(standard("snow", gsm));
+    // 매트프리미엄은 평량이 약 0.89배인 스노우지의 값을 옮긴다.
+    for (const [gsm, like] of [
+      [107, 120],
+      [132, 150],
+      [161, 180],
+    ]) {
+      expect(guess("matt-premium", gsm)).toBe(standard("snow", like));
+      expect(Math.abs(gsm / like - 0.89)).toBeLessThan(0.015);
+    }
+  });
+
+  it("다른 값이 없을 때만 기본값이 되고 추정값이라고 알린다", () => {
+    const item = findWeight(paper("newplus-white"), 90)!;
+    const chosen = defaultValue(item)!;
+    expect(isEstimate(chosen)).toBe(true);
+    expect(sourceOf(chosen.source).name).toBe("추정값");
+    expect(defaultReason(chosen)).toContain("추정값");
+    expect(defaultReason(chosen, findPrinter("pfa"))).toContain("추정값");
+    expect(weightStatus(item)).toBe("estimate");
+    expect(thicknessRange(item)).toBeNull();
+    expect(sourcedValues(item)).toEqual([]);
+    // 추정값은 어느 인쇄소의 값도 아니다.
+    for (const one of PRINTERS) expect(basisValue(item, one)).toBeNull();
   });
 });
