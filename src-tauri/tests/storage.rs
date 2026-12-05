@@ -242,6 +242,112 @@ fn 글꼴_열을_더해도_기존_메모와_버전_기록과_창_상태가_남�
     storage.shutdown();
 }
 
+/// 일곱 번째 마이그레이션까지 적용된 DB를 만든다. 캘린더가 생기기 전의 형식이다.
+fn version_7_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_6_db(path);
+    conn.execute_batch(include_str!("../migrations/0007_note_font.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (7, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 캘린더를_더하면_기존_메모는_그대로이고_마감일_문단이_색인에_채워진다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_7_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, custom_color, folder_id, font_family) VALUES
+            ('a', '출간 준비', '{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"p1","checked":false,"due":"2026-12-18"},"content":[{"type":"text","text":"콘텐츠 정리"}]},
+                {"type":"paragraph","attrs":{"id":"p2","checked":true,"due":"2026-12-07"},"content":[{"type":"text","text":"자료 정리"}]},
+                {"type":"paragraph","attrs":{"id":"p3","checked":false,"due":null},"content":[{"type":"text","text":"마감일 없음"}]},
+                {"type":"paragraph","attrs":{"checked":false,"due":"2026-12-09"},"content":[{"type":"text","text":"식별자 없음"}]}]}', 4, 't', 'u', 1, 'sage', 'custom2', 'f', '나눔고딕'),
+            ('b', '빈 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 0, 't', 'u', 0, 'lavender', NULL, NULL, NULL);
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, deleted_at) VALUES
+            ('c', '휴지통', '{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"p9","checked":false,"due":"2026-12-20"},"content":[{"type":"text","text":"지운 메모의 할 일"}]}]}', 2, 't', 'u', 'd');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '출간 준비', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);
+           INSERT INTO settings (key, value) VALUES ('taskbar', '{"note":true,"grouping":"kind"}');"#,
+    )
+    .unwrap();
+    let doc_before: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 3);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    assert_eq!(count("settings"), 1);
+    // 일정과 위젯 창은 비어 있고, 색인에는 식별자와 마감일이 있는 문단만 들어간다. 휴지통의 메모도 색인한다.
+    assert_eq!(count("events"), 0);
+    assert_eq!(count("event_exceptions"), 0);
+    assert_eq!(count("widget_windows"), 0);
+    assert_eq!(count("note_tasks"), 3);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    // 문서는 바꾸지 않는다.
+    let doc_after: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(doc_after, doc_before);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    assert_eq!(note.revision, 4);
+    assert_eq!(note.updated_at, "u");
+    assert_eq!(note.color, "custom2");
+    assert_eq!(note.font_family.as_deref(), Some("나눔고딕"));
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.favorite);
+    assert_eq!(storage.count_notes().unwrap().trash, 1);
+
+    // 휴지통에 없는 메모의 할 일만 캘린더에 보인다.
+    let items = storage.list_calendar("2026-12-01", "2026-12-31").unwrap();
+    let found: Vec<_> = items
+        .iter()
+        .map(|item| (item.date.as_str(), item.title.as_str(), item.done))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("2026-12-07", "자료 정리", Some(true)),
+            ("2026-12-18", "콘텐츠 정리", Some(false)),
+        ]
+    );
+    assert_eq!(items[0].color, "custom2");
+
+    // 휴지통에서 되돌리면 그 메모의 할 일도 보인다.
+    block_on(storage.restore_note("c".into())).unwrap();
+    assert_eq!(
+        storage
+            .list_calendar("2026-12-01", "2026-12-31")
+            .unwrap()
+            .len(),
+        3
+    );
+    storage.shutdown();
+}
+
 #[test]
 fn 메모의_글꼴은_메모마다_따로_저장되고_다시_열어도_남는다() {
     let (_dir, path) = temp_db();
@@ -514,6 +620,18 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
         .unwrap();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
+
+    // 목록이 읽지 않은 메모도 한 건의 요약으로 조회할 수 있다. 목록의 항목과 같은 값이다.
+    assert_eq!(storage.get_note_summary(&second.id).unwrap(), limited[0]);
+    assert!(matches!(
+        storage.get_note_summary("없는 메모"),
+        Err(StorageError::NotFound)
+    ));
+    block_on(storage.trash_note(second.id.clone())).unwrap();
+    assert!(matches!(
+        storage.get_note_summary(&second.id),
+        Err(StorageError::NotFound)
+    ));
 
     storage.shutdown();
 }

@@ -1,7 +1,7 @@
 //! 작업 표시줄 알림 영역(숨겨진 아이콘)의 아이콘과 메뉴다.
 //!
 //! 메모 창은 작업 표시줄에 나오지 않으므로, 메모 창만 띄워 둔 동안에도 알림 영역에서 메모 관리 창을 열고,
-//! 새 메모를 띄우고, 앱을 끝낼 수 있게 한다. 창을 모두 닫으면 앱은 지금처럼 끝나며 아이콘도 사라진다.
+//! 새 메모와 캘린더 위젯을 띄우고, 앱을 끝낼 수 있게 한다. 창을 모두 닫으면 앱은 지금처럼 끝나며 아이콘도 사라진다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,6 +14,7 @@ use crate::storage::Storage;
 
 const MENU_OPEN: &str = "open";
 const MENU_NEW_NOTE: &str = "new-note";
+const MENU_CALENDAR: &str = "calendar";
 const MENU_QUIT: &str = "quit";
 
 /// 알림 영역의 "종료"로 앱을 끝내는 중인지 여부다.
@@ -37,6 +38,7 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
         &[
             &MenuItem::with_id(app, MENU_OPEN, "pangnote 열기", true, None::<&str>)?,
             &MenuItem::with_id(app, MENU_NEW_NOTE, "새 메모", true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_CALENDAR, "캘린더 위젯", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, MENU_QUIT, "종료", true, None::<&str>)?,
         ],
@@ -73,6 +75,12 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             let _ = commands::show_main_window(app);
         }
         MENU_NEW_NOTE => open_new_note(app),
+        MENU_CALENDAR => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = commands::show_calendar_widget(&app).await;
+            });
+        }
         MENU_QUIT => quit(app),
         _ => {}
     }

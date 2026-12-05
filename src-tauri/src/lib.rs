@@ -30,6 +30,7 @@ macro_rules! app_commands {
         tauri::generate_handler![
             commands::create_note,
             commands::get_note,
+            commands::get_note_summary,
             commands::list_notes,
             commands::set_note_folder,
             commands::list_folders,
@@ -62,6 +63,11 @@ macro_rules! app_commands {
             commands::save_note_window_geometry,
             commands::mark_note_window_closed,
             commands::open_main_window,
+            commands::open_calendar_widget,
+            commands::widget_window_state,
+            commands::set_widget_window_pinned,
+            commands::save_widget_window_geometry,
+            commands::mark_widget_window_closed,
             commands::open_link,
             commands::pick_link_path,
             commands::get_setting,
@@ -69,6 +75,12 @@ macro_rules! app_commands {
             commands::get_taskbar_policy,
             commands::set_taskbar_policy,
             commands::set_taskbar_icon,
+            commands::list_calendar,
+            commands::get_event,
+            commands::create_event,
+            commands::update_event,
+            commands::delete_event,
+            commands::change_task,
             $($extra),*
         ]
     };
@@ -112,11 +124,18 @@ pub fn run() {
                     .is_ok()
                 })
                 .count();
+            // 지난 실행에서 닫지 않은 캘린더 위젯을 다시 연다.
+            let widget_restored = storage
+                .get_widget_window(storage::CALENDAR_WIDGET)
+                .is_ok_and(|state| {
+                    state.is_open
+                        && commands::open_calendar_widget_for(app.handle(), &state).is_ok()
+                });
 
             if !autostarted {
                 commands::show_main_window(app.handle())?;
-            } else if restored == 0 {
-                // 띄워 둔 메모가 없으면 보여 줄 창이 없으므로 종료한다.
+            } else if restored == 0 && !widget_restored {
+                // 띄워 둔 메모와 위젯이 없으면 보여 줄 창이 없으므로 종료한다.
                 app.handle().exit(0);
             }
 

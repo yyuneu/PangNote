@@ -1,5 +1,6 @@
 <script lang="ts">
   import Calendar from "@lucide/svelte/icons/calendar";
+  import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -31,7 +32,7 @@
     oncolorfolder,
     ondeletefolder,
   }: {
-    /** 선택된 보기다. 폴더는 `folder:{id}` 형식이다. */
+    /** 선택된 보기다. 폴더는 `folder:{id}` 형식이고 캘린더는 `calendar`다. */
     selected: string;
     counts: NoteCounts;
     folders: Folder[];
@@ -46,11 +47,12 @@
     ondeletefolder: (folder: Folder) => void;
   } = $props();
 
-  /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. */
+  /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. 캘린더는 메모 목록이 아닌 화면이다. */
   const VIEWS = [
     { id: "all", label: "모든 메모", icon: NotepadText, count: true },
     { id: "tasks", label: "할 일", icon: CircleCheck, count: true },
     { id: "scheduled", label: "예정된 항목", icon: Calendar, count: true },
+    { id: "calendar", label: "캘린더", icon: CalendarDays, count: false },
     { id: "favorites", label: "즐겨찾기", icon: Star, count: false },
     { id: "trash", label: "휴지통", icon: Trash2, count: false },
   ] as const;
@@ -180,6 +182,7 @@
     <div class="view-list" data-help="views">
       {#each VIEWS as item, index (item.id)}
         {@const Icon = item.icon}
+        {@const count = item.count ? counts[item.id] : 0}
         <button
           type="button"
           class="item view"
@@ -192,11 +195,11 @@
             <Icon size={18} />
             <span class="label">{item.label}</span>
           </span>
-          {#if item.count && counts[item.id] > 0}
+          {#if count > 0}
             <!-- 개수가 바뀌면 배지가 통통 튄다. -->
             <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
-              {#key counts[item.id]}
-                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{counts[item.id]}</span>
+              {#key count}
+                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{count}</span>
               {/key}
             </span>
           {/if}

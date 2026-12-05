@@ -10,6 +10,7 @@ export interface DragRegionOptions {
 
 /**
  * 요소의 빈 곳을 끌어 창을 옮길 수 있게 한다. 요소 안의 버튼은 끌기에서 제외한다.
+ * 요소 안에 뜨는 판처럼 끌어서 쓰는 것이 있는 곳은 `data-no-drag`를 붙여 제외한다.
  *
  * Tauri의 `data-tauri-drag-region`은 누르는 즉시 창 끌기를 시작한다. 이 방식에서는 두 번 눌러
  * 최대화했다가 되돌린 뒤부터 끌기가 동작하지 않는 것을 확인했다. 여기에서는 누른 채로 실제로
@@ -20,7 +21,7 @@ export function dragRegion(node: HTMLElement, options: DragRegionOptions = {}) {
   let start: { x: number; y: number } | null = null;
 
   function isHandle(event: MouseEvent): boolean {
-    return event.target instanceof Element && event.target.closest("button, input, a") === null;
+    return event.target instanceof Element && event.target.closest("button, input, a, [data-no-drag]") === null;
   }
 
   function onMouseDown(event: MouseEvent): void {

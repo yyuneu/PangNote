@@ -1,7 +1,7 @@
 /**
- * 아이콘의 모양과 색이다. 앱 아이콘, 메모 창 아이콘, 알림 영역 아이콘을 층(layer)의 목록으로 만든다.
+ * 아이콘의 모양과 색이다. 앱 아이콘, 메모 창 아이콘, 캘린더 위젯 아이콘, 알림 영역 아이콘을 층(layer)의 목록으로 만든다.
  *
- * 모양은 저장소 소유자가 준 SVG(`main.svg`, `sticky.svg`, `tray.svg`)의 경로를 그대로 쓰고 색만 바꾼다.
+ * 모양은 저장소 소유자가 준 SVG(`main.svg`, `sticky.svg`, `calendar.svg`, `tray.svg`)의 경로를 그대로 쓰고 색만 바꾼다.
  * 층마다 색을 따로 정하므로(배경, 본체, 접힌 모서리, 선) 색이나 크기별 그림 파일이 필요 없다.
  * 같은 목록을 화면의 SVG(`IconArt.svelte`)와 창 아이콘(`icons.ts`)이 함께 쓴다.
  */
@@ -38,6 +38,17 @@ const NOTE = {
   paper: "M42 18 H214 Q238 18 238 42 V171 L171 238 H42 Q18 238 18 214 V42 Q18 18 42 18 Z",
   fold: "M171 238 V187 Q171 171 187 171 H238 Z",
   lines: "M60 79 H196 M60 116 H167",
+};
+
+/** 캘린더 위젯 아이콘이다. 원본의 둥근 사각형은 같은 모양의 경로로 옮겼다. */
+const CALENDAR = {
+  background: "M67 12 H189 A55 55 0 0 1 244 67 V189 A55 55 0 0 1 189 244 H67 A55 55 0 0 1 12 189 V67 A55 55 0 0 1 67 12 Z",
+  page: "M63 92 H193 A14 14 0 0 1 207 106 V167 L171 202 H63 A14 14 0 0 1 49 188 V106 A14 14 0 0 1 63 92 Z",
+  header: "M49 79 A16 16 0 0 1 65 63 H191 A16 16 0 0 1 207 79 V110 H49 Z",
+  rings:
+    "M88.5 49 A6.5 6.5 0 0 1 95 55.5 V81.5 A6.5 6.5 0 0 1 82 81.5 V55.5 A6.5 6.5 0 0 1 88.5 49 Z M167.5 49 A6.5 6.5 0 0 1 174 55.5 V81.5 A6.5 6.5 0 0 1 161 81.5 V55.5 A6.5 6.5 0 0 1 167.5 49 Z",
+  fold: "M171 202 V179 A12 12 0 0 1 183 167 H207 Z",
+  lines: "M81 136 H160 M81 160 H135",
 };
 
 const TRAY =
@@ -81,6 +92,29 @@ export function noteArt(background: string, accent: string): IconLayer[] {
 export function noteKindArt(settings: ThemeSettings): IconLayer[] {
   const accent = settings.app ? appTokens(settings.app)["--pn-accent"] : MAIN_ACCENT;
   return noteArt(mix(accent, "#ffffff", 0.55), accent);
+}
+
+/** 캘린더 위젯 아이콘이다. 앱 색을 바꾸지 않았으면 원래 색으로, 바꿨으면 그 강조색으로 만든다. */
+export function calendarArt(settings: ThemeSettings): IconLayer[] {
+  if (!settings.app) {
+    return [
+      { d: CALENDAR.background, paint: "#dccff7" },
+      { d: CALENDAR.page, paint: "#ffffff" },
+      { d: CALENDAR.header, paint: "#855cc7" },
+      { d: CALENDAR.rings, paint: "#ffffff" },
+      { d: CALENDAR.fold, paint: "#e8dbfa" },
+      { d: CALENDAR.lines, paint: "#ba9bea", stroke: 12 },
+    ];
+  }
+  const accent = appTokens(settings.app)["--pn-accent"];
+  return [
+    { d: CALENDAR.background, paint: mix(accent, "#ffffff", 0.62) },
+    { d: CALENDAR.page, paint: "#ffffff" },
+    { d: CALENDAR.header, paint: accent },
+    { d: CALENDAR.rings, paint: "#ffffff" },
+    { d: CALENDAR.fold, paint: mix(accent, "#ffffff", 0.72) },
+    { d: CALENDAR.lines, paint: mix(accent, "#ffffff", 0.4), stroke: 12 },
+  ];
 }
 
 /** 알림 영역 아이콘이다. 한 가지 색으로 그린다. */

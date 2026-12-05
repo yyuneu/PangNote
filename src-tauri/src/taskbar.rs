@@ -1,4 +1,4 @@
-//! 위젯 창(독립 메모 창)이 작업 표시줄에 나오는지와 어떻게 묶이는지를 정한다.
+//! 위젯 창(독립 메모 창, 캘린더 위젯)이 작업 표시줄에 나오는지와 어떻게 묶이는지를 정한다.
 //!
 //! Windows는 앱 사용자 모델 ID(AppUserModelID)가 같은 창을 작업 표시줄에서 한 단추로 묶는다.
 //! 창에 이 값을 따로 주지 않으면 프로세스의 값을 쓰므로 메모 관리 창과 같은 묶음에 든다.
@@ -19,6 +19,8 @@ use crate::storage::Storage;
 pub const SETTING_KEY: &str = "taskbar";
 /// 독립 메모 창의 종류 이름이다. 앱 사용자 모델 ID의 일부가 된다.
 pub const NOTE_KIND: &str = "note";
+/// 캘린더 위젯의 종류 이름이다.
+pub const CALENDAR_KIND: &str = "calendar";
 /// 앱 사용자 모델 ID의 최대 길이다. Windows의 제한이다.
 const MAX_APP_ID_CHARS: usize = 128;
 /// 큰 아이콘 한 변의 최대 크기다. 이보다 큰 그림은 받지 않는다.
@@ -43,6 +45,8 @@ pub enum Grouping {
 pub struct TaskbarPolicy {
     /// 독립 메모 창을 작업 표시줄에 표시하는지 여부다. 기본은 표시하지 않는다.
     pub note: bool,
+    /// 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. 기본은 표시하지 않는다.
+    pub calendar: bool,
     pub grouping: Grouping,
 }
 
@@ -56,6 +60,15 @@ impl TaskbarPolicy {
 
     pub fn load(storage: &Storage) -> Self {
         Self::parse(storage.get_setting(SETTING_KEY).ok().flatten().as_deref())
+    }
+
+    /// 이 종류의 위젯 창을 작업 표시줄에 표시하는지 여부다.
+    pub fn shows(&self, kind: &str) -> bool {
+        if kind == CALENDAR_KIND {
+            self.calendar
+        } else {
+            self.note
+        }
     }
 }
 
@@ -94,7 +107,7 @@ pub fn assign(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &st
 pub fn reapply(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &str) {
     assign(window, policy, kind, id);
     let _ = window.set_skip_taskbar(true);
-    if policy.note {
+    if policy.shows(kind) {
         let _ = window.set_skip_taskbar(false);
     }
 }
@@ -291,6 +304,7 @@ mod tests {
     fn 저장된_값이_없거나_깨져_있으면_기본_설정이다() {
         let default = TaskbarPolicy {
             note: false,
+            calendar: false,
             grouping: Grouping::App,
         };
         assert_eq!(TaskbarPolicy::parse(None), default);
@@ -305,18 +319,34 @@ mod tests {
     fn 저장한_설정을_다시_읽고_없는_항목은_기본값을_쓴다() {
         let policy = TaskbarPolicy {
             note: true,
+            calendar: false,
             grouping: Grouping::Window,
         };
         let stored = serde_json::to_string(&policy).unwrap();
-        assert_eq!(stored, "{\"note\":true,\"grouping\":\"window\"}");
+        assert_eq!(
+            stored,
+            "{\"note\":true,\"calendar\":false,\"grouping\":\"window\"}"
+        );
         assert_eq!(TaskbarPolicy::parse(Some(&stored)), policy);
         assert_eq!(
             TaskbarPolicy::parse(Some("{\"note\":true}")),
             TaskbarPolicy {
                 note: true,
+                calendar: false,
                 grouping: Grouping::App
             }
         );
+    }
+
+    #[test]
+    fn 종류마다_작업_표시줄에_표시할지를_따로_정한다() {
+        let policy = TaskbarPolicy::parse(Some("{\"calendar\":true}"));
+        assert!(policy.shows(CALENDAR_KIND));
+        assert!(!policy.shows(NOTE_KIND));
+        // 캘린더 위젯이 생기기 전에 저장한 설정에는 항목이 없다. 표시하지 않는다.
+        let old = TaskbarPolicy::parse(Some("{\"note\":true,\"grouping\":\"kind\"}"));
+        assert!(old.shows(NOTE_KIND));
+        assert!(!old.shows(CALENDAR_KIND));
     }
 
     #[test]

@@ -175,6 +175,11 @@ export function getNote(id: string): Promise<Note> {
   return invoke<Note>("get_note", { id });
 }
 
+/** 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다. 휴지통의 메모는 찾지 않는다. */
+export function getNoteSummary(id: string): Promise<NoteSummary> {
+  return invoke<NoteSummary>("get_note_summary", { id });
+}
+
 export function listNotes(filter: ListFilter, limit: number, offset: number): Promise<NoteSummary[]> {
   return invoke<NoteSummary[]>("list_notes", { filter, limit, offset });
 }
@@ -297,6 +302,8 @@ export type TaskbarGrouping = "app" | "kind" | "window";
 export interface TaskbarPolicy {
   /** 독립 메모 창을 작업 표시줄에 표시하는지 여부다. */
   note: boolean;
+  /** 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. */
+  calendar: boolean;
   grouping: TaskbarGrouping;
 }
 
@@ -304,7 +311,7 @@ export function getTaskbarPolicy(): Promise<TaskbarPolicy> {
   return invoke<TaskbarPolicy>("get_taskbar_policy");
 }
 
-/** 작업 표시줄 설정을 저장한다. 열려 있는 메모 창에 바로 적용되고 모든 창에 `taskbar-policy-changed`로 알린다. */
+/** 작업 표시줄 설정을 저장한다. 열려 있는 메모 창과 캘린더 위젯에 바로 적용되고 모든 창에 `taskbar-policy-changed`로 알린다. */
 export function setTaskbarPolicy(policy: TaskbarPolicy): Promise<void> {
   return invoke<void>("set_taskbar_policy", { policy });
 }

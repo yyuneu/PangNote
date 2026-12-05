@@ -10,7 +10,7 @@ import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
-import { ART_SIZE, artKey, mainArt, noteArt, noteKindArt, trayArt, type IconLayer } from "./iconArt";
+import { ART_SIZE, artKey, calendarArt, mainArt, noteArt, noteKindArt, trayArt, type IconLayer } from "./iconArt";
 import { APP_DEFAULT, appTokens, noteColors, type ThemeSettings } from "./theme";
 
 /** 배율 100%에서 작은 아이콘의 한 변이다. */
@@ -78,7 +78,9 @@ async function apply(
 
 /** 메모 창의 색이다. 메모 창이 정하고, 테마가 바뀌면 그 색으로 다시 그린다. */
 let stickyColor: NoteColor | null = null;
-/** 작업 표시줄 설정이다. 메모 창이 알려 준다. 모르면 메모 색의 아이콘을 쓴다. */
+/** 캘린더 위젯 창의 라벨이다. */
+const CALENDAR_WINDOW = "calendar";
+/** 작업 표시줄 설정이다. 메모 창과 캘린더 위젯이 알려 준다. 모르면 창 자신의 아이콘을 쓴다. */
 let policy: TaskbarPolicy | null = null;
 /** 마지막으로 그린 테마다. 화면 배율이 바뀌면 이 테마로 다시 그린다. */
 let lastSettings: ThemeSettings | null = null;
@@ -107,7 +109,7 @@ export async function setStickyIconColor(color: NoteColor, settings: ThemeSettin
   await applyThemeIcons(settings);
 }
 
-/** 메모 창이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
+/** 메모 창과 캘린더 위젯이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
 export async function setIconPolicy(next: TaskbarPolicy, settings: ThemeSettings): Promise<void> {
   policy = next;
   await applyThemeIcons(settings);
@@ -124,7 +126,8 @@ function noteBigArt(settings: ThemeSettings, own: IconLayer[]): IconLayer[] {
 }
 
 /**
- * 이 창의 아이콘을 테마에 맞게 바꾼다. 메모 관리 창은 앱 아이콘과 알림 영역 아이콘을, 메모 창은 메모 색의 아이콘을 바꾼다.
+ * 이 창의 아이콘을 테마에 맞게 바꾼다. 메모 관리 창은 앱 아이콘과 알림 영역 아이콘을, 메모 창은 메모 색의 아이콘을,
+ * 캘린더 위젯은 캘린더 아이콘을 바꾼다.
  * Tauri 밖(테스트, 브라우저)에서는 아무것도 하지 않는다.
  */
 export function applyThemeIcons(settings: ThemeSettings): Promise<void> {
@@ -151,6 +154,12 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     const tray = await TrayIcon.getById("main");
     const trayColor = settings.app ? appTokens(settings.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
+  } else if (window_.label === CALENDAR_WINDOW) {
+    const own = calendarArt(settings);
+    await apply("small", own, small, (image) => window_.setIcon(image));
+    // 작업 표시줄에서 앱 하나로 묶이면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다.
+    const grouped = policy?.calendar && policy.grouping === "app";
+    await apply("big", grouped ? mainArt(settings) : own, big, setBig);
   } else if (stickyColor) {
     const { background, accent } = noteColors(settings, stickyColor);
     const own = noteArt(background, accent);

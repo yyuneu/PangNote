@@ -9,6 +9,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount, untrack } from "svelte";
 
+  import CalendarBoard from "../calendar/CalendarBoard.svelte";
+  import { openCalendarWidget } from "../ipc/calendar";
   import NoteEditor from "../NoteEditor.svelte";
   import {
     countNotes,
@@ -16,6 +18,7 @@
     createNote,
     deleteFolder,
     describeError,
+    getNoteSummary,
     getSetting,
     listFolders,
     listNotes,
@@ -72,6 +75,8 @@
   /** 검색어 입력을 멈춘 뒤 목록을 다시 읽기까지 기다리는 시간이다. */
   const SEARCH_DELAY = 150;
   const FOLDER_PREFIX = "folder:";
+  /** 사이드바에서 캘린더를 가리키는 값이다. */
+  const CALENDAR_KEY = "calendar";
 
   const VIEW_PLACEHOLDER: Record<NoteView, string> = {
     all: "왼쪽에서 메모를 골라 주세요.",
@@ -84,6 +89,10 @@
   let view = $state<NoteView>("all");
   /** 보고 있는 폴더다. 폴더를 보는 동안 view는 all이다. */
   let folderId = $state<string | null>(null);
+  /** 메모 목록 대신 캘린더를 보고 있는지다. 그동안 보기와 폴더의 값은 그대로 남아 있다. */
+  let calendarOpen = $state(false);
+  /** 캘린더의 일정 창이 열려 있는지다. */
+  let calendarModal = $state(false);
   let folders = $state<Folder[]>([]);
   let query = $state("");
   /** 목록에 반영한 검색어다. 입력이 바뀔 때마다 읽지 않고 멈췄을 때 한 번 읽는다. */
@@ -140,13 +149,17 @@
   $effect(() => {
     if (!menuOpen) fontPage = false;
   });
+  // 캘린더를 내리면 그 안의 창도 함께 사라진다. 열려 있던 것으로 남아 단축키를 막지 않게 한다.
+  $effect(() => {
+    if (!calendarOpen) calendarModal = false;
+  });
   const noNotesAtAll = $derived(ready && view === "all" && counts.all === 0);
   /** 사이드바에서 선택된 항목이다. */
-  const selectedKey = $derived(folderId === null ? view : FOLDER_PREFIX + folderId);
+  const selectedKey = $derived(calendarOpen ? CALENDAR_KEY : folderId === null ? view : FOLDER_PREFIX + folderId);
   const currentFolder = $derived(folders.find((folder) => folder.id === current?.folderId) ?? null);
   /** 대화 상자가 열려 있으면 단축키를 받지 않는다. */
   const modalOpen = $derived(
-    helpOpen || purgeTarget !== null || folderTarget !== null || versionsOpen || settingsOpen,
+    helpOpen || purgeTarget !== null || folderTarget !== null || versionsOpen || settingsOpen || calendarModal,
   );
 
   export function focusEditor(): void {
@@ -163,8 +176,11 @@
    *
    * 편집 중인 메모가 더는 현재 보기에 해당하지 않아도 목록에서 바로 빼지 않는다.
    * 마지막 할 일을 완료하는 순간 편집하던 메모가 사라지지 않도록 다른 메모로 옮길 때까지 남겨 둔다.
+   *
+   * `ensureId`를 주면 그 메모가 읽은 목록에 없을 때 따로 읽어 맨 위에 둔다. 목록은 최근 메모만 읽으므로
+   * 캘린더에서 오래된 메모를 열 때 쓴다.
    */
-  async function refresh(keepCurrent: boolean): Promise<void> {
+  async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
     const filter: ListFilter = { view, folderId, query: query.trim() || null };
     appliedQuery = filter.query ?? "";
@@ -174,9 +190,16 @@
       listFolders(),
     ]);
     folders = nextFolders;
+    const extra =
+      ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
     if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId) return;
 
     keptStale = false;
+    if (extra !== null) {
+      list.unshift(extra);
+      // 다른 메모로 옮기면 목록을 다시 읽어 원래 순서로 되돌린다.
+      keptStale = true;
+    }
     if (keepCurrent && currentId !== null && !list.some((note) => note.id === currentId)) {
       const index = notes.findIndex((note) => note.id === currentId);
       if (index !== -1) {
@@ -281,11 +304,19 @@
     if (moved && keptStale) refresh(false).catch(report);
   }
 
-  /** 보기나 폴더를 고른다. 폴더는 `folder:{id}` 형식이다. */
+  /** 보기나 폴더, 캘린더를 고른다. 폴더는 `folder:{id}` 형식이다. */
   async function selectView(key: string): Promise<void> {
     if (key === selectedKey) return;
+    if (key === CALENDAR_KEY) {
+      // 편집하던 메모를 저장한 뒤에 편집기를 내리고 캘린더를 보인다.
+      await afterFlush(async () => {
+        calendarOpen = true;
+      });
+      return;
+    }
     const nextFolder = key.startsWith(FOLDER_PREFIX) ? key.slice(FOLDER_PREFIX.length) : null;
     const moved = await afterFlush(async () => {
+      calendarOpen = false;
       view = nextFolder === null ? (key as NoteView) : "all";
       folderId = nextFolder;
       // 목록은 새 목록이 올 때까지 그대로 둔다. 비우면 "메모가 없어요"가 잠깐 비치고 항목이 모두 사라지는 애니메이션이 돈다.
@@ -326,12 +357,25 @@
     const created = await afterFlush(async () => {
       const note = await createNote(view === "all" ? folderId : null);
       if (view !== "all") folderId = null;
+      calendarOpen = false;
       view = "all";
       query = "";
       currentId = note.id;
       await refresh(false);
     });
     if (created) await showHelpOnFirstRun();
+  }
+
+  /** 캘린더에서 고른 메모를 편집 화면에 연다. 어느 보기에 있든 보이도록 모든 메모에서 연다. */
+  async function openNoteFromCalendar(id: string): Promise<void> {
+    await afterFlush(async () => {
+      calendarOpen = false;
+      view = "all";
+      folderId = null;
+      query = "";
+      currentId = id;
+      await refresh(false, id);
+    });
   }
 
   async function addFolder(name: string, color: NoteColor): Promise<void> {
@@ -621,6 +665,16 @@
       </div>
     {:else if !ready}
       <p class="notice" in:fadeSoft={{ duration: 300 }}>메모를 불러오고 있어요.</p>
+    {:else if calendarOpen}
+      <!-- 메모가 하나도 없어도 캘린더는 쓸 수 있다. -->
+      <div class="calendar-pane">
+        {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}
+        <CalendarBoard
+          bind:modal={calendarModal}
+          onopennote={(id) => void openNoteFromCalendar(id)}
+          onpopout={() => void openCalendarWidget().catch(report)}
+        />
+      </div>
     {:else if noNotesAtAll}
       <div class="blank">
         {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}
@@ -877,6 +931,16 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+  }
+
+  /* 캘린더 위에 오류 안내가 놓일 자리를 둔다. */
+  .calendar-pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--pn-app-pane);
   }
 
   .note-head {
