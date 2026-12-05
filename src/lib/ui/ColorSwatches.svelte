@@ -159,13 +159,14 @@
     padding: 2px 8px 6px;
   }
 
+  /* 칸은 정사각형이다. 가로만 길면 눌린 것처럼 보인다. */
   .swatch {
     display: grid;
     place-items: center;
-    height: 26px;
+    aspect-ratio: 1;
     padding: 0;
     border: 1px solid var(--note-line);
-    border-radius: 8px;
+    border-radius: 9px;
     background: var(--note-dot);
     color: var(--pn-text);
     cursor: pointer;

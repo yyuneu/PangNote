@@ -7,7 +7,7 @@
   import { onDestroy } from "svelte";
 
   import { isCustomColor, NOTE_COLOR_NAMES, PRESET_COLORS, type NoteColor } from "../ipc/notes";
-  import { contrast, normalizeHex } from "../theme/color";
+  import { contrast, typedHex } from "../theme/color";
   import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
   import {
     APP_DEFAULT,
@@ -67,9 +67,10 @@
   let error = $state<string | null>(null);
   let loadedFor = "";
 
-  const background = $derived(normalizeHex(backgroundText));
-  const accent = $derived(autoAccent ? null : normalizeHex(accentText));
-  const text = $derived(autoTextColor ? null : normalizeHex(textText));
+  // 한글 입력 상태로 친 색 코드도 받는다. 흰색(ffffff)을 한글 상태로 치면 "ㄹㄹㄹㄹㄹㄹ"이 된다.
+  const background = $derived(typedHex(backgroundText));
+  const accent = $derived(autoAccent ? null : typedHex(accentText));
+  const text = $derived(autoTextColor ? null : typedHex(textText));
   const valid = $derived(background !== null && (autoAccent || accent !== null) && (autoTextColor || text !== null));
   /** 지금 바탕색에 맞춰 자동으로 정한 글자색이다. 자동일 때 입력 칸에 보여 준다. */
   const effectiveText = $derived(
