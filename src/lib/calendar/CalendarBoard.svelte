@@ -11,6 +11,7 @@
   import type { DateString } from "../editor/dday";
   import { createEvent, MAX_EVENT_TITLE_CHARS, type CalendarItem } from "../ipc/calendar";
   import { describeError } from "../ipc/notes";
+  import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, popIn, popOut, slideFrom } from "../motion/transitions";
   import {
     addDays,
@@ -99,6 +100,11 @@
   let grid = $state<HTMLElement | null>(null);
   /** 달이나 주가 바뀔 때 밀려 들어오는 영역이다. */
   let pane = $state<HTMLElement | null>(null);
+  /** 고른 날짜의 바탕이다. 칸마다 켜지 않고 하나가 칸 사이를 미끄러진다. */
+  let pick = $state<HTMLElement | null>(null);
+  let picker = $state.raw<SlidingIndicator | null>(null);
+  /** 바탕을 마지막으로 놓은 달이나 주다. 같은 화면 안에서 날짜를 옮길 때만 미끄러진다. */
+  let pickedPage: string | null = null;
 
   // 날짜를 옮겨도 같은 달, 같은 주 안이면 칸을 다시 만들지 않도록 글자로 된 키에서 계산한다.
   const monthKey = $derived(selected.slice(0, 7));
@@ -133,6 +139,29 @@
       if (selected === seenToday) selected = now;
       seenToday = now;
     });
+  });
+
+  // 달력의 칸은 월과 주 보기에만 있다. 칸이 생길 때 고른 날짜의 바탕도 함께 만든다.
+  $effect(() => {
+    if (!grid || !pick) return;
+    const created = new SlidingIndicator(grid, pick, "box");
+    pickedPage = null;
+    picker = created;
+    return () => {
+      created.destroy();
+      picker = null;
+    };
+  });
+
+  // 달이나 주가 바뀌면 칸이 통째로 밀려 들어오므로 바탕은 바로 새 자리에 놓는다.
+  $effect(() => {
+    const slider = picker;
+    const date = selected;
+    const page = view === "week" ? `week:${weekKey}` : `month:${monthKey}`;
+    if (!slider) return;
+    const mode = pickedPage === page ? "select" : "instant";
+    pickedPage = page;
+    slider.place(`[data-date="${date}"]`, mode);
   });
 
   function pageOf(date: DateString): string {
@@ -275,7 +304,9 @@
 
 {#snippet dayCard()}
   <header class="panel-head">
-    <h2>{dayLabel(selected)}</h2>
+    {#key selected}
+      <h2 in:fadeIn={{ duration: 220 }}>{dayLabel(selected)}</h2>
+    {/key}
     {#if selected === today}
       <span class="today-badge">오늘</span>
     {/if}
@@ -306,14 +337,17 @@
     </div>
   </header>
 
-  <div class="panel-list">
-    <DayList
-      items={dayItems}
-      empty="이 날은 비어 있어요."
-      ontoggle={(item) => void data.toggleTask(item)}
-      onopen={(item) => (dialog = { type: "edit", item })}
-    />
-  </div>
+  <!-- 날짜를 바꾸면 목록이 제자리에서 나타난다. 자리는 움직이지 않는다. -->
+  {#key selected}
+    <div class="panel-list" in:fadeIn={{ duration: 220 }}>
+      <DayList
+        items={dayItems}
+        empty="이 날은 비어 있어요."
+        ontoggle={(item) => void data.toggleTask(item)}
+        onopen={(item) => (dialog = { type: "edit", item })}
+      />
+    </div>
+  {/key}
 
   <!-- 고른 날에 바로 더한다. 할 일은 메모에, 일정은 캘린더에 저장된다. -->
   <div class="quick">
@@ -394,6 +428,7 @@
           bind:this={grid}
           onkeydown={onGridKeydown}
         >
+          <span class="pick" aria-hidden="true" bind:this={pick}></span>
           {#each days as cell (cell.date)}
             {@const list = dayItemsOf(byDate, cell.date)}
             {@const fit = chipLayout(list.length, slots)}
@@ -693,6 +728,20 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
     min-height: 0;
+    /* 고른 날짜의 바탕을 칸의 바탕과 내용 사이에 끼우기 위해 쌓는 순서를 이 안에서만 따진다. */
+    isolation: isolate;
+  }
+
+  /* 고른 날짜의 바탕이다. 자리와 크기는 스크립트가 정한다. 칸의 바탕 위, 칸의 내용 아래에 놓인다. */
+  .pick {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    border-radius: 10px;
+    background: var(--pn-accent-soft);
+    opacity: 0;
+    pointer-events: none;
   }
 
   .grid.week {
@@ -712,23 +761,30 @@
     overflow: hidden;
     border: 1px solid var(--pn-border);
     border-radius: 10px;
-    background: var(--pn-surface);
+    background: transparent;
     color: var(--pn-text);
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition:
-      background-color 180ms var(--pn-ease-soft),
-      border-color 180ms var(--pn-ease-soft);
+    transition: border-color 240ms var(--pn-ease-soft);
   }
 
-  .cell:hover {
+  /* 칸의 바탕이다. 고른 날짜의 바탕이 그 위로 지나가도록 칸의 내용과 따로 그린다. */
+  .cell::before {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    background: var(--pn-surface);
+    content: "";
+    transition: background-color 180ms var(--pn-ease-soft);
+  }
+
+  .cell:hover::before {
     background: var(--pn-hover);
   }
 
   .cell[aria-pressed="true"] {
     border-color: var(--pn-accent-line);
-    background: var(--pn-accent-soft);
   }
 
   /* 오늘은 강조색 테두리를 두른다. 테두리의 굵기를 바꾸지 않고 안쪽에 한 줄을 더 그린다. */
@@ -737,18 +793,18 @@
     box-shadow: inset 0 0 0 1px var(--pn-accent);
   }
 
-  .cell.outside {
+  .cell.outside::before {
     background: color-mix(in srgb, var(--pn-surface) 50%, transparent);
   }
 
-  .cell.outside:hover {
+  .cell.outside:hover::before {
     background: var(--pn-hover);
   }
 
+  /* 쌓는 순서를 바꾸면 이 칸의 바탕이 고른 날짜의 바탕을 덮는다. 테두리를 칸의 안쪽에 그린다. */
   .cell:focus-visible {
-    z-index: 1;
     outline: 2px solid var(--pn-accent);
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 
   /* 날짜 줄이다. 높이와 칸의 위 여백, 간격의 합이 스크립트의 CELL_HEAD와 같다. */
