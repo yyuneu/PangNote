@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import DatabaseBackup from "@lucide/svelte/icons/database-backup";
   import Folder from "@lucide/svelte/icons/folder";
   import Info from "@lucide/svelte/icons/info";
@@ -10,6 +11,8 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { currentDefaultFont, onDefaultFontChange, saveDefaultFont } from "../defaultFont";
+  import { cachedFonts, findFont, loadFonts } from "../fonts";
   import { EXTRA_SHORTCUTS, HELP_ITEMS } from "../help/items";
   import {
     appInfo,
@@ -27,6 +30,7 @@
     type AppInfo,
     type BackupInfo,
     type DeletedNotes,
+    type FontFamily,
     type TaskbarPolicy,
   } from "../ipc/notes";
   import { enter } from "../motion/enter";
@@ -34,6 +38,7 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import FontPicker from "./FontPicker.svelte";
   import TaskbarSettings from "./TaskbarSettings.svelte";
   import ThemeColorEditor from "./ThemeColorEditor.svelte";
   import Toggle from "./Toggle.svelte";
@@ -73,6 +78,15 @@
   /** 라이선스 문안이다. 길어서 "라이선스 보기"를 누를 때 불러온다. 구분선 단위로 나누어 화면 밖은 그리지 않는다. */
   let licenseBlocks = $state<string[] | null>(null);
   let licenseOpen = $state(false);
+  /** 설정에서 고른 기본 글꼴이다. `null`이면 앱의 글꼴이다. */
+  let defaultFont = $state<string | null>(currentDefaultFont());
+  /** 일반 항목 대신 글꼴을 고르는 화면을 보이는지다. */
+  let fontPage = $state(false);
+  /** 고른 글꼴의 한국어 이름을 보이는 데 쓰는 목록이다. */
+  let fonts = $state<FontFamily[] | null>(cachedFonts());
+  const defaultFontLabel = $derived(
+    defaultFont === null ? "Pretendard" : ((fonts && findFont(fonts, defaultFont)?.name) ?? defaultFont),
+  );
 
   let dialog: HTMLElement;
   let nav: HTMLElement;
@@ -116,6 +130,7 @@
 
   function choose(next: SectionId): void {
     licenseOpen = false;
+    fontPage = false;
     section = next;
     message = null;
     error = null;
@@ -131,6 +146,24 @@
       autostart = before;
       report(cause);
     }
+  }
+
+  /** 기본 글꼴을 저장하는 줄이다. 잇달아 골라도 고른 차례대로 저장해 마지막에 고른 글꼴이 남는다. */
+  let fontSaving: Promise<void> = Promise.resolve();
+
+  /** 기본 글꼴을 바꾼다. 저장하면 열려 있는 모든 메모에 바로 적용된다. 저장하지 못하면 저장된 값으로 되돌린다. */
+  function chooseDefaultFont(next: string | null): void {
+    if (next === defaultFont) return;
+    defaultFont = next;
+    error = null;
+    fontSaving = fontSaving.then(async () => {
+      try {
+        await saveDefaultFont(next);
+      } catch (cause) {
+        report(cause);
+        defaultFont = currentDefaultFont();
+      }
+    });
   }
 
   /** 작업표시줄 설정을 저장하는 줄이다. 잇달아 바꿔도 바꾼 차례대로 저장한다. */
@@ -229,7 +262,9 @@
     if (event.key === "Escape" && restoreTarget === null && !purgeAsking) {
       event.preventDefault();
       event.stopPropagation();
-      onclose();
+      // 글꼴을 고르는 화면에서는 일반 항목으로 돌아간다.
+      if (fontPage) fontPage = false;
+      else onclose();
     }
   }
 
@@ -264,7 +299,16 @@
     void deletedNotes()
       .then((next) => (deleted = next))
       .catch(report);
+    // 고른 글꼴의 한국어 이름을 보이려면 목록이 필요하다. 앱의 글꼴이면 글꼴 화면을 열 때 읽는다.
+    if (defaultFont !== null && fonts === null) {
+      void loadFonts()
+        .then((list) => (fonts = list))
+        .catch(() => {});
+    }
+    // 다른 창에서 바꾸면 여기에도 반영한다.
+    const stopFont = onDefaultFontChange((font) => (defaultFont = font));
     return () => {
+      stopFont();
       window.removeEventListener("keydown", onKeydown, true);
       previousFocus?.focus();
     };
@@ -321,7 +365,17 @@
 
       {#key section}
         <div class="page" in:fadeIn>
-          {#if section === "general"}
+          {#if section === "general" && fontPage}
+            <FontPicker
+              scope="default"
+              value={defaultFont}
+              onselect={chooseDefaultFont}
+              onback={() => {
+                fontPage = false;
+                fonts = cachedFonts();
+              }}
+            />
+          {:else if section === "general"}
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
                 <strong>앱 시작 시 실행</strong>
@@ -346,6 +400,16 @@
                 <span>입력하는 내용을 바로 저장해요. 끌 수 없어요.</span>
               </div>
               <span class="always">항상 켜짐</span>
+            </div>
+            <div class="row" use:enter={{ index: 2 }}>
+              <div class="label">
+                <strong>기본 글꼴</strong>
+                <span>메모 본문에 쓰는 글꼴이에요. 이 PC에 설치된 글꼴에서 골라요. 메모마다 다른 글꼴은 메모의 더보기 메뉴에서 골라요.</span>
+              </div>
+              <button type="button" class="pn-button font-button" aria-haspopup="true" onclick={() => (fontPage = true)}>
+                <span class="font-name">{defaultFontLabel}</span>
+                <ChevronRight size={14} />
+              </button>
             </div>
           {:else if section === "theme"}
             <div class="block first" use:enter={{ index: 0 }}>
@@ -698,6 +762,21 @@
     flex: none;
     height: 34px;
     padding: 0 14px;
+  }
+
+  /* 고른 글꼴의 이름을 보이는 단추다. 이름이 길면 줄인다. */
+  .row .font-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 200px;
+    padding-right: 10px;
+  }
+
+  .font-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 버튼 두 개가 붙어 놓인다. 목록 아래에 오므로 위에 구분선을 둔다. */

@@ -11,15 +11,37 @@
 
   let {
     value,
+    scope = "note",
     onselect,
     onback,
   }: {
-    /** 이 메모의 글꼴이다. `null`이면 기본 글꼴이다. */
+    /** 고른 글꼴이다. `null`이면 메모에서는 기본 글꼴, 설정에서는 앱의 글꼴이다. */
     value: string | null;
+    /** 메모 하나의 글꼴을 고르는지(`note`), 설정에서 모든 메모의 기본 글꼴을 고르는지(`default`)다. */
+    scope?: "note" | "default";
     onselect: (font: string | null) => void;
     /** 메뉴의 처음 화면으로 돌아간다. */
     onback: () => void;
   } = $props();
+
+  /** 쓰는 곳에 따라 달라지는 글이다. 글꼴을 고르지 않은 줄은 메모에서는 기본 글꼴, 설정에서는 앱에 실린 글꼴이다. */
+  const COPY = {
+    note: {
+      title: "메모 글꼴",
+      hint: "이 메모의 본문에만 적용돼요.",
+      none: "기본 글꼴",
+      noneFont: "var(--pn-body-font)",
+      missing: "이 PC에 없는 글꼴이라 기본 글꼴로 보여요.",
+    },
+    default: {
+      title: "기본 글꼴",
+      hint: "글꼴을 따로 고르지 않은 모든 메모의 본문에 적용돼요.",
+      none: "Pretendard (처음 글꼴)",
+      noneFont: "var(--pn-font)",
+      missing: "이 PC에 없는 글꼴이라 Pretendard로 보여요.",
+    },
+  } as const;
+  const copy = $derived(COPY[scope]);
 
   /** 목록 한 줄의 높이다. CSS의 `.row`와 같아야 한다. 줄의 높이가 같아야 보이는 줄만 그릴 수 있다. */
   const ROW_HEIGHT = 46;
@@ -105,13 +127,13 @@
   });
 </script>
 
-<!-- 메모의 글꼴을 고르는 화면이다. 더보기 메뉴 안에서 처음 화면 대신 보인다. 고르는 대로 본문에 바로 적용된다. -->
-<div class="font-page" class:with-missing={missing} bind:this={page}>
+<!-- 글꼴을 고르는 화면이다. 메모의 더보기 메뉴와 설정의 일반 항목에서 처음 화면 대신 보인다. 고르는 대로 본문에 바로 적용된다. -->
+<div class="font-page" class:fill={scope === "default"} class:with-missing={missing} bind:this={page}>
   <div class="head">
     <button type="button" class="head-button" data-keep-open aria-label="뒤로" title="뒤로" onclick={onback}>
       <ChevronLeft size={16} />
     </button>
-    <span class="title">메모 글꼴</span>
+    <span class="title">{copy.title}</span>
     <button
       type="button"
       class="head-button"
@@ -125,7 +147,7 @@
       <RefreshCw size={14} />
     </button>
   </div>
-  <p class="hint">이 메모의 본문에만 적용돼요.</p>
+  <p class="hint">{copy.hint}</p>
 
   <label class="search">
     <Search size={14} />
@@ -144,8 +166,8 @@
 
   <button type="button" class="row" data-keep-open aria-pressed={value === null} onclick={() => onselect(null)}>
     <span class="row-text">
-      <span class="row-name">기본 글꼴</span>
-      <span class="row-sample">{FONT_SAMPLE}</span>
+      <span class="row-name">{copy.none}</span>
+      <span class="row-sample" style:font-family={copy.noneFont}>{FONT_SAMPLE}</span>
     </span>
     {#if value === null}
       <span class="tick" in:popIn={{ y: 0, scale: 0.4, duration: 300 }}><Check size={15} /></span>
@@ -155,7 +177,7 @@
     <div class="row missing" aria-current="true">
       <span class="row-text">
         <span class="row-name">{value}</span>
-        <span class="row-note">이 PC에 없는 글꼴이라 기본 글꼴로 보여요.</span>
+        <span class="row-note">{copy.missing}</span>
       </span>
       <span class="tick"><Check size={15} /></span>
     </div>
@@ -217,6 +239,11 @@
     display: flex;
     flex-direction: column;
     width: 250px;
+  }
+
+  /* 설정 창에서는 자리의 폭을 다 쓴다. */
+  .font-page.fill {
+    width: 100%;
   }
 
   .head {
