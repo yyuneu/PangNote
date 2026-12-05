@@ -53,7 +53,7 @@ export function withTaskDone(items: CalendarItem[], noteId: string, blockId: str
 export function daySummary(items: CalendarItem[]): string {
   const tasks = items.filter((item) => item.kind === "task").length;
   const events = items.length - tasks;
-  return [tasks > 0 ? `할 일 ${tasks}개` : null, events > 0 ? `일정 ${events}개` : null]
+  return [tasks > 0 ? `Todo ${tasks}개` : null, events > 0 ? `일정 ${events}개` : null]
     .filter((part) => part !== null)
     .join(", ");
 }
@@ -69,5 +69,5 @@ export function dayItemsOf(byDate: Map<DateString, CalendarItem[]>, date: DateSt
 
 /** 항목의 이름이다. 비어 있으면 종류에 맞는 말을 쓴다. */
 export function itemName(item: Pick<CalendarItem, "title" | "kind">): string {
-  return item.title.trim() || (item.kind === "task" ? "내용 없는 할 일" : "제목 없음");
+  return item.title.trim() || (item.kind === "task" ? "내용 없는 Todo" : "제목 없음");
 }

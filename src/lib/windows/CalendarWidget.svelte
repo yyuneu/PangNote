@@ -370,7 +370,7 @@
           onopen={openNew}
         />
       </section>
-      <section class="card day" aria-label={`${dayLabel(selected)}의 할 일과 일정`}>
+      <section class="card day" aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
         <!-- 시안의 기본형에는 목록 아래의 추가 버튼이 없다. 머리글 끝의 작은 버튼으로 더한다. -->
         <div class="day-head">
           <h2>{listTitle}</h2>
@@ -383,7 +383,7 @@
     </div>
   {:else if type === "today"}
     <!-- 오늘 중심형: 오늘의 할 일과 일정만 둔다. -->
-    <section class="today" aria-label="오늘의 할 일과 일정" in:fadeIn>
+    <section class="today" aria-label="오늘의 Todo와 일정" in:fadeIn>
       {@render dayList()}
       {@render addButton(today)}
     </section>

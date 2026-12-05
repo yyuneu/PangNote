@@ -1,6 +1,5 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Repeat from "@lucide/svelte/icons/repeat";
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
@@ -9,6 +8,8 @@
   import { MAX_REPEAT_COUNT } from "../ipc/calendar";
   import { expand, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { trapFocus } from "../ui/focusTrap";
+  import Segmented from "../ui/Segmented.svelte";
+  import SelectMenu from "../ui/SelectMenu.svelte";
   import DateField from "./DateField.svelte";
   import {
     clampsToMonthEnd,
@@ -56,6 +57,8 @@
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
+    // 펼쳐 둔 목록과 달력은 Esc로 그것만 닫는다. 이 창까지 함께 닫지 않는다.
+    if (event.target instanceof Element && event.target.closest("[data-popover]")) return;
     event.preventDefault();
     event.stopPropagation();
     onclose();
@@ -97,18 +100,13 @@
     </header>
 
     <div class="body">
-      <div class="segments" role="group" aria-label="반복 주기">
-        {#each FREQ_OPTIONS as option (option.value)}
-          <button
-            type="button"
-            class="segment"
-            aria-pressed={form.freq === option.value}
-            onclick={() => onchange({ freq: option.value })}
-          >
-            {option.label}
-          </button>
-        {/each}
-      </div>
+      <Segmented
+        options={FREQ_OPTIONS}
+        value={form.freq}
+        label="반복 주기"
+        stretch
+        onchange={(freq) => onchange({ freq })}
+      />
 
       {#if form.freq !== "none"}
         {@const freq = form.freq}
@@ -137,19 +135,13 @@
           {/if}
 
           <div class="row">
-            <label class="group-label" for="repeat-interval">반복 간격</label>
-            <span class="select">
-              <select
-                id="repeat-interval"
-                value={form.interval}
-                onchange={(event) => onchange({ interval: Number(event.currentTarget.value) })}
-              >
-                {#each intervals as count (count)}
-                  <option value={count}>{count}{INTERVAL_UNITS[freq]}마다</option>
-                {/each}
-              </select>
-              <span class="select-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
-            </span>
+            <span class="group-label" id="repeat-interval">반복 간격</span>
+            <SelectMenu
+              options={intervals.map((count) => ({ value: count, label: `${count}${INTERVAL_UNITS[freq]}마다` }))}
+              value={form.interval}
+              labelledby="repeat-interval"
+              onchange={(interval) => onchange({ interval })}
+            />
           </div>
 
           <div class="group">
@@ -166,7 +158,11 @@
                       onchange={() => onchange({ end: option.value })}
                     />
                     <span class="radio" aria-hidden="true">
-                      {#if chosen}<Check size={12} strokeWidth={3.5} />{/if}
+                      {#if chosen}
+                        <span class="radio-tick" in:popIn={{ y: 0, scale: 0.3, duration: 320 }}>
+                          <Check size={12} strokeWidth={3.5} />
+                        </span>
+                      {/if}
                     </span>
                     <span>{option.label}</span>
                   </label>
@@ -270,39 +266,11 @@
     padding-top: 14px;
   }
 
-  .segments {
-    display: grid;
-    flex: none;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  .segment {
+  /* 다섯 칸이 창의 폭에 들어가도록 칸의 여백과 최소 폭을 없앤다. */
+  .body > :global(.segmented .segment) {
+    min-width: 0;
     height: 30px;
     padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .segment:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .segment[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .group {
@@ -348,7 +316,16 @@
     cursor: pointer;
     transition:
       background-color 200ms var(--pn-ease-soft),
-      color 200ms var(--pn-ease-soft);
+      color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .weekday:hover:not(:disabled) {
+    scale: 1.1;
+  }
+
+  .weekday:active:not(:disabled) {
+    scale: 0.92;
   }
 
   .weekday:hover:not(:disabled):not([aria-pressed="true"]) {
@@ -362,47 +339,6 @@
 
   .weekday:disabled {
     cursor: default;
-  }
-
-  .select {
-    position: relative;
-    display: flex;
-    flex: 1;
-    align-items: center;
-    min-width: 0;
-  }
-
-  select {
-    box-sizing: border-box;
-    width: 100%;
-    height: 38px;
-    padding: 0 32px 0 14px;
-    border: 1px solid var(--pn-border);
-    border-radius: 10px;
-    outline: 0;
-    background: var(--pn-surface);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13.5px;
-    font-variant-numeric: tabular-nums;
-    appearance: none;
-    cursor: pointer;
-    transition:
-      border-color 200ms var(--pn-ease-soft),
-      box-shadow 200ms var(--pn-ease-soft);
-  }
-
-  select:focus-visible {
-    border-color: var(--pn-accent);
-    box-shadow: 0 0 0 3px var(--pn-accent-soft);
-  }
-
-  .select-chevron {
-    position: absolute;
-    right: 10px;
-    display: inline-flex;
-    color: var(--pn-text-subtle);
-    pointer-events: none;
   }
 
   .ends {
@@ -451,7 +387,22 @@
     color: var(--pn-on-accent);
     transition:
       background-color 200ms var(--pn-ease-soft),
-      border-color 200ms var(--pn-ease-soft);
+      border-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .end-label:hover .radio {
+    border-color: var(--pn-accent);
+    scale: 1.1;
+  }
+
+  .end-label:active .radio {
+    scale: 0.92;
+  }
+
+  .radio-tick {
+    display: grid;
+    place-items: center;
   }
 
   .end-label input:checked + .radio {

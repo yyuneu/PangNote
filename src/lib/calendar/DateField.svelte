@@ -77,6 +77,7 @@
       class="popover"
       role="dialog"
       aria-label={label}
+      data-popover
       use:place
       in:popIn={{ y: -6, scale: 0.95, origin: "top left" }}
       out:popOut={{ y: -4, scale: 0.96, origin: "top left" }}

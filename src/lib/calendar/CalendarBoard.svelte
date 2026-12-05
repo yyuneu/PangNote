@@ -11,13 +11,13 @@
   import type { DateString } from "../editor/dday";
   import { createEvent, MAX_EVENT_TITLE_CHARS, type CalendarItem } from "../ipc/calendar";
   import { describeError } from "../ipc/notes";
+  import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, popIn, popOut, slideFrom } from "../motion/transitions";
   import {
     addDays,
     CALENDAR_WEEKS,
     dateAfterKey,
     dayLabel,
-    fullDayLabel,
     isWithinRange,
     monthGrid,
     monthLabel,
@@ -29,6 +29,7 @@
     yearMonthOf,
   } from "../ui/calendar";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import Segmented from "../ui/Segmented.svelte";
   import { CalendarData } from "./calendarData.svelte";
   import DayList from "./DayList.svelte";
   import EventDialog from "./EventDialog.svelte";
@@ -49,7 +50,7 @@
     modal?: boolean;
     /** 메모를 연다. 없으면 메모를 여는 버튼을 보이지 않는다. */
     onopennote?: (noteId: string) => void;
-    /** 캘린더를 바탕화면의 위젯으로 띄운다. 없으면 메뉴에 보이지 않는다. */
+    /** 캘린더를 바탕화면의 위젯으로 띄운다. 없으면 띄우는 버튼과 메뉴 항목을 보이지 않는다. */
     onpopout?: () => void;
   } = $props();
 
@@ -58,6 +59,10 @@
     { value: "week", label: "주" },
     { value: "day", label: "일" },
     { value: "list", label: "목록" },
+  ];
+  const QUICK_KINDS: { value: "task" | "event"; label: string }[] = [
+    { value: "task", label: "Todo" },
+    { value: "event", label: "일정" },
   ];
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
   const WEEK_START = 1;
@@ -95,6 +100,11 @@
   let grid = $state<HTMLElement | null>(null);
   /** 달이나 주가 바뀔 때 밀려 들어오는 영역이다. */
   let pane = $state<HTMLElement | null>(null);
+  /** 고른 날짜의 바탕이다. 칸마다 켜지 않고 하나가 칸 사이를 미끄러진다. */
+  let pick = $state<HTMLElement | null>(null);
+  let picker = $state.raw<SlidingIndicator | null>(null);
+  /** 바탕을 마지막으로 놓은 달이나 주다. 같은 화면 안에서 날짜를 옮길 때만 미끄러진다. */
+  let pickedPage: string | null = null;
 
   // 날짜를 옮겨도 같은 달, 같은 주 안이면 칸을 다시 만들지 않도록 글자로 된 키에서 계산한다.
   const monthKey = $derived(selected.slice(0, 7));
@@ -107,7 +117,8 @@
   const dayItems = $derived(dayItemsOf(byDate, selected));
   /** 목록 보기에 놓는 날이다. 보이는 달에서 항목이 있는 날만 고른다. */
   const agenda = $derived(monthDays.filter((cell) => cell.inMonth && byDate.has(cell.date)));
-  const title = $derived(view === "day" ? fullDayLabel(selected) : monthLabel(yearMonthOf(selected)));
+  // 제목은 어느 보기에서나 달이다. 보기에 따라 길이가 달라지면 옆의 버튼이 밀린다. 고른 날짜는 날짜별 목록의 머리글에 있다.
+  const title = $derived(monthLabel(yearMonthOf(selected)));
   const stepName = $derived(view === "week" ? "주" : view === "day" ? "날" : "달");
 
   $effect(() => {
@@ -128,6 +139,29 @@
       if (selected === seenToday) selected = now;
       seenToday = now;
     });
+  });
+
+  // 달력의 칸은 월과 주 보기에만 있다. 칸이 생길 때 고른 날짜의 바탕도 함께 만든다.
+  $effect(() => {
+    if (!grid || !pick) return;
+    const created = new SlidingIndicator(grid, pick, "box");
+    pickedPage = null;
+    picker = created;
+    return () => {
+      created.destroy();
+      picker = null;
+    };
+  });
+
+  // 달이나 주가 바뀌면 칸이 통째로 밀려 들어오므로 바탕은 바로 새 자리에 놓는다.
+  $effect(() => {
+    const slider = picker;
+    const date = selected;
+    const page = view === "week" ? `week:${weekKey}` : `month:${monthKey}`;
+    if (!slider) return;
+    const mode = pickedPage === page ? "select" : "instant";
+    pickedPage = page;
+    slider.place(`[data-date="${date}"]`, mode);
   });
 
   function pageOf(date: DateString): string {
@@ -270,7 +304,9 @@
 
 {#snippet dayCard()}
   <header class="panel-head">
-    <h2>{dayLabel(selected)}</h2>
+    {#key selected}
+      <h2 in:fadeIn={{ duration: 220 }}>{dayLabel(selected)}</h2>
+    {/key}
     {#if selected === today}
       <span class="today-badge">오늘</span>
     {/if}
@@ -301,29 +337,31 @@
     </div>
   </header>
 
-  <div class="panel-list">
-    <DayList
-      items={dayItems}
-      empty="이 날은 비어 있어요."
-      ontoggle={(item) => void data.toggleTask(item)}
-      onopen={(item) => (dialog = { type: "edit", item })}
-    />
-  </div>
+  <!-- 날짜를 바꾸면 목록이 제자리에서 나타난다. 자리는 움직이지 않는다. -->
+  {#key selected}
+    <div class="panel-list" in:fadeIn={{ duration: 220 }}>
+      <DayList
+        items={dayItems}
+        empty="이 날은 비어 있어요."
+        ontoggle={(item) => void data.toggleTask(item)}
+        onopen={(item) => (dialog = { type: "edit", item })}
+      />
+    </div>
+  {/key}
 
   <!-- 고른 날에 바로 더한다. 할 일은 메모에, 일정은 캘린더에 저장된다. -->
   <div class="quick">
-    <div class="kinds" role="group" aria-label="더할 종류">
-      <button type="button" class="kind" aria-pressed={quickKind === "task"} onclick={() => (quickKind = "task")}>
-        할 일
-      </button>
-      <button type="button" class="kind" aria-pressed={quickKind === "event"} onclick={() => (quickKind = "event")}>
-        일정
-      </button>
-    </div>
+    <Segmented
+      options={QUICK_KINDS}
+      value={quickKind}
+      label="더할 종류"
+      size="sm"
+      onchange={(next) => (quickKind = next)}
+    />
     <input
       class="quick-input"
-      placeholder={quickKind === "task" ? "할 일 더하기" : "일정 더하기"}
-      aria-label={quickKind === "task" ? "더할 할 일" : "더할 일정"}
+      placeholder={quickKind === "task" ? "Todo 더하기" : "일정 더하기"}
+      aria-label={quickKind === "task" ? "더할 Todo" : "더할 일정"}
       maxlength={MAX_EVENT_TITLE_CHARS}
       bind:value={quickTitle}
       onkeydown={onQuickKeydown}
@@ -348,20 +386,31 @@
       <button type="button" class="pn-icon-button small" aria-label={`이전 ${stepName}`} onclick={() => step(-1)}>
         <ChevronLeft size={19} />
       </button>
-      <span class="month" aria-live="polite">{title}</span>
+      <span class="month" aria-live="polite">
+        {#key title}
+          <span class="month-text" in:fadeIn={{ duration: 220 }}>{title}</span>
+        {/key}
+      </span>
       <button type="button" class="pn-icon-button small" aria-label={`다음 ${stepName}`} onclick={() => step(1)}>
         <ChevronRight size={19} />
       </button>
     </div>
     <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>오늘</button>
-    <div class="segments" role="group" aria-label="보기">
-      {#each VIEWS as option (option.value)}
-        <button type="button" class="segment" aria-pressed={view === option.value} onclick={() => (view = option.value)}>
-          {option.label}
-        </button>
-      {/each}
-    </div>
+    <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
     <span class="spacer"></span>
+    {#if onpopout}
+      <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
+      <button
+        type="button"
+        class="widget-button"
+        aria-label="위젯으로 띄우기"
+        title="캘린더를 바탕화면에 위젯으로 띄워요"
+        onclick={onpopout}
+      >
+        <PictureInPicture2 size={16} />
+        <span class="add-label">위젯</span>
+      </button>
+    {/if}
     <button type="button" class="add" aria-label="일정 추가" onclick={() => openNew(selected)}>
       <Plus size={17} />
       <span class="add-label">일정 추가</span>
@@ -392,6 +441,7 @@
           bind:this={grid}
           onkeydown={onGridKeydown}
         >
+          <span class="pick" aria-hidden="true" bind:this={pick}></span>
           {#each days as cell (cell.date)}
             {@const list = dayItemsOf(byDate, cell.date)}
             {@const fit = chipLayout(list.length, slots)}
@@ -450,16 +500,16 @@
       </div>
 
       {#if layout !== "mini"}
-        <aside class="panel" aria-label={`${dayLabel(selected)}의 할 일과 일정`}>
+        <aside class="panel" aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
           {@render dayCard()}
         </aside>
       {/if}
     {:else if view === "day"}
-      <section class="panel day" aria-label={`${dayLabel(selected)}의 할 일과 일정`} in:fadeIn>
+      <section class="panel day" aria-label={`${dayLabel(selected)}의 Todo와 일정`} in:fadeIn>
         {@render dayCard()}
       </section>
     {:else}
-      <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 할 일과 일정`} in:fadeIn>
+      <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 Todo와 일정`} in:fadeIn>
         {#each agenda as cell (cell.date)}
           <div class="agenda-day" class:picked={cell.date === selected}>
             <button type="button" class="agenda-date" class:sun={cell.weekday === 0} onclick={() => select(cell.date)}>
@@ -479,7 +529,7 @@
             </div>
           </div>
         {:else}
-          <p class="agenda-empty">이 달에는 할 일과 일정이 없어요.</p>
+          <p class="agenda-empty">이 달에는 Todo와 일정이 없어요.</p>
         {/each}
       </section>
     {/if}
@@ -539,18 +589,21 @@
     height: 30px;
   }
 
-  /* 달이 바뀌어도 옆의 버튼이 움직이지 않도록 폭을 정해 둔다. */
+  /* 달과 보기가 바뀌어도 옆의 버튼이 움직이지 않도록 폭을 정해 둔다. */
   .month {
-    min-width: 132px;
+    display: grid;
+    width: 136px;
     font-size: 20px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     text-align: center;
+    white-space: nowrap;
   }
 
-  [data-view="day"] .month {
-    min-width: 232px;
+  /* 바뀐 제목은 같은 자리에서 나타난다. */
+  .month-text {
+    grid-area: 1 / 1;
   }
 
   .today-button {
@@ -566,56 +619,22 @@
     cursor: pointer;
     transition:
       background-color 200ms var(--pn-ease-soft),
-      opacity 200ms var(--pn-ease-soft);
+      opacity 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
 
   .today-button:hover:not(:disabled) {
     background: var(--pn-app-selected);
+    scale: 1.04;
+  }
+
+  .today-button:active:not(:disabled) {
+    scale: 0.95;
   }
 
   .today-button:disabled {
     opacity: 0.55;
     cursor: default;
-  }
-
-  .segments,
-  .kinds {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  /* 보기마다 폭이 같아 고른 칸이 옮겨 가도 줄이 흔들리지 않는다. */
-  .segment,
-  .kind {
-    min-width: 44px;
-    height: 26px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .segment:hover:not([aria-pressed="true"]),
-  .kind:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .segment[aria-pressed="true"],
-  .kind[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .spacer {
@@ -647,13 +666,46 @@
 
   .add:hover {
     background: var(--pn-accent-strong);
+    scale: 1.03;
   }
 
   .add:active {
     scale: 0.96;
   }
 
-  .narrow .add {
+  /* 위젯을 띄우는 버튼이다. 주 버튼인 "일정 추가"보다 옅게 둔다. */
+  .widget-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 16px 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .widget-button:hover {
+    background: var(--pn-app-selected);
+    scale: 1.03;
+  }
+
+  .widget-button:active {
+    scale: 0.96;
+  }
+
+  .narrow .add,
+  .narrow .widget-button {
     width: 36px;
     padding: 0;
   }
@@ -721,6 +773,21 @@
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
     min-height: 0;
+    /* 고른 날짜의 바탕은 이 요소를 기준으로 놓인다. 칸의 바탕과 내용 사이에 끼우기 위해 쌓는 순서도 이 안에서만 따진다. */
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* 고른 날짜의 바탕이다. 자리와 크기는 스크립트가 정한다. 칸의 바탕 위, 칸의 내용 아래에 놓인다. */
+  .pick {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    border-radius: 10px;
+    background: var(--pn-accent-soft);
+    opacity: 0;
+    pointer-events: none;
   }
 
   .grid.week {
@@ -740,23 +807,30 @@
     overflow: hidden;
     border: 1px solid var(--pn-border);
     border-radius: 10px;
-    background: var(--pn-surface);
+    background: transparent;
     color: var(--pn-text);
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition:
-      background-color 180ms var(--pn-ease-soft),
-      border-color 180ms var(--pn-ease-soft);
+    transition: border-color 240ms var(--pn-ease-soft);
   }
 
-  .cell:hover {
+  /* 칸의 바탕이다. 고른 날짜의 바탕이 그 위로 지나가도록 칸의 내용과 따로 그린다. */
+  .cell::before {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    background: var(--pn-surface);
+    content: "";
+    transition: background-color 180ms var(--pn-ease-soft);
+  }
+
+  .cell:hover::before {
     background: var(--pn-hover);
   }
 
   .cell[aria-pressed="true"] {
     border-color: var(--pn-accent-line);
-    background: var(--pn-accent-soft);
   }
 
   /* 오늘은 강조색 테두리를 두른다. 테두리의 굵기를 바꾸지 않고 안쪽에 한 줄을 더 그린다. */
@@ -765,18 +839,18 @@
     box-shadow: inset 0 0 0 1px var(--pn-accent);
   }
 
-  .cell.outside {
+  .cell.outside::before {
     background: color-mix(in srgb, var(--pn-surface) 50%, transparent);
   }
 
-  .cell.outside:hover {
+  .cell.outside:hover::before {
     background: var(--pn-hover);
   }
 
+  /* 쌓는 순서를 바꾸면 이 칸의 바탕이 고른 날짜의 바탕을 덮는다. 테두리를 칸의 안쪽에 그린다. */
   .cell:focus-visible {
-    z-index: 1;
     outline: 2px solid var(--pn-accent);
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 
   /* 날짜 줄이다. 높이와 칸의 위 여백, 간격의 합이 스크립트의 CELL_HEAD와 같다. */
@@ -985,16 +1059,9 @@
     background: var(--pn-app-pane);
   }
 
-  .kinds {
-    padding: 2px;
-    background: transparent;
-  }
-
-  .kind {
-    min-width: 0;
-    height: 24px;
-    padding: 0 9px;
-    font-size: 12px;
+  /* 더할 종류의 묶음이다. 줄의 바탕과 겹치지 않게 흰 바탕에 놓는다. */
+  .quick > :global(.segmented) {
+    background: var(--pn-surface);
   }
 
   .quick-input {

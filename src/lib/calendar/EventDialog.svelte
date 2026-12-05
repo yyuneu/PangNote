@@ -2,7 +2,6 @@
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Check from "@lucide/svelte/icons/check";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import NotepadText from "@lucide/svelte/icons/notepad-text";
   import Repeat from "@lucide/svelte/icons/repeat";
@@ -36,6 +35,8 @@
   import { weekdayOf } from "../ui/calendar";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { trapFocus } from "../ui/focusTrap";
+  import Segmented from "../ui/Segmented.svelte";
+  import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
   import DateField from "./DateField.svelte";
   import type { DialogTarget } from "./items";
@@ -65,6 +66,10 @@
   /** 색을 놓는 순서다. 시안의 순서를 따른다. */
   const COLOR_ORDER: PresetColor[] = ["lavender", "sage", "butter", "rose", "sky", "white"];
   const ALL_WEEKDAYS = 0b111_1111;
+  const KINDS: { value: "task" | "event"; label: string }[] = [
+    { value: "task", label: "Todo" },
+    { value: "event", label: "일정" },
+  ];
 
   // 창을 여는 동안 대상은 바뀌지 않는다. 처음 값만 읽는다.
   // svelte-ignore state_referenced_locally
@@ -128,13 +133,21 @@
   );
   /** 반복 일정 가운데 한 날의 일정을 고치는 중이다. 저장하거나 지울 때 범위를 묻는다. */
   const inSeries = $derived(original !== null && original.repeat !== null && original.occurrence !== null);
-  const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "할 일" : "일정 수정");
+  const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "Todo" : "일정 수정");
   /** 저장된 연결이 목록에 없을 때도 고른 값이 사라지지 않게 한다. */
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 
   function noteName(note: NoteSummary): string {
     return note.title.trim() || "제목 없음";
   }
+
+  const noteOptions = $derived(notes.map((note) => ({ value: note.id, label: noteName(note) })));
+  const taskNoteOptions = $derived([{ value: "", label: "새 메모" }, ...noteOptions]);
+  const linkNoteOptions = $derived([
+    { value: "", label: "연결 안 함" },
+    ...(linkMissing ? [{ value: linkNote, label: "연결된 메모" }] : []),
+    ...noteOptions,
+  ]);
 
   /**
    * 날짜를 바꾼다. 매주 반복의 요일은 시작일을 따라 함께 옮긴다.
@@ -321,22 +334,18 @@
     <div class="body">
       {#if mode === "new"}
         <!-- 할 일은 메모에 저장되고 일반 일정은 캘린더에만 저장된다. -->
-        <div class="tabs" role="group" aria-label="종류">
-          <button type="button" class="tab" aria-pressed={kind === "task"} onclick={() => (kind = "task")}>
-            <SquareCheck size={16} />
-            할 일
-          </button>
-          <button type="button" class="tab" aria-pressed={kind === "event"} onclick={() => (kind = "event")}>
-            <CalendarDays size={16} />
-            일반 일정
-          </button>
-        </div>
+        <Segmented options={KINDS} value={kind} label="종류" size="lg" stretch onchange={(next) => (kind = next)}>
+          {#snippet content(option)}
+            {#if option.value === "task"}<SquareCheck size={16} />{:else}<CalendarDays size={16} />{/if}
+            {option.label}
+          {/snippet}
+        </Segmented>
       {/if}
 
       {#if mode === "task" && editing}
         <!-- 할 일의 글은 메모에 있다. 여기에서는 날짜와 완료 여부만 바꾼다. -->
         <div class="task-card" class:done>
-          <p class="task-title">{editing.title.trim() || "내용 없는 할 일"}</p>
+          <p class="task-title">{editing.title.trim() || "내용 없는 Todo"}</p>
           <div class="task-source">
             <NotepadText size={14} />
             <span class="source-name">{editing.noteTitle?.trim() || "제목 없음"}</span>
@@ -352,7 +361,7 @@
       {:else}
         <input
           class="input"
-          placeholder={kind === "task" ? "할 일" : "일정 제목"}
+          placeholder={kind === "task" ? "Todo 제목" : "일정 제목"}
           aria-label="제목"
           maxlength={MAX_EVENT_TITLE_CHARS}
           disabled={loading}
@@ -390,18 +399,16 @@
 
       {#if mode === "new" && kind === "task"}
         <div class="group" in:fadeIn>
-          <label class="group-label" for="event-task-note">저장할 메모</label>
-          <div class="select">
-            <NotepadText size={16} />
-            <select id="event-task-note" bind:value={taskNote}>
-              <option value="">새 메모</option>
-              {#each notes as note (note.id)}
-                <option value={note.id}>{noteName(note)}</option>
-              {/each}
-            </select>
-            <span class="select-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
-          </div>
-          <p class="hint">고른 메모의 끝에 할 일로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
+          <span class="group-label" id="event-task-note">저장할 메모</span>
+          <SelectMenu
+            options={taskNoteOptions}
+            value={taskNote}
+            labelledby="event-task-note"
+            onchange={(next) => (taskNote = next)}
+          >
+            {#snippet icon()}<NotepadText size={16} />{/snippet}
+          </SelectMenu>
+          <p class="hint">고른 메모의 끝에 Todo로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
         </div>
       {/if}
 
@@ -428,21 +435,17 @@
           {/if}
 
           <div class="group">
-            <label class="group-label" for="event-link-note">연결할 메모</label>
+            <span class="group-label" id="event-link-note">연결할 메모</span>
             <div class="link-row">
-              <div class="select">
-                <NotepadText size={16} />
-                <select id="event-link-note" disabled={loading} bind:value={linkNote}>
-                  <option value="">연결 안 함</option>
-                  {#if linkMissing}
-                    <option value={linkNote}>연결된 메모</option>
-                  {/if}
-                  {#each notes as note (note.id)}
-                    <option value={note.id}>{noteName(note)}</option>
-                  {/each}
-                </select>
-                <span class="select-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
-              </div>
+              <SelectMenu
+                options={linkNoteOptions}
+                value={linkNote}
+                labelledby="event-link-note"
+                disabled={loading}
+                onchange={(next) => (linkNote = next)}
+              >
+                {#snippet icon()}<NotepadText size={16} />{/snippet}
+              </SelectMenu>
               {#if onopennote && original?.noteId && linkNote === original.noteId}
                 {@const noteId = original.noteId}
                 <button type="button" class="pn-button open-note" onclick={() => openNote(noteId)}>
@@ -503,7 +506,7 @@
         <button
           type="button"
           class="pn-button"
-          title="마감일만 지워요. 할 일은 메모에 그대로 남아요."
+          title="마감일만 지워요. Todo는 메모에 그대로 남아요."
           disabled={saving}
           onclick={removeFromCalendar}
         >
@@ -628,45 +631,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-
-  /* 종류를 고르는 두 칸이다. 고른 칸만 강조색으로 채운다. */
-  .tabs {
-    display: grid;
-    flex: none;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  .tab {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 36px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .tab:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .tab[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .input {
@@ -822,60 +786,6 @@
     background: var(--pn-hover);
   }
 
-  /* 메모를 고르는 칸이다. 화살표와 아이콘은 위에 겹쳐 그린다. */
-  .select {
-    position: relative;
-    display: flex;
-    flex: 1;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .select > :global(svg) {
-    position: absolute;
-    left: 12px;
-    color: var(--pn-accent-text);
-    pointer-events: none;
-  }
-
-  select {
-    box-sizing: border-box;
-    width: 100%;
-    height: 38px;
-    padding: 0 32px 0 36px;
-    border: 1px solid var(--pn-border);
-    border-radius: 10px;
-    outline: 0;
-    background: var(--pn-surface);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13.5px;
-    text-overflow: ellipsis;
-    appearance: none;
-    cursor: pointer;
-    transition:
-      border-color 200ms var(--pn-ease-soft),
-      box-shadow 200ms var(--pn-ease-soft);
-  }
-
-  select:focus-visible {
-    border-color: var(--pn-accent);
-    box-shadow: 0 0 0 3px var(--pn-accent-soft);
-  }
-
-  select:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .select-chevron {
-    position: absolute;
-    right: 10px;
-    display: inline-flex;
-    color: var(--pn-text-subtle);
-    pointer-events: none;
-  }
-
   .link-row {
     display: flex;
     gap: 6px;
@@ -945,6 +855,12 @@
     display: inline-flex;
     flex: none;
     color: var(--pn-text-subtle);
+    transition: translate 300ms var(--pn-ease-spring);
+  }
+
+  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 살짝 움직인다. */
+  .repeat-row:hover:not(:disabled) .chevron {
+    translate: 3px 0;
   }
 
   .colors {
