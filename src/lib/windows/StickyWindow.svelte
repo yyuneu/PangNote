@@ -13,6 +13,7 @@
   import {
     createNote,
     describeError,
+    getTaskbarPolicy,
     markNoteWindowClosed,
     noteWindowState,
     openMainWindow,
@@ -22,6 +23,7 @@
     setNoteFont,
     setNoteWindowPinned,
     type NoteColor,
+    type TaskbarPolicy,
   } from "../ipc/notes";
   import { resolveAppShortcut } from "../shortcuts";
   import { fadeIn, popIn, popOut, springPop } from "../motion/transitions";
@@ -30,7 +32,7 @@
   import FontPicker from "../ui/FontPicker.svelte";
   import { dragRegion } from "../ui/dragRegion";
   import { revealWhenReady } from "./reveal";
-  import { setStickyIconColor } from "../theme/icons";
+  import { setIconPolicy, setStickyIconColor } from "../theme/icons";
   import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
 
@@ -202,6 +204,17 @@
     keep(
       listen<{ id: string; color: NoteColor }>("note-color-changed", (event) => {
         if (event.payload.id === noteId) color = event.payload.color;
+      }),
+    );
+    // 작업 표시줄 설정에 따라 큰 아이콘이 달라진다. 설정을 바꾸면 다시 그린다.
+    void getTaskbarPolicy()
+      .then((policy) => {
+        if (!disposed) return setIconPolicy(policy, currentTheme());
+      })
+      .catch(() => {});
+    keep(
+      listen<TaskbarPolicy>("taskbar-policy-changed", (event) => {
+        void setIconPolicy(event.payload, currentTheme()).catch(() => {});
       }),
     );
     // 메모 관리 창에서 글꼴을 바꾸면 이 창의 본문도 맞춘다.
