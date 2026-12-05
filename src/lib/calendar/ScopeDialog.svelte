@@ -7,14 +7,14 @@
 
   let {
     action,
-    ruleChanged = false,
+    oneBlocked = null,
     onchoose,
     oncancel,
   }: {
     /** 고치는 중인지 지우는 중인지다. 문구와 버튼의 색이 달라진다. */
     action: "save" | "delete";
-    /** 반복 규칙을 바꿨는지다. 규칙은 한 번의 일정에만 적용할 수 없으므로 "이 일정만"을 고를 수 없다. */
-    ruleChanged?: boolean;
+    /** "이 일정만"을 고를 수 없는 이유다. 반복 일정 전체의 값을 바꾼 경우이며, 고를 수 있으면 `null`이다. */
+    oneBlocked?: string | null;
     onchoose: (scope: EventScope) => void;
     oncancel: () => void;
   } = $props();
@@ -56,7 +56,7 @@
     <h2 id="scope-title">{action === "delete" ? "반복 일정을 지울까요?" : "반복 일정을 어떻게 고칠까요?"}</h2>
     <div class="options">
       {#each OPTIONS as option (option.scope)}
-        {@const blocked = option.scope === "one" && ruleChanged}
+        {@const blocked = option.scope === "one" && oneBlocked !== null}
         <button
           type="button"
           class="option"
@@ -65,7 +65,7 @@
           onclick={() => onchoose(option.scope)}
         >
           <span class="label">{option.label}</span>
-          <span class="hint">{blocked ? "반복 규칙은 한 번의 일정에만 바꿀 수 없어요" : option.hint}</span>
+          <span class="hint">{blocked ? oneBlocked : option.hint}</span>
         </button>
       {/each}
     </div>

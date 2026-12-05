@@ -1,6 +1,6 @@
-import type { DateString } from "../editor/dday";
+import { daysUntil, type DateString } from "../editor/dday";
 import { MAX_REPEAT_COUNT, MAX_REPEAT_INTERVAL, type Repeat, type RepeatFreq } from "../ipc/calendar";
-import { shiftMonths, weekdayOf, WEEKDAY_LABELS } from "../ui/calendar";
+import { addDays, shiftMonths, weekdayOf, WEEKDAY_LABELS } from "../ui/calendar";
 
 /** 반복 설정 화면의 값이다. 반복하지 않는 것도 한 가지 선택이다. */
 export interface RepeatForm {
@@ -47,6 +47,17 @@ const DEFAULT_COUNT = 10;
 /** 날짜의 요일에 해당하는 비트다. 월요일이 1이다. */
 export function weekdayBit(date: DateString): number {
   return 1 << ((weekdayOf(date) + 6) % 7);
+}
+
+/**
+ * 반복 규칙의 기준이 되는 날짜다. 규칙의 요일과 종료일은 이 날짜에 맞춘다.
+ *
+ * 반복 일정의 한 날을 고칠 때는 규칙이 정한 그 날의 날짜(`occurrence`)에서, 화면에서 옮긴 만큼 옮긴 날이다.
+ * 화면의 날짜는 그 일정만 옮겨 둔 날짜일 수 있다. 그 날짜를 기준으로 삼으면 한 번 옮겨 둔 요일이 규칙에 섞인다.
+ * `loaded`는 일정을 불러왔을 때 화면에 보인 날짜다.
+ */
+export function ruleDateOf(occurrence: DateString | null, loaded: DateString, date: DateString): DateString {
+  return occurrence === null ? date : addDays(occurrence, daysUntil(date, loaded));
 }
 
 function clamp(value: number, max: number): number {

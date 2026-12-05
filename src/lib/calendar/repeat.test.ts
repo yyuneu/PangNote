@@ -6,6 +6,7 @@ import {
   describeRepeat,
   repeatForm,
   repeatOf,
+  ruleDateOf,
   sameRepeat,
   timeLabel,
   weekdayBit,
@@ -69,6 +70,25 @@ describe("repeatForm과 repeatOf", () => {
     const form = repeatForm(saved, "2026-12-07");
     expect(form).toMatchObject({ freq: "weekly", interval: 2, weekdays: 1 | 4, end: "count", count: 6 });
     expect(repeatOf(form, "2026-12-07")).toEqual(saved);
+  });
+});
+
+describe("ruleDateOf", () => {
+  it("반복 일정이 아니면 화면의 날짜다", () => {
+    expect(ruleDateOf(null, "2026-12-18", "2026-12-19")).toBe("2026-12-19");
+  });
+
+  it("그 일정만 옮겨 둔 날짜가 아니라 규칙이 정한 날짜를 기준으로 한다", () => {
+    // 수요일(16일)의 일정을 목요일(17일)로 옮겨 두었다. 날짜를 그대로 두면 기준은 수요일이다.
+    expect(ruleDateOf("2026-12-16", "2026-12-17", "2026-12-17")).toBe("2026-12-16");
+    // 요일을 고르지 않은 반복은 옮겨 둔 요일이 아니라 원래 요일을 따른다.
+    const form = repeatForm(rule({ weekdays: 0b101 }), "2026-12-16");
+    expect(repeatOf(form, "2026-12-16")).toEqual(rule({ weekdays: 0b101 }));
+  });
+
+  it("화면에서 날짜를 옮기면 기준도 같은 만큼 옮겨진다", () => {
+    expect(ruleDateOf("2026-12-16", "2026-12-17", "2026-12-19")).toBe("2026-12-18");
+    expect(ruleDateOf("2026-12-16", "2026-12-16", "2026-12-14")).toBe("2026-12-14");
   });
 });
 

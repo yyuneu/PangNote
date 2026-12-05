@@ -48,6 +48,7 @@
     INTERVAL_UNITS,
     repeatForm,
     repeatOf,
+    ruleDateOf,
     sameRepeat,
     WEEKDAY_BITS,
     weekdayBit,
@@ -116,7 +117,9 @@
   let titleInput = $state<HTMLInputElement | null>(null);
 
   const eventForm = $derived(mode === "event" || (mode === "new" && kind === "event"));
-  const rule = $derived(repeatOf(repeat, date));
+  /** 반복 규칙의 기준 날짜다. 그 일정만 옮겨 둔 날짜를 고치는 중이어도 규칙이 정한 날짜를 따른다. */
+  const ruleDate = $derived(original === null ? date : ruleDateOf(original.occurrence, original.date, date));
+  const rule = $derived(repeatOf(repeat, ruleDate));
   const timeError = $derived.by(() => {
     if (!eventForm || allDay) return null;
     if (startTime === "") return "시작 시각을 정해 주세요.";
@@ -124,6 +127,15 @@
   });
   const canSave = $derived(!saving && !loading && (mode === "task" || title.trim() !== "") && timeError === null);
   const ruleChanged = $derived(repeatTouched && original !== null && !sameRepeat(original.repeat, rule));
+  const linkChanged = $derived(original !== null && (original.noteId ?? "") !== linkNote);
+  /** 고칠 때 "이 일정만"을 고를 수 없는 이유다. 반복 규칙과 연결한 메모는 반복 일정 전체의 값이다. */
+  const oneBlocked = $derived(
+    ruleChanged
+      ? "반복 규칙은 한 번의 일정에만 바꿀 수 없어요"
+      : linkChanged
+        ? "연결할 메모는 한 번의 일정에만 바꿀 수 없어요"
+        : null,
+  );
   /** 반복 일정 가운데 한 날의 일정을 고치는 중이다. 저장하거나 지울 때 범위를 묻는다. */
   const inSeries = $derived(original !== null && original.repeat !== null && original.occurrence !== null);
   const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "할 일" : "일정 수정");
@@ -144,8 +156,8 @@
       const mask = repeat.weekdays;
       repeat.weekdays = ((mask << shift) | (mask >> (7 - shift))) & ALL_WEEKDAYS;
     }
-    if (repeat.until < next) repeat.until = next;
     date = next;
+    if (repeat.until < ruleDate) repeat.until = ruleDate;
   }
 
   function touchRepeat(change: Partial<RepeatForm>): void {
@@ -277,7 +289,7 @@
     }
     color = event.color;
     linkNote = event.noteId ?? "";
-    repeat = repeatForm(event.repeat, event.date);
+    repeat = repeatForm(event.repeat, event.occurrence ?? event.date);
     loading = false;
   }
 
@@ -290,7 +302,13 @@
         // 불러오는 동안 막혀 있던 제목 칸에 포커스를 둔다.
         if (mode === "event" && document.activeElement?.closest(".dialog") !== dialog) titleInput?.focus();
       })
-      .catch((cause) => (error = describeError(cause)));
+      .catch((cause) => {
+        error = describeError(cause);
+        // 불러오지 못해 제목 칸이 막혀 있다. 닫을 수 있게 버튼에 포커스를 둔다.
+        if (!dialog.contains(document.activeElement)) {
+          dialog.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+        }
+      });
     return () => window.removeEventListener("keydown", onWindowKeydown);
   });
 </script>
@@ -417,7 +435,7 @@
             >
               <Repeat size={16} />
               <span class="repeat-label">반복</span>
-              <span class="repeat-value">{describeRepeat(rule, date)}</span>
+              <span class="repeat-value">{describeRepeat(rule, ruleDate)}</span>
               <span class="chevron"><ChevronDown size={15} /></span>
             </button>
             {#if repeatOpen}
@@ -443,7 +461,7 @@
                         <span class="group-label" id="event-weekdays">반복 요일</span>
                         <div class="weekdays" role="group" aria-labelledby="event-weekdays">
                           {#each WEEKDAY_BITS as day (day.bit)}
-                            {@const start = day.bit === weekdayBit(date)}
+                            {@const start = day.bit === weekdayBit(ruleDate)}
                             <!-- 시작일의 요일은 늘 반복하는 날이다. -->
                             <button
                               type="button"
@@ -540,7 +558,7 @@
                       </div>
                     </div>
 
-                    {#if clampsToMonthEnd(freq, date)}
+                    {#if clampsToMonthEnd(freq, ruleDate)}
                       <p class="hint">그 날이 없는 달에는 그 달의 마지막 날에 보여요.</p>
                     {/if}
                   {/if}
@@ -640,7 +658,12 @@
 </div>
 
 {#if scopeAsk}
-  <ScopeDialog action={scopeAsk} {ruleChanged} onchoose={chooseScope} oncancel={() => (scopeAsk = null)} />
+  <ScopeDialog
+    action={scopeAsk}
+    oneBlocked={scopeAsk === "save" ? oneBlocked : null}
+    onchoose={chooseScope}
+    oncancel={() => (scopeAsk = null)}
+  />
 {/if}
 
 {#if confirmDelete}
