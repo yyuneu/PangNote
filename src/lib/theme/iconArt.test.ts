@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { artKey, mainArt, noteArt, noteKindArt, trayArt } from "./iconArt";
+import { artKey, calendarArt, mainArt, noteArt, noteKindArt, trayArt } from "./iconArt";
 import { EMPTY_THEME, type ThemeSettings } from "./theme";
 
 const CUSTOM: ThemeSettings = { ...EMPTY_THEME, app: { background: "#f1f8f4", accent: "#3f9d6b" } };
@@ -31,6 +31,26 @@ describe("아이콘의 모양과 색", () => {
     expect(layers[0].paint).toBe("#fff3c4");
     expect(new Set(layers.map((layer) => layer.paint)).size).toBe(3);
     expect(layers[2].stroke).toBeGreaterThan(0);
+  });
+
+  it("캘린더 위젯 아이콘은 앱 색을 바꾸지 않으면 원래 색으로 만든다", () => {
+    expect(calendarArt(EMPTY_THEME).map((layer) => layer.paint)).toEqual([
+      "#dccff7",
+      "#ffffff",
+      "#855cc7",
+      "#ffffff",
+      "#e8dbfa",
+      "#ba9bea",
+    ]);
+  });
+
+  it("캘린더 위젯 아이콘은 앱 색을 바꾸면 머리띠를 그 강조색으로 칠하고 모양은 그대로다", () => {
+    const base = calendarArt(EMPTY_THEME);
+    const layers = calendarArt(CUSTOM);
+    expect(layers.map((layer) => layer.d)).toEqual(base.map((layer) => layer.d));
+    expect(layers[2].paint).toBe("#3f9d6b");
+    expect(layers[0].paint).not.toBe(base[0].paint);
+    expect(layers[5].stroke).toBe(12);
   });
 
   it("종류를 나타내는 메모 창 아이콘은 메모 색이 아니라 앱 색을 따른다", () => {

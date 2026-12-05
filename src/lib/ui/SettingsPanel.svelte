@@ -47,8 +47,8 @@
   /** 작업 표시줄에서 창을 묶는 방식이다. 고른 방식의 설명을 아래에 보여 준다. */
   const GROUPINGS: { id: TaskbarGrouping; label: string; hint: string }[] = [
     { id: "app", label: "하나로", hint: "모든 창을 pangnote 하나로 묶고 앱 아이콘을 써요." },
-    { id: "kind", label: "종류별로", hint: "메모 창끼리 따로 묶고 메모 창 아이콘을 써요." },
-    { id: "window", label: "창마다", hint: "메모 창이 하나씩 따로 나오고 메모 색의 아이콘을 써요." },
+    { id: "kind", label: "종류별로", hint: "메모 창끼리, 캘린더 위젯끼리 따로 묶고 종류의 아이콘을 써요." },
+    { id: "window", label: "창마다", hint: "창이 하나씩 따로 나오고 메모 색이나 캘린더의 아이콘을 써요." },
   ];
 
   /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
@@ -311,12 +311,24 @@
             </div>
             <div class="row" use:enter={{ index: 3 }}>
               <div class="label">
+                <strong>캘린더 위젯을 작업 표시줄에 표시</strong>
+                <span>띄워 둔 캘린더 위젯이 작업 표시줄에도 나와요.</span>
+              </div>
+              <Toggle
+                checked={taskbar?.calendar ?? false}
+                disabled={taskbar === null}
+                label="캘린더 위젯을 작업 표시줄에 표시"
+                onchange={(next) => taskbar && void changeTaskbar({ ...taskbar, calendar: next })}
+              />
+            </div>
+            <div class="row" use:enter={{ index: 4 }}>
+              <div class="label">
                 <strong>작업 표시줄에서 묶기</strong>
                 <span>
-                  {#if taskbar?.note}
+                  {#if taskbar?.note || taskbar?.calendar}
                     {GROUPINGS.find((item) => item.id === taskbar?.grouping)?.hint}
                   {:else}
-                    메모 창을 작업 표시줄에 표시할 때 고를 수 있어요.
+                    메모 창이나 캘린더 위젯을 작업 표시줄에 표시할 때 고를 수 있어요.
                   {/if}
                 </span>
               </div>
@@ -326,7 +338,7 @@
                     type="button"
                     role="radio"
                     aria-checked={taskbar?.grouping === item.id}
-                    disabled={!taskbar?.note}
+                    disabled={!taskbar?.note && !taskbar?.calendar}
                     onclick={() => taskbar && void changeTaskbar({ ...taskbar, grouping: item.id })}
                   >
                     {item.label}

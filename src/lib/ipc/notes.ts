@@ -297,6 +297,8 @@ export type TaskbarGrouping = "app" | "kind" | "window";
 export interface TaskbarPolicy {
   /** 독립 메모 창을 작업 표시줄에 표시하는지 여부다. */
   note: boolean;
+  /** 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. */
+  calendar: boolean;
   grouping: TaskbarGrouping;
 }
 
@@ -304,7 +306,7 @@ export function getTaskbarPolicy(): Promise<TaskbarPolicy> {
   return invoke<TaskbarPolicy>("get_taskbar_policy");
 }
 
-/** 작업 표시줄 설정을 저장한다. 열려 있는 메모 창에 바로 적용되고 모든 창에 `taskbar-policy-changed`로 알린다. */
+/** 작업 표시줄 설정을 저장한다. 열려 있는 메모 창과 캘린더 위젯에 바로 적용되고 모든 창에 `taskbar-policy-changed`로 알린다. */
 export function setTaskbarPolicy(policy: TaskbarPolicy): Promise<void> {
   return invoke<void>("set_taskbar_policy", { policy });
 }
