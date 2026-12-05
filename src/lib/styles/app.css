@@ -78,12 +78,10 @@
   --pn-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --pn-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  font-family:
-    "Pretendard Variable",
-    Pretendard,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  /* 앱의 기본 글꼴이다. 메모별 글꼴이 PC에 없을 때 본문도 이 글꼴로 보인다. */
+  --pn-font: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", sans-serif;
+
+  font-family: var(--pn-font);
   color: var(--pn-text);
   background: var(--pn-bg);
 }
