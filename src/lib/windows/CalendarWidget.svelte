@@ -9,6 +9,7 @@
   import { onMount, tick, untrack } from "svelte";
 
   import { CalendarData } from "../calendar/calendarData.svelte";
+  import DayLegend from "../calendar/DayLegend.svelte";
   import DayList from "../calendar/DayList.svelte";
   import EventDialog from "../calendar/EventDialog.svelte";
   import { dayItemsOf, type DialogTarget } from "../calendar/items";
@@ -451,13 +452,17 @@
           </button>
         </div>
         {@render dayList()}
+        <div class="day-foot"><DayLegend /></div>
       </section>
     </div>
   {:else if type === "today"}
     <!-- 오늘 중심형: 오늘의 Todo와 일정만 둔다. -->
     <section class="today" aria-label="오늘의 Todo와 일정">
       {@render dayList()}
-      {@render addButton(today)}
+      <div class="today-foot">
+        {@render addButton(today)}
+        <DayLegend />
+      </div>
     </section>
   {:else}
     <!-- 미니형: 월간 달력만 둔다. 날짜를 두 번 누르면 그 날에 일정을 더한다. -->
@@ -718,7 +723,7 @@
   .card.day {
     flex: 1 1 0;
     margin: 38px 0 8px;
-    padding: 4px 8px 10px;
+    padding: 4px 8px 8px;
   }
 
   .day-head {
@@ -729,6 +734,14 @@
     gap: 8px;
     height: 40px;
     padding: 0 2px 0 10px;
+  }
+
+  /* 범례는 목록 아래의 오른쪽 끝에 작게 놓는다. 머리글에 두면 좁은 창에서 날짜가 잘린다. */
+  .day-foot {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: 4px 6px 0;
   }
 
   .day-head .strip-button {
@@ -798,6 +811,22 @@
   }
 
   /* 시안의 "+ 일정 추가"다. 목록 아래 가운데에 글자로만 둔다. */
+  /* 추가 버튼은 가운데에, 범례는 그 줄의 오른쪽 끝에 놓는다. 범례가 버튼의 자리를 밀지 않는다. */
+  .today-foot {
+    position: relative;
+    display: flex;
+    flex: none;
+    justify-content: center;
+    margin-top: 4px;
+  }
+
+  .today-foot > :global(.legend) {
+    position: absolute;
+    right: 0;
+    bottom: 9px;
+    pointer-events: none;
+  }
+
   .add-link {
     display: inline-flex;
     flex: none;
@@ -806,7 +835,6 @@
     justify-content: center;
     gap: 6px;
     height: 34px;
-    margin-top: 4px;
     padding: 0 14px;
     border: 0;
     border-radius: 999px;
