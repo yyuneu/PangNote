@@ -81,6 +81,12 @@ impl Storage {
         notes::get(&reader, id)
     }
 
+    /// 메모 한 건의 요약을 조회한다. 휴지통에 있는 메모는 찾지 않는다.
+    pub fn get_note_summary(&self, id: &str) -> Result<NoteSummary, StorageError> {
+        let reader = self.lock_reader()?;
+        notes::summary(&reader, id)
+    }
+
     pub fn list_notes(
         &self,
         filter: &ListFilter,

@@ -324,22 +324,40 @@ pub fn list(
     ))?;
     let rows = statement.query_map(params![limit, offset, pattern, folder], |row| {
         let text: String = row.get(11)?;
-        Ok(NoteSummary {
-            id: row.get(0)?,
-            revision: row.get(1)?,
-            title: row.get(2)?,
-            preview: row.get(3)?,
-            updated_at: row.get(4)?,
-            deleted_at: row.get(5)?,
-            favorite: row.get(6)?,
-            color: row.get(7)?,
-            open_tasks: row.get(8)?,
-            next_due: row.get(9)?,
-            folder_id: row.get(10)?,
-            snippet: query.as_deref().and_then(|query| snippet(&text, query)),
-        })
+        let mut summary = row_to_summary(row)?;
+        summary.snippet = query.as_deref().and_then(|query| snippet(&text, query));
+        Ok(summary)
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// 메모 한 건의 요약을 조회한다. 휴지통에 있는 메모는 찾지 않는다.
+/// 목록은 최근 메모만 읽는다. 캘린더에서 목록 밖의 메모를 열 때 그 항목을 목록에 더하는 데 쓴다.
+pub fn summary(conn: &Connection, id: &str) -> Result<NoteSummary, StorageError> {
+    conn.query_row(
+        &format!("SELECT {SUMMARY_COLUMNS} FROM notes WHERE id = ?1 AND deleted_at IS NULL"),
+        [id],
+        row_to_summary,
+    )
+    .optional()?
+    .ok_or(StorageError::NotFound)
+}
+
+fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteSummary> {
+    Ok(NoteSummary {
+        id: row.get(0)?,
+        revision: row.get(1)?,
+        title: row.get(2)?,
+        preview: row.get(3)?,
+        updated_at: row.get(4)?,
+        deleted_at: row.get(5)?,
+        favorite: row.get(6)?,
+        color: row.get(7)?,
+        open_tasks: row.get(8)?,
+        next_due: row.get(9)?,
+        folder_id: row.get(10)?,
+        snippet: None,
+    })
 }
 
 /// 검색어의 앞뒤 공백을 지우고 연속된 공백을 하나로 바꾼다. 비어 있으면 `None`이다.

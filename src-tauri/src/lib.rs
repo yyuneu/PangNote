@@ -30,6 +30,7 @@ macro_rules! app_commands {
         tauri::generate_handler![
             commands::create_note,
             commands::get_note,
+            commands::get_note_summary,
             commands::list_notes,
             commands::set_note_folder,
             commands::list_folders,

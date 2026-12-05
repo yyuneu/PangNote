@@ -113,6 +113,15 @@ pub async fn get_note(storage: State<'_, Storage>, id: String) -> Result<Note, S
     storage.get_note(&id)
 }
 
+/// 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다.
+#[tauri::command]
+pub async fn get_note_summary(
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<NoteSummary, StorageError> {
+    storage.get_note_summary(&id)
+}
+
 /// 메모 요약을 조회한다. 보기, 폴더, 검색어로 거른다.
 #[tauri::command]
 pub async fn list_notes(
@@ -239,8 +248,12 @@ pub async fn restore_backup(
     }
     storage.restore_backup(file_name).await?;
     // 되돌린 DB에는 백업할 때의 위젯 상태가 들어 있다. 지금 열려 있는 위젯은 다음 실행에도 열리게 다시 기록한다.
-    if app.get_webview_window(CALENDAR_WINDOW).is_some() {
+    // 항상 위 여부는 되돌린 값을 창에 다시 적용한다. 위젯은 화면을 다시 불러오며 그 값을 읽는다.
+    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW) {
         let _ = storage.set_widget_window_open(CALENDAR_WIDGET, true).await;
+        if let Ok(state) = storage.get_widget_window(CALENDAR_WIDGET) {
+            let _ = window.set_always_on_top(state.pinned);
+        }
     }
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());

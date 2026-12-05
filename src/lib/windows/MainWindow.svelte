@@ -18,6 +18,7 @@
     createNote,
     deleteFolder,
     describeError,
+    getNoteSummary,
     getSetting,
     listFolders,
     listNotes,
@@ -148,6 +149,10 @@
   $effect(() => {
     if (!menuOpen) fontPage = false;
   });
+  // 캘린더를 내리면 그 안의 창도 함께 사라진다. 열려 있던 것으로 남아 단축키를 막지 않게 한다.
+  $effect(() => {
+    if (!calendarOpen) calendarModal = false;
+  });
   const noNotesAtAll = $derived(ready && view === "all" && counts.all === 0);
   /** 사이드바에서 선택된 항목이다. */
   const selectedKey = $derived(calendarOpen ? CALENDAR_KEY : folderId === null ? view : FOLDER_PREFIX + folderId);
@@ -171,8 +176,11 @@
    *
    * 편집 중인 메모가 더는 현재 보기에 해당하지 않아도 목록에서 바로 빼지 않는다.
    * 마지막 할 일을 완료하는 순간 편집하던 메모가 사라지지 않도록 다른 메모로 옮길 때까지 남겨 둔다.
+   *
+   * `ensureId`를 주면 그 메모가 읽은 목록에 없을 때 따로 읽어 맨 위에 둔다. 목록은 최근 메모만 읽으므로
+   * 캘린더에서 오래된 메모를 열 때 쓴다.
    */
-  async function refresh(keepCurrent: boolean): Promise<void> {
+  async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
     const filter: ListFilter = { view, folderId, query: query.trim() || null };
     appliedQuery = filter.query ?? "";
@@ -182,9 +190,16 @@
       listFolders(),
     ]);
     folders = nextFolders;
+    const extra =
+      ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
     if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId) return;
 
     keptStale = false;
+    if (extra !== null) {
+      list.unshift(extra);
+      // 다른 메모로 옮기면 목록을 다시 읽어 원래 순서로 되돌린다.
+      keptStale = true;
+    }
     if (keepCurrent && currentId !== null && !list.some((note) => note.id === currentId)) {
       const index = notes.findIndex((note) => note.id === currentId);
       if (index !== -1) {
@@ -359,7 +374,7 @@
       folderId = null;
       query = "";
       currentId = id;
-      await refresh(false);
+      await refresh(false, id);
     });
   }
 
@@ -652,11 +667,14 @@
       <p class="notice" in:fadeSoft={{ duration: 300 }}>메모를 불러오고 있어요.</p>
     {:else if calendarOpen}
       <!-- 메모가 하나도 없어도 캘린더는 쓸 수 있다. -->
-      <CalendarBoard
-        bind:modal={calendarModal}
-        onopennote={(id) => void openNoteFromCalendar(id)}
-        onpopout={() => void openCalendarWidget().catch(report)}
-      />
+      <div class="calendar-pane">
+        {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}
+        <CalendarBoard
+          bind:modal={calendarModal}
+          onopennote={(id) => void openNoteFromCalendar(id)}
+          onpopout={() => void openCalendarWidget().catch(report)}
+        />
+      </div>
     {:else if noNotesAtAll}
       <div class="blank">
         {#if error}<p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>{/if}
@@ -913,6 +931,16 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+  }
+
+  /* 캘린더 위에 오류 안내가 놓일 자리를 둔다. */
+  .calendar-pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--pn-app-pane);
   }
 
   .note-head {

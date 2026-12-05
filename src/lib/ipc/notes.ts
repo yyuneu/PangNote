@@ -175,6 +175,11 @@ export function getNote(id: string): Promise<Note> {
   return invoke<Note>("get_note", { id });
 }
 
+/** 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다. 휴지통의 메모는 찾지 않는다. */
+export function getNoteSummary(id: string): Promise<NoteSummary> {
+  return invoke<NoteSummary>("get_note_summary", { id });
+}
+
 export function listNotes(filter: ListFilter, limit: number, offset: number): Promise<NoteSummary[]> {
   return invoke<NoteSummary[]>("list_notes", { filter, limit, offset });
 }

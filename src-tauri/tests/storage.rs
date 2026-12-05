@@ -621,6 +621,18 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
 
+    // 목록이 읽지 않은 메모도 한 건의 요약으로 조회할 수 있다. 목록의 항목과 같은 값이다.
+    assert_eq!(storage.get_note_summary(&second.id).unwrap(), limited[0]);
+    assert!(matches!(
+        storage.get_note_summary("없는 메모"),
+        Err(StorageError::NotFound)
+    ));
+    block_on(storage.trash_note(second.id.clone())).unwrap();
+    assert!(matches!(
+        storage.get_note_summary(&second.id),
+        Err(StorageError::NotFound)
+    ));
+
     storage.shutdown();
 }
 
