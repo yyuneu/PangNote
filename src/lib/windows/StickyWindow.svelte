@@ -340,6 +340,9 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    /* 안의 내용이 창보다 넓어져도 창 전체가 옆으로 밀리지 않게 한다. 밀리면 앱 색의 스크롤 막대와 바탕이 드러난다. */
+    min-width: 0;
+    overflow: hidden;
     background: var(--note-body);
     transition: background-color 200ms var(--pn-ease-out);
   }
@@ -382,7 +385,7 @@
   }
 
   .strip-button:hover:not(:disabled) {
-    background: rgba(59, 51, 71, 0.1);
+    background: var(--note-hover);
   }
 
   .strip-button:hover:not(:disabled) > :global(svg) {
@@ -400,8 +403,8 @@
     }
   }
 
-  .strip-button[aria-pressed="true"] {
-    background: rgba(59, 51, 71, 0.12);
+  .strip-button[aria-pressed="true"]:not(:disabled) {
+    background: var(--note-pressed);
   }
 
   .strip-button:disabled {
@@ -412,6 +415,15 @@
   .more {
     position: relative;
     flex: none;
+  }
+
+  /* 도구 모음의 다른 단추처럼 메모 색을 진하게 한 색으로 표시한다. */
+  .more > .pn-icon-button:hover:not(:disabled) {
+    background: var(--note-hover);
+  }
+
+  .more > .pn-icon-button[aria-expanded="true"]:not(:disabled) {
+    background: var(--note-pressed);
   }
 
   .error {
