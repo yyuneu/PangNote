@@ -5,6 +5,7 @@
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import Menu from "@lucide/svelte/icons/menu";
   import Palette from "@lucide/svelte/icons/palette";
+  import PanelBottom from "@lucide/svelte/icons/panel-bottom";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
@@ -26,7 +27,6 @@
     type AppInfo,
     type BackupInfo,
     type DeletedNotes,
-    type TaskbarGrouping,
     type TaskbarPolicy,
   } from "../ipc/notes";
   import { enter } from "../motion/enter";
@@ -34,6 +34,7 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import TaskbarSettings from "./TaskbarSettings.svelte";
   import ThemeColorEditor from "./ThemeColorEditor.svelte";
   import Toggle from "./Toggle.svelte";
 
@@ -42,18 +43,12 @@
   const SECTIONS = [
     { id: "general", label: "일반", icon: Menu },
     { id: "theme", label: "테마", icon: Palette },
+    { id: "taskbar", label: "작업표시줄", icon: PanelBottom },
     { id: "shortcuts", label: "단축키", icon: Keyboard },
     { id: "backup", label: "백업", icon: DatabaseBackup },
     { id: "about", label: "정보", icon: Info },
   ] as const;
   type SectionId = (typeof SECTIONS)[number]["id"];
-
-  /** 작업 표시줄에서 창을 묶는 방식이다. 고른 방식의 설명을 아래에 보여 준다. */
-  const GROUPINGS: { id: TaskbarGrouping; label: string; hint: string }[] = [
-    { id: "app", label: "하나로", hint: "모든 창을 pangnote 하나로 묶고 앱 아이콘을 써요." },
-    { id: "kind", label: "종류별로", hint: "메모 창끼리, 캘린더 위젯끼리 따로 묶고 종류의 아이콘을 써요." },
-    { id: "window", label: "창마다", hint: "창이 하나씩 따로 나오고 메모 색이나 캘린더의 아이콘을 써요." },
-  ];
 
   /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
   const SHORTCUTS = [
@@ -138,9 +133,10 @@
     }
   }
 
+  /** 작업표시줄 설정을 바꾼다. 화면에 먼저 반영하고, 저장하지 못하면 되돌린다. */
   async function changeTaskbar(next: TaskbarPolicy): Promise<void> {
     const before = taskbar;
-    if (before === null || (before.note === next.note && before.grouping === next.grouping)) return;
+    if (before === null) return;
     taskbar = next;
     error = null;
     try {
@@ -343,59 +339,10 @@
               </div>
               <span class="always">항상 켜짐</span>
             </div>
-            <div class="row" use:enter={{ index: 2 }}>
-              <div class="label">
-                <strong>메모 창을 작업 표시줄에 표시</strong>
-                <span>띄워 둔 메모가 작업 표시줄에도 나와요. 끄면 메모 관리 창만 나와요.</span>
-              </div>
-              <Toggle
-                checked={taskbar?.note ?? false}
-                disabled={taskbar === null}
-                label="메모 창을 작업 표시줄에 표시"
-                onchange={(next) => taskbar && void changeTaskbar({ ...taskbar, note: next })}
-              />
-            </div>
-            <div class="row" use:enter={{ index: 3 }}>
-              <div class="label">
-                <strong>캘린더 위젯을 작업 표시줄에 표시</strong>
-                <span>띄워 둔 캘린더 위젯이 작업 표시줄에도 나와요.</span>
-              </div>
-              <Toggle
-                checked={taskbar?.calendar ?? false}
-                disabled={taskbar === null}
-                label="캘린더 위젯을 작업 표시줄에 표시"
-                onchange={(next) => taskbar && void changeTaskbar({ ...taskbar, calendar: next })}
-              />
-            </div>
-            <div class="row" use:enter={{ index: 4 }}>
-              <div class="label">
-                <strong>작업 표시줄에서 묶기</strong>
-                <span>
-                  {#if taskbar?.note || taskbar?.calendar}
-                    {GROUPINGS.find((item) => item.id === taskbar?.grouping)?.hint}
-                  {:else}
-                    메모 창이나 캘린더 위젯을 작업 표시줄에 표시할 때 고를 수 있어요.
-                  {/if}
-                </span>
-              </div>
-              <div class="segments" role="radiogroup" aria-label="작업 표시줄에서 묶기">
-                {#each GROUPINGS as item (item.id)}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={taskbar?.grouping === item.id}
-                    disabled={!taskbar?.note && !taskbar?.calendar}
-                    onclick={() => taskbar && void changeTaskbar({ ...taskbar, grouping: item.id })}
-                  >
-                    {item.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
           {:else if section === "theme"}
             <div class="block first" use:enter={{ index: 0 }}>
               <strong class="block-title">앱 색</strong>
-              <span class="muted">사이드바, 목록, 버튼, 메뉴와 작업 표시줄 아이콘의 색이에요. 고르면 바로 미리 보여요.</span>
+              <span class="muted">사이드바, 목록, 버튼, 메뉴와 작업표시줄 아이콘의 색이에요. 고르면 바로 미리 보여요.</span>
               <div class="theme-editor">
                 <ThemeColorEditor kind="app" />
               </div>
@@ -403,6 +350,8 @@
             <p class="text" use:enter={{ index: 1 }}>
               메모마다 다른 색은 메모의 더보기 메뉴에서 골라요. 거기서 색을 직접 바꿀 수도 있어요.
             </p>
+          {:else if section === "taskbar"}
+            <TaskbarSettings policy={taskbar} onchange={(next) => void changeTaskbar(next)} />
           {:else if section === "shortcuts"}
             <ul class="keys">
               {#each SHORTCUTS as item, index (item.name)}
@@ -735,47 +684,6 @@
     color: var(--pn-accent-text);
     font-size: 12.5px;
     font-weight: 600;
-  }
-
-  /* 여럿 가운데 하나를 고르는 단추 묶음이다. 고른 것만 바탕이 밝다. 누를 때 크기와 위치는 바뀌지 않는다. */
-  .segments {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 11px;
-    background: var(--pn-app-control);
-  }
-
-  .segments button {
-    height: 28px;
-    padding: 0 11px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 180ms var(--pn-ease-soft),
-      color 180ms var(--pn-ease-soft),
-      opacity 180ms var(--pn-ease-soft);
-  }
-
-  .segments button:hover:not(:disabled, [aria-checked="true"]) {
-    background: var(--pn-hover);
-  }
-
-  .segments button[aria-checked="true"] {
-    background: var(--pn-surface);
-    color: var(--pn-accent-text);
-  }
-
-  .segments button:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 
   .row .pn-button {
