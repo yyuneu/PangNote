@@ -27,6 +27,7 @@
     restoreNoteVersion,
     setFolderColor,
     setNoteColor,
+    setNoteFont,
     setNoteFavorite,
     setNoteFolder,
     setSetting,
@@ -42,6 +43,8 @@
   import { resolveAppShortcut } from "../shortcuts";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
+  import FontMenuItem from "../ui/FontMenuItem.svelte";
+  import FontPicker from "../ui/FontPicker.svelte";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import EmptyState from "../ui/EmptyState.svelte";
   import NoteList from "../ui/NoteList.svelte";
@@ -103,6 +106,12 @@
   /** 메모 전환이나 삭제가 진행 중이면 같은 동작을 다시 시작하지 않는다. */
   let busy = $state(false);
   let menuOpen = $state(false);
+  /** 더보기 메뉴가 글꼴을 고르는 화면을 보이는지 여부다. */
+  let fontPage = $state(false);
+  /** 편집 영역이 불러온 메모의 글꼴이다. 어느 메모의 값인지 함께 둔다. */
+  let noteFont = $state<{ id: string; font: string | null } | null>(null);
+  /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
+  let fontRequest = 0;
   let starButton = $state<HTMLButtonElement | null>(null);
   /** 완전히 지울지 묻고 있는 메모다. */
   let purgeTarget = $state<NoteSummary | null>(null);
@@ -123,6 +132,14 @@
   const current = $derived(notes.find((note) => note.id === currentId) ?? null);
   const isDetached = $derived(currentId !== null && detached.includes(currentId));
   const inTrash = $derived(view === "trash");
+  /** 지금 메모의 글꼴을 읽어 왔는지 여부다. 다른 메모의 값을 보이지 않는다. */
+  const fontLoaded = $derived(noteFont !== null && noteFont.id === currentId);
+  const currentFont = $derived(noteFont !== null && noteFont.id === currentId ? noteFont.font : null);
+
+  // 메뉴를 닫으면 다음에 열 때 처음 화면부터 보인다.
+  $effect(() => {
+    if (!menuOpen) fontPage = false;
+  });
   const noNotesAtAll = $derived(ready && view === "all" && counts.all === 0);
   /** 사이드바에서 선택된 항목이다. */
   const selectedKey = $derived(folderId === null ? view : FOLDER_PREFIX + folderId);
@@ -427,6 +444,19 @@
     }
   }
 
+  /** 지금 메모의 본문 글꼴을 바꾼다. `null`이면 기본 글꼴로 되돌린다. */
+  async function chooseFont(font: string | null): Promise<void> {
+    if (currentId === null || !fontLoaded || currentFont === font) return;
+    const id = currentId;
+    const request = ++fontRequest;
+    try {
+      await setNoteFont(id, font);
+      if (request === fontRequest && currentId === id) noteFont = { id, font };
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
   async function detach(): Promise<void> {
     if (currentId === null || isDetached) return;
     const id = currentId;
@@ -541,6 +571,13 @@
       listen<{ id: string; color: NoteColor }>("note-color-changed", (event) => {
         patchSummary(event.payload.id, { color: event.payload.color });
         scheduleRefresh();
+      }),
+    );
+
+    // 메모 창에서 글꼴을 바꾸면 여기에서 보고 있는 같은 메모의 본문도 맞춘다.
+    keep(
+      listen<{ id: string; font: string | null }>("note-font-changed", (event) => {
+        if (event.payload.id === currentId) noteFont = { id: event.payload.id, font: event.payload.font };
       }),
     );
 
@@ -706,29 +743,40 @@
                     <Ellipsis size={19} />
                   </button>
                   <PopoverMenu bind:open={menuOpen} label="더보기">
-                    <div class="menu-label">메모 색상</div>
-                    <ColorSwatches value={current.color} onselect={chooseColor} />
-                    <div class="menu-separator"></div>
-                    <button
-                      type="button"
-                      class="menu-item"
-                      role="menuitem"
-                      disabled={busy || isDetached}
-                      onclick={openVersions}
-                    >
-                      <History size={16} />
-                      버전 기록
-                    </button>
-                    <button
-                      type="button"
-                      class="menu-item danger"
-                      role="menuitem"
-                      disabled={busy || isDetached}
-                      onclick={trashCurrent}
-                    >
-                      <Trash2 size={16} />
-                      휴지통으로 이동
-                    </button>
+                    {#if fontPage}
+                      <FontPicker value={currentFont} onselect={chooseFont} onback={() => (fontPage = false)} />
+                    {:else}
+                      <div class="menu-page" in:fadeIn={{ duration: 180 }}>
+                        <div class="menu-label">메모 색상</div>
+                        <ColorSwatches value={current.color} onselect={chooseColor} />
+                        <div class="menu-separator"></div>
+                        <FontMenuItem
+                          value={currentFont}
+                          disabled={busy || isDetached || !fontLoaded}
+                          onopen={() => (fontPage = true)}
+                        />
+                        <button
+                          type="button"
+                          class="menu-item"
+                          role="menuitem"
+                          disabled={busy || isDetached}
+                          onclick={openVersions}
+                        >
+                          <History size={16} />
+                          버전 기록
+                        </button>
+                        <button
+                          type="button"
+                          class="menu-item danger"
+                          role="menuitem"
+                          disabled={busy || isDetached}
+                          onclick={trashCurrent}
+                        >
+                          <Trash2 size={16} />
+                          휴지통으로 이동
+                        </button>
+                      </div>
+                    {/if}
                   </PopoverMenu>
                 </div>
               </div>
@@ -750,6 +798,8 @@
                   bind:this={noteEditor}
                   noteId={current.id}
                   readonly={inTrash}
+                  fontFamily={currentFont}
+                  onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
                 />
               </div>

@@ -19,12 +19,15 @@
     openNoteWindow,
     saveNoteWindowGeometry,
     setNoteColor,
+    setNoteFont,
     setNoteWindowPinned,
     type NoteColor,
   } from "../ipc/notes";
   import { resolveAppShortcut } from "../shortcuts";
-  import { popIn, popOut, springPop } from "../motion/transitions";
+  import { fadeIn, popIn, popOut, springPop } from "../motion/transitions";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
+  import FontMenuItem from "../ui/FontMenuItem.svelte";
+  import FontPicker from "../ui/FontPicker.svelte";
   import { dragRegion } from "../ui/dragRegion";
   import { revealWhenReady } from "./reveal";
   import { setStickyIconColor } from "../theme/icons";
@@ -48,6 +51,10 @@
 
   let noteEditor = $state<NoteEditor | null>(null);
   let color = $state<NoteColor>("lavender");
+  /** 이 메모의 본문 글꼴이다. `null`이면 기본 글꼴이다. */
+  let font = $state<string | null>(null);
+  /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
+  let fontRequest = 0;
 
   // 메모 창의 작업 표시줄·창 전환 아이콘을 메모 색으로 그린다. 색이나 테마가 바뀌면 다시 그린다.
   $effect(() => {
@@ -58,6 +65,12 @@
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let menuOpen = $state(false);
+  /** 더보기 메뉴가 글꼴을 고르는 화면을 보이는지 여부다. */
+  let fontPage = $state(false);
+  // 메뉴를 닫으면 다음에 열 때 처음 화면부터 보인다.
+  $effect(() => {
+    if (!menuOpen) fontPage = false;
+  });
   let pinButton = $state<HTMLButtonElement | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -93,6 +106,19 @@
       error = null;
     } catch (cause) {
       color = previous;
+      error = describeError(cause);
+    }
+  }
+
+  /** 이 메모의 본문 글꼴을 바꾼다. `null`이면 기본 글꼴로 되돌린다. */
+  async function chooseFont(next: string | null): Promise<void> {
+    if (next === font) return;
+    const request = ++fontRequest;
+    try {
+      await setNoteFont(noteId, next);
+      if (request === fontRequest) font = next;
+      error = null;
+    } catch (cause) {
       error = describeError(cause);
     }
   }
@@ -178,6 +204,12 @@
         if (event.payload.id === noteId) color = event.payload.color;
       }),
     );
+    // 메모 관리 창에서 글꼴을 바꾸면 이 창의 본문도 맞춘다.
+    keep(
+      listen<{ id: string; font: string | null }>("note-font-changed", (event) => {
+        if (event.payload.id === noteId) font = event.payload.font;
+      }),
+    );
     window.addEventListener("keydown", onKeydown);
     void revealWhenReady(loaded);
 
@@ -237,8 +269,10 @@
     bind:this={noteEditor}
     {noteId}
     sticky
+    fontFamily={font}
     onloaded={(note) => {
       color = note.color;
+      font = note.fontFamily ?? null;
       markLoaded();
     }}
     onclose={beforeClose}
@@ -260,17 +294,24 @@
       <Ellipsis size={18} />
     </button>
     <PopoverMenu bind:open={menuOpen} placement="above" label="더보기">
-      <div class="menu-label">메모 색상</div>
-      <ColorSwatches value={color} onselect={chooseColor} />
-      <div class="menu-separator"></div>
-      <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
-        <LayoutList size={16} />
-        메모 목록 열기
-      </button>
-      <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
-        <CircleQuestionMark size={16} />
-        사용법
-      </button>
+      {#if fontPage}
+        <FontPicker value={font} onselect={chooseFont} onback={() => (fontPage = false)} />
+      {:else}
+        <div class="menu-page" in:fadeIn={{ duration: 180 }}>
+          <div class="menu-label">메모 색상</div>
+          <ColorSwatches value={color} onselect={chooseColor} />
+          <div class="menu-separator"></div>
+          <FontMenuItem value={font} onopen={() => (fontPage = true)} />
+          <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
+            <LayoutList size={16} />
+            메모 목록 열기
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
+            <CircleQuestionMark size={16} />
+            사용법
+          </button>
+        </div>
+      {/if}
     </PopoverMenu>
   </div>
 {/snippet}
