@@ -1,0 +1,154 @@
+import type { DateString } from "../editor/dday";
+import { MAX_REPEAT_COUNT, MAX_REPEAT_INTERVAL, type Repeat, type RepeatFreq } from "../ipc/calendar";
+import { shiftMonths, weekdayOf, WEEKDAY_LABELS } from "../ui/calendar";
+
+/** 반복 설정 화면의 값이다. 반복하지 않는 것도 한 가지 선택이다. */
+export interface RepeatForm {
+  freq: RepeatFreq | "none";
+  /** 반복 간격이다. 1 이상이다. */
+  interval: number;
+  /** 매주 반복하는 요일이다. 월요일이 1, 일요일이 64인 비트 합이다. */
+  weekdays: number;
+  /** 끝나는 조건이다. 계속 반복, 특정 날짜까지, 정해진 횟수만큼이다. */
+  end: "never" | "until" | "count";
+  until: DateString;
+  count: number;
+}
+
+export const FREQ_OPTIONS: { value: RepeatForm["freq"]; label: string }[] = [
+  { value: "none", label: "없음" },
+  { value: "daily", label: "매일" },
+  { value: "weekly", label: "매주" },
+  { value: "monthly", label: "매월" },
+  { value: "yearly", label: "매년" },
+];
+
+/** 반복 간격의 단위다. 예: 2주마다 */
+export const INTERVAL_UNITS: Record<RepeatFreq, string> = {
+  daily: "일",
+  weekly: "주",
+  monthly: "개월",
+  yearly: "년",
+};
+
+/** 요일 버튼의 순서다. 월요일부터 놓는다. 값은 요일의 비트다. */
+export const WEEKDAY_BITS = [
+  { bit: 1, label: "월" },
+  { bit: 2, label: "화" },
+  { bit: 4, label: "수" },
+  { bit: 8, label: "목" },
+  { bit: 16, label: "금" },
+  { bit: 32, label: "토" },
+  { bit: 64, label: "일" },
+] as const;
+
+const DEFAULT_COUNT = 10;
+
+/** 날짜의 요일에 해당하는 비트다. 월요일이 1이다. */
+export function weekdayBit(date: DateString): number {
+  return 1 << ((weekdayOf(date) + 6) % 7);
+}
+
+function clamp(value: number, max: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(1, Math.trunc(value))) : 1;
+}
+
+/** 저장된 규칙을 화면의 값으로 바꾼다. 쓰지 않는 칸에는 고르기 좋은 기본값을 둔다. */
+export function repeatForm(repeat: Repeat | null, date: DateString): RepeatForm {
+  return {
+    freq: repeat?.freq ?? "none",
+    interval: repeat?.interval ?? 1,
+    weekdays: repeat && repeat.freq === "weekly" && repeat.weekdays !== 0 ? repeat.weekdays : weekdayBit(date),
+    end: repeat?.until ? "until" : repeat?.count ? "count" : "never",
+    until: repeat?.until ?? shiftMonths(date, 3),
+    count: repeat?.count ?? DEFAULT_COUNT,
+  };
+}
+
+/**
+ * 화면의 값을 저장할 규칙으로 바꾼다. 반복하지 않으면 `null`이다.
+ * 매주 반복에서 시작일의 요일만 골랐으면 요일을 따로 저장하지 않는다. 날짜를 옮기면 요일도 따라 옮겨진다.
+ */
+export function repeatOf(form: RepeatForm, date: DateString): Repeat | null {
+  if (form.freq === "none") return null;
+  const startBit = weekdayBit(date);
+  const weekdays = form.freq === "weekly" ? form.weekdays | startBit : 0;
+  return {
+    freq: form.freq,
+    interval: clamp(form.interval, MAX_REPEAT_INTERVAL),
+    weekdays: weekdays === startBit ? 0 : weekdays,
+    until: form.end === "until" ? (form.until < date ? date : form.until) : null,
+    count: form.end === "count" ? clamp(form.count, MAX_REPEAT_COUNT) : null,
+  };
+}
+
+/** 두 규칙이 같은 반복인지 확인한다. */
+export function sameRepeat(a: Repeat | null, b: Repeat | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.freq === b.freq &&
+    a.interval === b.interval &&
+    a.weekdays === b.weekdays &&
+    (a.until ?? null) === (b.until ?? null) &&
+    (a.count ?? null) === (b.count ?? null)
+  );
+}
+
+function weekdayNames(mask: number): string {
+  return WEEKDAY_BITS.filter(({ bit }) => (mask & bit) !== 0)
+    .map(({ label }) => label)
+    .join(", ");
+}
+
+/** 반복 규칙을 한 줄로 쓴다. 예: 매주 금요일, 2주마다 월, 수요일 · 10회 */
+export function describeRepeat(repeat: Repeat | null, date: DateString): string {
+  if (repeat === null) return "반복 안 함";
+  const [, month, day] = date.split("-").map(Number);
+  const every = repeat.interval > 1 ? `${repeat.interval}${INTERVAL_UNITS[repeat.freq]}마다` : null;
+  let rule: string;
+  switch (repeat.freq) {
+    case "daily":
+      rule = every ?? "매일";
+      break;
+    case "weekly": {
+      const mask = repeat.weekdays === 0 ? weekdayBit(date) : repeat.weekdays | weekdayBit(date);
+      const days = mask === 0b111_1111 ? "매일" : `${weekdayNames(mask)}요일`;
+      rule = `${every ?? "매주"} ${days}`;
+      break;
+    }
+    case "monthly":
+      rule = `${every ?? "매월"} ${day}일`;
+      break;
+    case "yearly":
+      rule = `${every ?? "매년"} ${month}월 ${day}일`;
+      break;
+  }
+  if (repeat.until) {
+    const [year, untilMonth, untilDay] = repeat.until.split("-").map(Number);
+    return `${rule} · ${year}년 ${untilMonth}월 ${untilDay}일까지`;
+  }
+  if (repeat.count) return `${rule} · ${repeat.count}회`;
+  return rule;
+}
+
+/**
+ * 그 달에 없는 날에 걸리는 반복인지 확인한다. 29일 이후의 매월 반복과 2월 29일의 매년 반복이다.
+ * 이런 반복은 그 날이 없는 달에 마지막 날로 옮겨지므로 화면에서 알려 준다.
+ */
+export function clampsToMonthEnd(freq: RepeatForm["freq"], date: DateString): boolean {
+  const [, month, day] = date.split("-").map(Number);
+  if (freq === "monthly") return day > 28;
+  return freq === "yearly" && month === 2 && day === 29;
+}
+
+/** 시각을 읽기 좋게 쓴다. 예: 오후 2:00 */
+export function timeLabel(time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  const period = hour < 12 ? "오전" : "오후";
+  return `${period} ${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")}`;
+}
+
+/** 요일 이름이다. 화면 읽기 프로그램에 쓴다. */
+export function weekdayName(weekday: number): string {
+  return `${WEEKDAY_LABELS[weekday]}요일`;
+}
