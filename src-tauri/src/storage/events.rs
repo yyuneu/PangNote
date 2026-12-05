@@ -15,6 +15,8 @@ use super::recurrence::{Freq, Rule};
 
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_DESCRIPTION_CHARS: usize = 2000;
+/// 일곱 요일을 모두 고른 값이다.
+const ALL_WEEKDAYS: u8 = 0b111_1111;
 
 /// 반복 규칙이다. 화면과 주고받는 모양이다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +183,7 @@ fn to_rule(repeat: &Repeat) -> Option<Rule> {
 }
 
 /// 입력을 확인하고 다듬는다. 제목과 설명의 앞뒤 공백을 지우고 빈 시각은 없는 것으로 본다.
+/// 반복 규칙은 첫 일정의 날짜가 정해진 뒤에 `normalize_repeat`로 따로 확인한다.
 fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
     let invalid = |message: &str| Err(StorageError::Other(message.into()));
     input.title = input.title.trim().to_owned();
@@ -191,7 +194,7 @@ fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
     if input.description.chars().count() > MAX_DESCRIPTION_CHARS {
         return invalid("일정의 설명이 너무 길다");
     }
-    let date = dates::require(&input.date)?;
+    dates::require(&input.date)?;
     input.start_time = input.start_time.filter(|time| !time.is_empty());
     input.end_time = input.end_time.filter(|time| !time.is_empty());
     let times = [&input.start_time, &input.end_time];
@@ -212,18 +215,49 @@ fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
     if !PRESET_COLORS.contains(&input.color.as_str()) {
         return invalid("일정의 색상이 올바르지 않다");
     }
+    Ok(input)
+}
+
+/// 반복 규칙을 확인하고 다듬는다. `input.date`가 첫 일정의 날짜여야 한다.
+///
+/// 반복 일정의 한 날을 고칠 때 화면이 보내는 날짜는 그 날의 날짜다. 그 날짜로 규칙을 확인하면
+/// 그 일정만 옮겨 둔 요일이 반복하는 요일에 섞이므로, 첫 일정의 날짜를 구한 뒤에 부른다.
+fn normalize_repeat(input: &mut EventInput) -> Result<(), StorageError> {
+    let date = dates::require(&input.date)?;
     if let Some(repeat) = &mut input.repeat {
         // 요일은 매주 반복에만 쓴다. 요일을 골랐으면 시작일의 요일도 반복하는 날이다.
         if repeat.freq != Freq::Weekly {
             repeat.weekdays = 0;
-        } else if repeat.weekdays != 0 && repeat.weekdays <= 0b111_1111 {
+        } else if repeat.weekdays != 0 && repeat.weekdays <= ALL_WEEKDAYS {
             repeat.weekdays |= 1 << date.weekday();
+        }
+        // 시작일의 요일만 고른 것은 요일을 따로 고르지 않은 것과 같다. 한 가지 값으로 저장해야
+        // 규칙이 바뀌었는지를 값으로 비교할 수 있다.
+        if repeat.weekdays == 1 << date.weekday() {
+            repeat.weekdays = 0;
         }
         let rule =
             to_rule(repeat).ok_or_else(|| StorageError::Other("종료일이 올바르지 않다".into()))?;
         rule.validate(date)?;
     }
-    Ok(input)
+    Ok(())
+}
+
+/// 매주 반복에서 첫 일정의 날짜가 고른 요일이 아니면 그 뒤의 첫 요일로 옮긴다.
+/// 뒤쪽 일정을 열어 첫 일정의 요일을 빼고 모든 일정에 적용한 경우다.
+fn align_start(input: &mut EventInput) -> Result<(), StorageError> {
+    let Some(repeat) = &input.repeat else {
+        return Ok(());
+    };
+    if repeat.freq != Freq::Weekly || !(1..=ALL_WEEKDAYS).contains(&repeat.weekdays) {
+        return Ok(());
+    }
+    let mut date = dates::require(&input.date)?;
+    while repeat.weekdays & (1 << date.weekday()) == 0 {
+        date = date.add_days(1);
+    }
+    input.date = date.to_string();
+    Ok(())
 }
 
 /// 연결할 메모가 있는지 확인한다. 휴지통의 메모에는 연결하지 않는다.
@@ -302,7 +336,8 @@ fn find(conn: &Connection, id: &str) -> Result<Row, StorageError> {
 }
 
 pub fn create(conn: &mut Connection, input: EventInput) -> Result<Event, StorageError> {
-    let input = normalize(input)?;
+    let mut input = normalize(input)?;
+    normalize_repeat(&mut input)?;
     let id = uuid::Uuid::now_v7().to_string();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_note(&tx, input.note_id.as_deref())?;
@@ -354,6 +389,8 @@ pub fn get(conn: &Connection, id: &str, occurrence: Option<&str>) -> Result<Even
 /// - 이 일정과 이후: 기존 일정을 그 전날까지로 끝내고, 그 날짜부터의 새 일정을 만든다.
 /// - 모든 일정: 일정 자체를 고친다. 날짜를 옮겼으면 첫 일정의 날짜를 같은 만큼 옮긴다.
 ///
+/// 입력의 날짜는 화면에 보인 그 날의 날짜다. 그 일정만 옮겨 둔 날짜일 수 있으므로, 화면에서 옮긴 날 수만
+/// 반복에 적용하고 한 번 옮겨 둔 것은 반복의 날짜와 요일에 섞지 않는다.
 /// 날짜나 반복 규칙이 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않게 되므로 지운다.
 pub fn update(
     conn: &mut Connection,
@@ -366,6 +403,10 @@ pub fn update(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_note(&tx, input.note_id.as_deref())?;
     let row = find(&tx, id)?;
+    // 휴지통에 있는 메모와의 연결은 화면에 보이지 않아 입력에 없다. 일정을 고쳐도 그 연결을 끊지 않는다.
+    if input.note_id.is_none() {
+        input.note_id = hidden_note(&tx, id)?;
+    }
 
     let target = match (&row.repeat, occurrence) {
         (Some(_), Some(occurrence)) => Some(valid_occurrence(&row, occurrence)?),
@@ -373,6 +414,7 @@ pub fn update(
     };
     match (target, scope) {
         (Some((occurrence, _)), Scope::One) => {
+            // 반복 규칙은 한 번의 일정에 적용하지 않으므로 입력의 규칙은 보지 않는다.
             // 일정과 다른 값만 저장한다. 나중에 모든 일정을 고치면 바꾸지 않은 값은 따라 바뀐다.
             let occurrence = occurrence.to_string();
             let time_changed = input.start_time != row.start_time || input.end_time != row.end_time;
@@ -401,6 +443,14 @@ pub fn update(
             )?;
         }
         (Some((occurrence, index)), Scope::Following) if index > 0 => {
+            // 새 반복은 규칙이 정한 날짜에서 화면에서 옮긴 만큼 옮긴 날에 시작한다.
+            // 반복을 없애면 화면에 보인 날짜의 일정 하나가 된다.
+            let shown = input.date.clone();
+            if input.repeat.is_some() {
+                let moved = moved_days(&tx, id, occurrence, &input.date)?;
+                input.date = occurrence.add_days(moved).to_string();
+            }
+            normalize_repeat(&mut input)?;
             // 횟수로 끝나는 반복에서 횟수를 그대로 두었으면, 앞에서 이미 지나간 횟수를 뺀다.
             if let (Some(old), Some(new)) = (&row.repeat, &mut input.repeat)
                 && old.count.is_some()
@@ -411,18 +461,32 @@ pub fn update(
                     .map(|count| count.saturating_sub(index as u32).max(1));
             }
             end_before(&tx, id, occurrence)?;
-            insert(&tx, &uuid::Uuid::now_v7().to_string(), &input)?;
+            let new_id = uuid::Uuid::now_v7().to_string();
+            insert(&tx, &new_id, &input)?;
+            // 이 일정만 다른 날로 옮겨 두었으면 새 반복의 첫 일정도 그 날에 보이게 한다.
+            if shown != input.date {
+                tx.execute(
+                    "INSERT INTO event_exceptions (event_id, occurrence_date, date)
+                     VALUES (?1, ?2, ?3)",
+                    params![new_id, input.date, shown],
+                )?;
+            }
         }
         (target, _) => {
             // 화면은 고른 날짜의 일정을 보여 주었다. 그 날짜에서 옮긴 만큼 첫 일정의 날짜를 옮긴다.
-            if let Some((occurrence, index)) = target
-                && index > 0
+            // 반복을 없애면 화면에 보인 날짜의 일정 하나가 남는다.
+            if let Some((occurrence, _)) = target
+                && let Some(repeat) = &mut input.repeat
             {
-                let shown = get(&tx, id, Some(&occurrence.to_string()))?.date;
-                let moved =
-                    dates::require(&input.date)?.to_days() - dates::require(&shown)?.to_days();
+                let moved = moved_days(&tx, id, occurrence, &input.date)?;
+                // 요일을 따로 고르지 않은 매주 반복은 화면에 보인 그 날의 요일에 반복한다.
+                if repeat.freq == Freq::Weekly && repeat.weekdays == 0 {
+                    repeat.weekdays = 1 << occurrence.add_days(moved).weekday();
+                }
                 input.date = dates::require(&row.date)?.add_days(moved).to_string();
+                align_start(&mut input)?;
             }
+            normalize_repeat(&mut input)?;
             let same_schedule = input.date == row.date && input.repeat == row.repeat;
             update_row(&tx, id, &input)?;
             if !same_schedule {
@@ -457,6 +521,10 @@ pub fn delete(
                     time_changed = 0, start_time = NULL, end_time = NULL, color = NULL",
                 params![id, occurrence.to_string()],
             )?;
+            // 끝이 있는 반복에서 남은 일정이 없으면 일정을 지운다. 어디에도 보이지 않는 행을 남기지 않는다.
+            if all_deleted(&tx, &row)? {
+                changed_one(tx.execute("DELETE FROM events WHERE id = ?1", [id])?)?;
+            }
         }
         (Some((occurrence, index)), Scope::Following) if index > 0 => {
             end_before(&tx, id, occurrence)?;
@@ -467,6 +535,49 @@ pub fn delete(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// 화면에 보인 그 날의 일정에서 입력의 날짜까지 옮긴 날 수다. 그 일정만 옮겨 둔 날짜가 있으면 거기서부터 센다.
+fn moved_days(
+    tx: &Transaction<'_>,
+    id: &str,
+    occurrence: Date,
+    date: &str,
+) -> Result<i64, StorageError> {
+    let shown = get(tx, id, Some(&occurrence.to_string()))?.date;
+    Ok(dates::require(date)?.to_days() - dates::require(&shown)?.to_days())
+}
+
+/// 휴지통에 있어 화면에 보이지 않는 메모 연결이다.
+fn hidden_note(tx: &Transaction<'_>, id: &str) -> Result<Option<String>, StorageError> {
+    Ok(tx
+        .query_row(
+            "SELECT e.note_id FROM events e
+             JOIN notes n ON n.id = e.note_id
+             WHERE e.id = ?1 AND n.deleted_at IS NOT NULL",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// 끝이 있는 반복 일정의 모든 날짜를 하나씩 지웠는지 확인한다. 끝이 없는 반복은 항상 남는다.
+fn all_deleted(tx: &Transaction<'_>, row: &Row) -> Result<bool, StorageError> {
+    let Some((rule, start)) = row.rule() else {
+        return Ok(false);
+    };
+    let total = match (rule.count, rule.until) {
+        (Some(count), _) => u64::from(count),
+        // 종료일까지의 반복 수는 종료일 다음 날보다 앞선 반복의 수다.
+        (None, Some(until)) => rule.index_from(start, until.add_days(1)),
+        (None, None) => return Ok(false),
+    };
+    let deleted: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM event_exceptions WHERE event_id = ?1 AND deleted = 1",
+        [&row.id],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(deleted).is_ok_and(|deleted| deleted >= total))
 }
 
 /// 날짜가 이 반복 일정의 날짜인지 확인하고 몇 번째인지 돌려준다.

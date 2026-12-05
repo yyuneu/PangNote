@@ -929,6 +929,242 @@ fn 모든_반복_일정의_날짜를_옮기면_첫_일정이_같은_만큼_옮�
     storage.shutdown();
 }
 
+/// 월요일과 수요일에 반복하는 규칙이다. 월요일이 가장 낮은 비트다.
+fn monday_wednesday() -> Repeat {
+    Repeat {
+        weekdays: 0b101,
+        ..repeat(Freq::Weekly)
+    }
+}
+
+#[test]
+fn 하루만_옮겨_둔_일정에서_모든_일정을_고쳐도_반복의_날짜와_요일은_그대로다() {
+    let (_dir, _path, storage) = open();
+    // 2026-12-07이 월요일이다.
+    let lesson =
+        block_on(storage.create_event(repeating("수업", "2026-12-07", monday_wednesday())))
+            .unwrap();
+    // 첫 일정(월)을 화요일로, 12월 16일(수)의 일정을 목요일로 하루씩만 옮긴다.
+    for (occurrence, moved) in [("2026-12-07", "2026-12-08"), ("2026-12-16", "2026-12-17")] {
+        block_on(storage.update_event(
+            lesson.id.clone(),
+            Some(occurrence.into()),
+            Scope::One,
+            repeating("수업", moved, monday_wednesday()),
+        ))
+        .unwrap();
+    }
+
+    // 옮겨 둔 일정을 열어 제목만 고치고 모든 일정에 적용한다. 화면은 옮겨 둔 날짜를 보낸다.
+    for (occurrence, shown) in [("2026-12-07", "2026-12-08"), ("2026-12-16", "2026-12-17")] {
+        block_on(storage.update_event(
+            lesson.id.clone(),
+            Some(occurrence.into()),
+            Scope::All,
+            repeating("영어 수업", shown, monday_wednesday()),
+        ))
+        .unwrap();
+    }
+    let stored = storage.get_event(&lesson.id, None).unwrap();
+    assert_eq!(stored.date, "2026-12-07");
+    assert_eq!(stored.repeat, Some(monday_wednesday()));
+    // 하루씩 옮겨 둔 것도 그대로 남는다.
+    assert_eq!(
+        titled(&storage.list_calendar("2026-12-07", "2026-12-20").unwrap()),
+        [
+            ("2026-12-08", "영어 수업"),
+            ("2026-12-09", "영어 수업"),
+            ("2026-12-14", "영어 수업"),
+            ("2026-12-17", "영어 수업"),
+        ]
+    );
+
+    // 옮겨 둔 일정에서 날짜를 하루 더 옮겨 모든 일정에 적용하면 모든 일정이 하루씩 옮겨진다.
+    // 화면은 요일도 같은 만큼 돌려 화요일과 목요일을 보낸다.
+    block_on(storage.update_event(
+        lesson.id.clone(),
+        Some("2026-12-16".into()),
+        Scope::All,
+        repeating(
+            "영어 수업",
+            "2026-12-18",
+            Repeat {
+                weekdays: 0b1010,
+                ..repeat(Freq::Weekly)
+            },
+        ),
+    ))
+    .unwrap();
+    assert_eq!(
+        storage.get_event(&lesson.id, None).unwrap().date,
+        "2026-12-08"
+    );
+    assert_eq!(
+        dates(&storage.list_calendar("2026-12-07", "2026-12-20").unwrap()),
+        ["2026-12-08", "2026-12-10", "2026-12-15", "2026-12-17"]
+    );
+    storage.shutdown();
+}
+
+#[test]
+fn 뒤쪽_일정에서_요일을_빼거나_반복을_없애면_그_날짜를_기준으로_한다() {
+    let (_dir, _path, storage) = open();
+    let lesson =
+        block_on(storage.create_event(repeating("수업", "2026-12-07", monday_wednesday())))
+            .unwrap();
+
+    // 수요일의 일정을 열어 월요일을 빼고 모든 일정에 적용한다. 화면은 그 날의 요일만 남으면 요일을 비워 보낸다.
+    block_on(storage.update_event(
+        lesson.id.clone(),
+        Some("2026-12-09".into()),
+        Scope::All,
+        repeating("수업", "2026-12-09", repeat(Freq::Weekly)),
+    ))
+    .unwrap();
+    let stored = storage.get_event(&lesson.id, None).unwrap();
+    // 첫 일정이 수요일로 옮겨지고 매주 수요일에 반복한다.
+    assert_eq!(stored.date, "2026-12-09");
+    assert_eq!(stored.repeat, Some(repeat(Freq::Weekly)));
+    assert_eq!(
+        dates(&storage.list_calendar("2026-12-07", "2026-12-20").unwrap()),
+        ["2026-12-09", "2026-12-16"]
+    );
+
+    // 12월 16일의 일정을 열어 반복을 없애면 그 날의 일정 하나가 남는다.
+    block_on(storage.update_event(
+        lesson.id.clone(),
+        Some("2026-12-16".into()),
+        Scope::All,
+        event("한 번만", "2026-12-16"),
+    ))
+    .unwrap();
+    let items = december(&storage);
+    assert_eq!(titled(&items), [("2026-12-16", "한 번만")]);
+    assert!(!items[0].repeats);
+    storage.shutdown();
+}
+
+#[test]
+fn 하루만_옮겨_둔_일정부터_이후를_고치면_새_반복은_원래_요일을_따른다() {
+    let (_dir, _path, storage) = open();
+    let weekly =
+        block_on(storage.create_event(repeating("주간 회의", "2026-12-04", repeat(Freq::Weekly))))
+            .unwrap();
+    // 12월 11일(금)의 일정만 토요일로 옮긴다.
+    block_on(storage.update_event(
+        weekly.id.clone(),
+        Some("2026-12-11".into()),
+        Scope::One,
+        repeating("주간 회의", "2026-12-12", repeat(Freq::Weekly)),
+    ))
+    .unwrap();
+
+    // 그 일정을 열어 제목만 고치고 이후의 일정에 적용한다.
+    block_on(storage.update_event(
+        weekly.id.clone(),
+        Some("2026-12-11".into()),
+        Scope::Following,
+        repeating("새 회의", "2026-12-12", repeat(Freq::Weekly)),
+    ))
+    .unwrap();
+    let items = december(&storage);
+    // 옮겨 둔 일정은 그 날에 남고, 그 뒤의 일정은 금요일에 반복한다.
+    assert_eq!(
+        titled(&items),
+        [
+            ("2026-12-04", "주간 회의"),
+            ("2026-12-12", "새 회의"),
+            ("2026-12-18", "새 회의"),
+            ("2026-12-25", "새 회의"),
+        ]
+    );
+    assert_eq!(items[1].occurrence.as_deref(), Some("2026-12-11"));
+    let later = storage
+        .get_event(items[1].event_id.as_deref().unwrap(), None)
+        .unwrap();
+    assert_eq!(later.date, "2026-12-11");
+    storage.shutdown();
+}
+
+#[test]
+fn 휴지통에_있는_메모와_연결된_일정을_고쳐도_연결은_남는다() {
+    let (_dir, _path, storage) = open();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let linked = block_on(storage.create_event(EventInput {
+        note_id: Some(note.id.clone()),
+        ..event("자료 준비", "2026-12-10")
+    }))
+    .unwrap();
+    block_on(storage.trash_note(note.id.clone())).unwrap();
+    // 휴지통에 있는 동안에는 연결이 보이지 않는다. 화면은 연결이 없는 것으로 보낸다.
+    assert_eq!(storage.get_event(&linked.id, None).unwrap().note_id, None);
+    block_on(storage.update_event(
+        linked.id.clone(),
+        None,
+        Scope::All,
+        event("자료 준비 (수정)", "2026-12-10"),
+    ))
+    .unwrap();
+
+    block_on(storage.restore_note(note.id.clone())).unwrap();
+    let restored = storage.get_event(&linked.id, None).unwrap();
+    assert_eq!(restored.title, "자료 준비 (수정)");
+    assert_eq!(restored.note_id.as_deref(), Some(note.id.as_str()));
+    storage.shutdown();
+}
+
+#[test]
+fn 끝이_있는_반복의_일정을_하나씩_모두_지우면_일정도_지워진다() {
+    let (_dir, _path, storage) = open();
+    let twice = block_on(storage.create_event(repeating(
+        "두 번",
+        "2026-12-01",
+        Repeat {
+            count: Some(2),
+            ..repeat(Freq::Daily)
+        },
+    )))
+    .unwrap();
+    let until = block_on(storage.create_event(repeating(
+        "종료일까지",
+        "2026-12-04",
+        Repeat {
+            until: Some("2026-12-11".into()),
+            ..repeat(Freq::Weekly)
+        },
+    )))
+    .unwrap();
+    let endless =
+        block_on(storage.create_event(repeating("계속", "2026-12-01", repeat(Freq::Monthly))))
+            .unwrap();
+
+    block_on(storage.delete_event(twice.id.clone(), Some("2026-12-01".into()), Scope::One))
+        .unwrap();
+    // 하나가 남아 있으면 일정은 남는다.
+    assert!(storage.get_event(&twice.id, None).is_ok());
+    block_on(storage.delete_event(twice.id.clone(), Some("2026-12-02".into()), Scope::One))
+        .unwrap();
+    assert!(matches!(
+        storage.get_event(&twice.id, None),
+        Err(StorageError::NotFound)
+    ));
+
+    for date in ["2026-12-04", "2026-12-11"] {
+        block_on(storage.delete_event(until.id.clone(), Some(date.into()), Scope::One)).unwrap();
+    }
+    assert!(matches!(
+        storage.get_event(&until.id, None),
+        Err(StorageError::NotFound)
+    ));
+
+    // 끝이 없는 반복은 지운 날만 빠진다.
+    block_on(storage.delete_event(endless.id.clone(), Some("2026-12-01".into()), Scope::One))
+        .unwrap();
+    assert!(storage.get_event(&endless.id, None).is_ok());
+    assert!(december(&storage).is_empty());
+    storage.shutdown();
+}
+
 #[test]
 fn 일정과_할_일은_같은_기간에서_함께_조회된다() {
     let (_dir, _path, storage) = open();

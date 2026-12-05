@@ -8,7 +8,8 @@ use super::error::StorageError;
 use super::events;
 use super::tasks;
 
-/// 한 번에 조회할 수 있는 가장 긴 기간이다. 월 보기는 6주, 주 보기는 한 주를 조회한다.
+/// 한 번에 조회할 수 있는 가장 긴 기간(날 수)이다. 월 보기는 6주, 주 보기는 한 주를 조회한다.
+/// 한 일정이 한 번에 돌려주는 날짜의 상한(`recurrence`의 400개)을 넘지 않게 한다.
 const MAX_RANGE_DAYS: i64 = 400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,7 +51,7 @@ pub struct CalendarItem {
 pub fn list(conn: &Connection, from: &str, to: &str) -> Result<Vec<CalendarItem>, StorageError> {
     let (from_date, to_date) = (dates::require(from)?, dates::require(to)?);
     let days = to_date.to_days() - from_date.to_days();
-    if !(0..=MAX_RANGE_DAYS).contains(&days) {
+    if !(0..MAX_RANGE_DAYS).contains(&days) {
         return Err(StorageError::Other("조회 기간이 올바르지 않다".into()));
     }
 
