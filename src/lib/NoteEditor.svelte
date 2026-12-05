@@ -16,6 +16,7 @@
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
+  import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
@@ -23,6 +24,8 @@
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { defaultLinkName } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
+  import { applyTaskPatch } from "./editor/taskPatch";
+  import { NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
   import {
     describeError,
     getNote,
@@ -144,6 +147,8 @@
   let unmounted = false;
   /** 불러오기가 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
   let loadToken = 0;
+  /** 메모를 불러오는 동안 받은 캘린더의 변경이다. 편집기를 만든 뒤에 적용한다. */
+  let earlyPatches: TaskPatch[] = [];
 
   let title = $state("");
   let loaded = $state(false);
@@ -438,7 +443,19 @@
     }
   }
 
+  /**
+   * 캘린더에서 이 메모의 문단을 바꿨다. 편집기의 문서에도 같은 변경을 넣는다.
+   * 넣지 않으면 문서 전체를 저장하는 다음 저장이 캘린더의 변경을 되돌린다.
+   */
+  function onTaskPatched(patch: TaskPatch): void {
+    if (patch.noteId !== noteId || readonly) return;
+    if (editor === null) earlyPatches.push(patch);
+    else applyTaskPatch(editor, patch);
+  }
+
   async function loadNote(token: number): Promise<void> {
+    // 이 뒤에 받은 변경은 불러온 내용에 들어 있지 않을 수 있으므로 모아 둔다.
+    earlyPatches = [];
     const note = await getNote(noteId);
     // 컴포넌트가 제거되었거나 더 새로운 불러오기가 시작되었으면 이 결과는 버린다.
     if (unmounted || token !== loadToken) return;
@@ -470,6 +487,8 @@
     editor = created;
     saveState = "saved";
     loaded = true;
+    // 불러온 내용에 이미 들어 있는 변경은 아무것도 바꾸지 않는다.
+    for (const patch of earlyPatches.splice(0)) applyTaskPatch(created, patch);
     refreshActive();
     onloaded?.(note);
     await tick();
@@ -516,6 +535,7 @@
     let lastDay = todayLocal();
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
     let stopCloseListener: (() => void) | undefined;
+    let stopPatchListener: (() => void) | undefined;
 
     function refreshIfDayChanged(): void {
       const today = todayLocal();
@@ -533,6 +553,15 @@
       }, msUntilNextLocalMidnight() + 1000);
     }
 
+    // 불러오기 전에 듣기 시작한다. 불러오는 사이의 변경을 놓치지 않는다.
+    void listen<TaskPatch>(NOTE_TASK_PATCHED, (event) => onTaskPatched(event.payload))
+      .then((unlisten) => {
+        if (unmounted) unlisten();
+        else stopPatchListener = unlisten;
+      })
+      .catch(() => {
+        // 알림을 받을 수 없는 환경에서는 이 창의 편집만 저장한다
+      });
     load().catch(reportLoadError);
     scheduleMidnightRefresh();
     window.addEventListener("focus", refreshIfDayChanged);
@@ -557,6 +586,7 @@
       clearTimeout(midnightTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
+      stopPatchListener?.();
 
       const closingEditor = editor;
       const closingClient = client;
