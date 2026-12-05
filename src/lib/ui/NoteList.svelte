@@ -1,6 +1,8 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ListChecks from "@lucide/svelte/icons/list-checks";
+  import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
   import Search from "@lucide/svelte/icons/search";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import Star from "@lucide/svelte/icons/star";
@@ -26,6 +28,7 @@
     limit,
     selecting,
     selectedIds,
+    floatingIds = [],
     busy,
     query = $bindable(""),
     searchInput = $bindable(null),
@@ -53,6 +56,8 @@
     selecting: boolean;
     /** 고른 메모다. */
     selectedIds: readonly string[];
+    /** 바탕화면의 메모 창으로 떠 있는 메모다. 여기서는 편집할 수 없으므로 항목에 표시한다. */
+    floatingIds?: readonly string[];
     /** 전환이나 삭제가 진행 중인지 여부다. 그동안에는 삭제를 받지 않는다. */
     busy: boolean;
     /** 검색어다. 입력을 멈추면 부모가 목록을 다시 읽는다. */
@@ -89,6 +94,7 @@
   };
 
   const chosen = $derived(new Set(selectedIds));
+  const floating = $derived(new Set(floatingIds));
   const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
 
   let pane: HTMLElement;
@@ -310,7 +316,10 @@
           <ChevronDown size={14} />
         </span>
         {#if notes.length > 0}
-          <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>선택</button>
+          <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>
+            <ListChecks size={14} />
+            선택
+          </button>
         {/if}
       </div>
     {/if}
@@ -358,7 +367,20 @@
                 <span class="preview">
                   {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(note.preview || "내용 없음")}{/if}
                 </span>
-                <span class="meta">{meta(note)}</span>
+                <!-- 메모 창으로 떠 있다는 표시는 날짜 줄 안에 놓는다. 줄의 높이가 그대로라 목록이 움직이지 않는다. -->
+                <span class="meta">
+                  {#if floating.has(note.id)}
+                    <span
+                      class="floating"
+                      title="바탕화면의 메모 창에서 편집하고 있어요"
+                      in:popIn={{ y: 0, scale: 0.6, duration: 320 }}
+                    >
+                      <PictureInPicture2 size={12} />
+                      바탕화면에 띄움
+                    </span>
+                  {/if}
+                  <span class="meta-text">{meta(note)}</span>
+                </span>
               </span>
             </button>
             <!-- 삭제 버튼과 고름 표시는 같은 자리에 놓인다. 고르기를 시작해도 내용이 밀리지 않는다. -->
@@ -482,7 +504,10 @@
   }
 
   .text-button {
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    gap: 4px;
     height: 28px;
     padding: 0 8px;
     border: 0;
@@ -723,7 +748,7 @@
   }
 
   .preview,
-  .meta {
+  .meta-text {
     overflow: hidden;
     color: var(--pn-text-subtle);
     font-size: 13px;
@@ -731,8 +756,29 @@
     white-space: nowrap;
   }
 
+  /* 날짜 줄이다. 메모 창으로 띄운 메모는 날짜 앞에 표시가 붙는다. 삭제 버튼의 자리는 비워 둔다. */
   .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-right: 24px;
     font-size: 12.5px;
+  }
+
+  .meta-text {
+    min-width: 0;
+    font-size: inherit;
+  }
+
+  .floating {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    color: var(--pn-accent-text);
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   /* 검색어와 맞는 글자다. 메모 색과 관계없이 같은 색으로 강조한다. */
