@@ -93,7 +93,8 @@
       return;
     }
     if (event.key === "Tab") {
-      hide(false);
+      // 칸으로 포커스를 돌려준 뒤 닫는다. Tab은 칸의 다음 자리로 이어진다.
+      hide(true);
       return;
     }
     const items = [...(list?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
