@@ -29,6 +29,7 @@
     yearMonthOf,
   } from "../ui/calendar";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import Segmented from "../ui/Segmented.svelte";
   import { CalendarData } from "./calendarData.svelte";
   import DayList from "./DayList.svelte";
   import EventDialog from "./EventDialog.svelte";
@@ -58,6 +59,10 @@
     { value: "week", label: "주" },
     { value: "day", label: "일" },
     { value: "list", label: "목록" },
+  ];
+  const QUICK_KINDS: { value: "task" | "event"; label: string }[] = [
+    { value: "task", label: "할 일" },
+    { value: "event", label: "일정" },
   ];
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
   const WEEK_START = 1;
@@ -312,14 +317,13 @@
 
   <!-- 고른 날에 바로 더한다. 할 일은 메모에, 일정은 캘린더에 저장된다. -->
   <div class="quick">
-    <div class="kinds" role="group" aria-label="더할 종류">
-      <button type="button" class="kind" aria-pressed={quickKind === "task"} onclick={() => (quickKind = "task")}>
-        할 일
-      </button>
-      <button type="button" class="kind" aria-pressed={quickKind === "event"} onclick={() => (quickKind = "event")}>
-        일정
-      </button>
-    </div>
+    <Segmented
+      options={QUICK_KINDS}
+      value={quickKind}
+      label="더할 종류"
+      size="sm"
+      onchange={(next) => (quickKind = next)}
+    />
     <input
       class="quick-input"
       placeholder={quickKind === "task" ? "할 일 더하기" : "일정 더하기"}
@@ -354,13 +358,7 @@
       </button>
     </div>
     <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>오늘</button>
-    <div class="segments" role="group" aria-label="보기">
-      {#each VIEWS as option (option.value)}
-        <button type="button" class="segment" aria-pressed={view === option.value} onclick={() => (view = option.value)}>
-          {option.label}
-        </button>
-      {/each}
-    </div>
+    <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
     <span class="spacer"></span>
     <button type="button" class="add" aria-label="일정 추가" onclick={() => openNew(selected)}>
       <Plus size={17} />
@@ -576,46 +574,6 @@
   .today-button:disabled {
     opacity: 0.55;
     cursor: default;
-  }
-
-  .segments,
-  .kinds {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  /* 보기마다 폭이 같아 고른 칸이 옮겨 가도 줄이 흔들리지 않는다. */
-  .segment,
-  .kind {
-    min-width: 44px;
-    height: 26px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .segment:hover:not([aria-pressed="true"]),
-  .kind:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .segment[aria-pressed="true"],
-  .kind[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .spacer {
@@ -985,16 +943,9 @@
     background: var(--pn-app-pane);
   }
 
-  .kinds {
-    padding: 2px;
-    background: transparent;
-  }
-
-  .kind {
-    min-width: 0;
-    height: 24px;
-    padding: 0 9px;
-    font-size: 12px;
+  /* 더할 종류의 묶음이다. 줄의 바탕과 겹치지 않게 흰 바탕에 놓는다. */
+  .quick > :global(.segmented) {
+    background: var(--pn-surface);
   }
 
   .quick-input {

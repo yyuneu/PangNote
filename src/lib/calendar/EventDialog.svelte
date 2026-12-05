@@ -36,6 +36,7 @@
   import { weekdayOf } from "../ui/calendar";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { trapFocus } from "../ui/focusTrap";
+  import Segmented from "../ui/Segmented.svelte";
   import Toggle from "../ui/Toggle.svelte";
   import DateField from "./DateField.svelte";
   import type { DialogTarget } from "./items";
@@ -65,6 +66,10 @@
   /** 색을 놓는 순서다. 시안의 순서를 따른다. */
   const COLOR_ORDER: PresetColor[] = ["lavender", "sage", "butter", "rose", "sky", "white"];
   const ALL_WEEKDAYS = 0b111_1111;
+  const KINDS: { value: "task" | "event"; label: string }[] = [
+    { value: "task", label: "할 일" },
+    { value: "event", label: "일반 일정" },
+  ];
 
   // 창을 여는 동안 대상은 바뀌지 않는다. 처음 값만 읽는다.
   // svelte-ignore state_referenced_locally
@@ -321,16 +326,12 @@
     <div class="body">
       {#if mode === "new"}
         <!-- 할 일은 메모에 저장되고 일반 일정은 캘린더에만 저장된다. -->
-        <div class="tabs" role="group" aria-label="종류">
-          <button type="button" class="tab" aria-pressed={kind === "task"} onclick={() => (kind = "task")}>
-            <SquareCheck size={16} />
-            할 일
-          </button>
-          <button type="button" class="tab" aria-pressed={kind === "event"} onclick={() => (kind = "event")}>
-            <CalendarDays size={16} />
-            일반 일정
-          </button>
-        </div>
+        <Segmented options={KINDS} value={kind} label="종류" size="lg" stretch onchange={(next) => (kind = next)}>
+          {#snippet content(option)}
+            {#if option.value === "task"}<SquareCheck size={16} />{:else}<CalendarDays size={16} />{/if}
+            {option.label}
+          {/snippet}
+        </Segmented>
       {/if}
 
       {#if mode === "task" && editing}
@@ -628,45 +629,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-
-  /* 종류를 고르는 두 칸이다. 고른 칸만 강조색으로 채운다. */
-  .tabs {
-    display: grid;
-    flex: none;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  .tab {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 36px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .tab:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .tab[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .input {

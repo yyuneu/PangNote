@@ -9,6 +9,7 @@
   import { MAX_REPEAT_COUNT } from "../ipc/calendar";
   import { expand, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { trapFocus } from "../ui/focusTrap";
+  import Segmented from "../ui/Segmented.svelte";
   import DateField from "./DateField.svelte";
   import {
     clampsToMonthEnd,
@@ -97,18 +98,13 @@
     </header>
 
     <div class="body">
-      <div class="segments" role="group" aria-label="반복 주기">
-        {#each FREQ_OPTIONS as option (option.value)}
-          <button
-            type="button"
-            class="segment"
-            aria-pressed={form.freq === option.value}
-            onclick={() => onchange({ freq: option.value })}
-          >
-            {option.label}
-          </button>
-        {/each}
-      </div>
+      <Segmented
+        options={FREQ_OPTIONS}
+        value={form.freq}
+        label="반복 주기"
+        stretch
+        onchange={(freq) => onchange({ freq })}
+      />
 
       {#if form.freq !== "none"}
         {@const freq = form.freq}
@@ -270,39 +266,11 @@
     padding-top: 14px;
   }
 
-  .segments {
-    display: grid;
-    flex: none;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--pn-accent-soft);
-  }
-
-  .segment {
+  /* 다섯 칸이 창의 폭에 들어가도록 칸의 여백과 최소 폭을 없앤다. */
+  .body > :global(.segmented .segment) {
+    min-width: 0;
     height: 30px;
     padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft);
-  }
-
-  .segment:hover:not([aria-pressed="true"]) {
-    color: var(--pn-text);
-  }
-
-  .segment[aria-pressed="true"] {
-    background: var(--pn-accent);
-    color: var(--pn-on-accent);
   }
 
   .group {
