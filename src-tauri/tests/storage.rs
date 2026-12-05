@@ -1329,3 +1329,108 @@ fn 보관_기간이_지난_메모만_완전히_지운다() {
 
     storage.shutdown();
 }
+
+/// 아홉 번째 마이그레이션까지 적용된 DB를 만든다. 세네카 계산기가 생기기 전의 형식이다.
+fn version_9_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_8_db(path);
+    conn.execute_batch(include_str!("../migrations/0009_note_purge.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (9, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 세네카_계산기의_표를_더해도_위젯_창의_상태와_메모는_그대로다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_9_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('a', '남은 메모', '{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"p1","checked":false,"due":"2026-12-20"},"content":[{"type":"text","text":"할 일"}]}]}', 4, 't', 'u');
+           INSERT INTO note_tasks (note_id, block_id, position, title, due, checked) VALUES ('a', 'p1', 0, '할 일', '2026-12-20', 0);
+           INSERT INTO events (id, title, date, created_at, updated_at) VALUES ('e', '행사', '2026-12-24', 't', 'u');
+           INSERT INTO widget_windows (kind, x, y, width, height, pinned, is_open) VALUES ('calendar', -1200, 40, 420, 520, 1, 1);
+           INSERT INTO settings (key, value) VALUES ('calendar.widget', '{"type":"mini","opacity":80}');"#,
+    )
+    .unwrap();
+    let doc_before: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_tasks"), 1);
+    assert_eq!(count("events"), 1);
+    assert_eq!(count("settings"), 1);
+    assert_eq!(count("widget_windows"), 1);
+    for table in [
+        "seneca_papers",
+        "seneca_presets",
+        "seneca_favorites",
+        "seneca_recents",
+        "seneca_history",
+    ] {
+        assert_eq!(count(table), 0, "{table}");
+    }
+    let doc_after: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(doc_after, doc_before);
+    let revision: i64 = conn
+        .query_row("SELECT revision FROM notes WHERE id = 'a'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(revision, 4);
+    // 옮긴 표에도 종류 제약이 있다. 모르는 종류는 받지 않는다.
+    assert!(
+        conn.execute("INSERT INTO widget_windows (kind) VALUES ('other')", [])
+            .is_err()
+    );
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    // 캘린더 위젯의 위치, 크기, 고정, 열림 상태가 그대로다.
+    let calendar = storage.get_widget_window("calendar").unwrap();
+    assert_eq!(
+        calendar.geometry,
+        Some(WindowGeometry {
+            x: -1200,
+            y: 40,
+            width: 420,
+            height: 520,
+        })
+    );
+    assert!(calendar.pinned);
+    assert!(calendar.is_open);
+    // 세네카 계산기는 연 적이 없는 상태다.
+    let seneca = storage.get_widget_window("seneca").unwrap();
+    assert_eq!(seneca.geometry, None);
+    assert!(!seneca.is_open);
+    block_on(storage.set_widget_window_open("seneca", true)).unwrap();
+    assert!(storage.get_widget_window("seneca").unwrap().is_open);
+    assert_eq!(
+        storage.get_setting("calendar.widget").unwrap().as_deref(),
+        Some(r#"{"type":"mini","opacity":80}"#)
+    );
+    storage.shutdown();
+}

@@ -12,6 +12,7 @@ mod folders;
 mod index;
 mod notes;
 mod recurrence;
+mod seneca;
 mod settings;
 mod tasks;
 mod versions;
@@ -35,9 +36,13 @@ pub use notes::{
     NoteView, PRESET_COLORS, SaveNote, SaveResult,
 };
 pub use recurrence::Freq;
+pub use seneca::{
+    CustomPaper, CustomPaperInput, HistoryEntry, HistoryInput, KEEP_HISTORY, KEEP_RECENTS,
+    PaperRef, PrinterPreset, PrinterPresetInput, SenecaData,
+};
 pub use tasks::{TaskChange, TaskPatch};
 pub use versions::{NoteVersion, NoteVersionDetail};
-pub use widgets::{CALENDAR as CALENDAR_WIDGET, WidgetWindowState};
+pub use widgets::{CALENDAR as CALENDAR_WIDGET, SENECA as SENECA_WIDGET, WidgetWindowState};
 pub use windows::{NoteWindowState, WindowGeometry};
 
 use writer::Writer;
@@ -384,6 +389,97 @@ impl Storage {
     ) -> Result<(), StorageError> {
         self.writer
             .write(move |conn| widgets::set_geometry(conn, kind, geometry))
+            .await
+    }
+
+    /// 세네카 계산기가 보관하는 사용자의 자료를 모두 읽는다.
+    pub fn load_seneca(&self) -> Result<SenecaData, StorageError> {
+        let reader = self.lock_reader()?;
+        seneca::load(&reader)
+    }
+
+    /// 사용자 용지를 만들거나 고친다. `id`가 없으면 새로 만든다.
+    pub async fn save_seneca_paper(
+        &self,
+        id: Option<String>,
+        input: CustomPaperInput,
+    ) -> Result<CustomPaper, StorageError> {
+        self.writer
+            .write(move |conn| seneca::save_paper(conn, id.as_deref(), &input))
+            .await
+    }
+
+    pub async fn delete_seneca_paper(&self, id: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::delete_paper(conn, &id))
+            .await
+    }
+
+    /// 인쇄소별 프리셋을 만들거나 고친다. `id`가 없으면 새로 만든다.
+    pub async fn save_seneca_preset(
+        &self,
+        id: Option<String>,
+        input: PrinterPresetInput,
+    ) -> Result<PrinterPreset, StorageError> {
+        self.writer
+            .write(move |conn| seneca::save_preset(conn, id.as_deref(), &input))
+            .await
+    }
+
+    pub async fn delete_seneca_preset(&self, id: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::delete_preset(conn, &id))
+            .await
+    }
+
+    pub async fn set_seneca_favorite(
+        &self,
+        target: PaperRef,
+        favorite: bool,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::set_favorite(conn, &target, favorite))
+            .await
+    }
+
+    pub async fn touch_seneca_recent(&self, target: PaperRef) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::touch_recent(conn, &target))
+            .await
+    }
+
+    pub async fn add_seneca_history(
+        &self,
+        input: HistoryInput,
+    ) -> Result<HistoryEntry, StorageError> {
+        self.writer
+            .write(move |conn| seneca::add_history(conn, &input))
+            .await
+    }
+
+    pub async fn rename_seneca_history(
+        &self,
+        id: String,
+        title: String,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::rename_history(conn, &id, &title))
+            .await
+    }
+
+    pub async fn set_seneca_history_favorite(
+        &self,
+        id: String,
+        favorite: bool,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::set_history_favorite(conn, &id, favorite))
+            .await
+    }
+
+    pub async fn delete_seneca_history(&self, id: String) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| seneca::delete_history(conn, &id))
             .await
     }
 

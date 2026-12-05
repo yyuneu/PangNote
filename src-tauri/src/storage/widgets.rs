@@ -8,6 +8,8 @@ use super::windows::WindowGeometry;
 
 /// 독립 캘린더 위젯이다. `widget_windows.kind` 열의 제약과 같아야 한다.
 pub const CALENDAR: &str = "calendar";
+/// 세네카 계산기 위젯이다. `widget_windows.kind` 열의 제약과 같아야 한다.
+pub const SENECA: &str = "seneca";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +24,7 @@ pub struct WidgetWindowState {
 }
 
 fn require_kind(kind: &str) -> Result<(), StorageError> {
-    if kind == CALENDAR {
+    if kind == CALENDAR || kind == SENECA {
         Ok(())
     } else {
         Err(StorageError::Other("위젯의 종류가 올바르지 않다".into()))
