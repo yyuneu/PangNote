@@ -73,6 +73,18 @@ macro_rules! app_commands {
             commands::expand_widget_window,
             commands::restore_widget_window,
             commands::mark_widget_window_closed,
+            commands::open_seneca_widget,
+            commands::seneca_load,
+            commands::seneca_save_paper,
+            commands::seneca_delete_paper,
+            commands::seneca_save_preset,
+            commands::seneca_delete_preset,
+            commands::seneca_set_favorite,
+            commands::seneca_touch_recent,
+            commands::seneca_add_history,
+            commands::seneca_rename_history,
+            commands::seneca_set_history_favorite,
+            commands::seneca_delete_history,
             commands::open_link,
             commands::pick_link_path,
             commands::get_setting,
@@ -143,9 +155,18 @@ pub fn run() {
                         .is_ok()
                 });
 
+            // 지난 실행에서 닫지 않은 세네카 계산기를 다시 연다.
+            let seneca_restored =
+                storage
+                    .get_widget_window(storage::SENECA_WIDGET)
+                    .is_ok_and(|state| {
+                        state.is_open
+                            && commands::open_seneca_widget_for(app.handle(), &state).is_ok()
+                    });
+
             if !autostarted {
                 commands::show_main_window(app.handle())?;
-            } else if restored == 0 && !widget_restored {
+            } else if restored == 0 && !widget_restored && !seneca_restored {
                 // 띄워 둔 메모와 위젯이 없으면 보여 줄 창이 없으므로 종료한다.
                 app.handle().exit(0);
             }
