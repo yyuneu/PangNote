@@ -4,6 +4,9 @@
  * 창에는 아이콘이 둘 있다. 작은 아이콘은 창 자체를 나타내고, 큰 아이콘은 작업 표시줄과 창 전환 화면에 나온다.
  * 캔버스에 그린 픽셀을 넘기므로 SVG 해석기나 새 의존성이 필요 없다. 색, 화면 배율, 작업 표시줄 설정이 바뀔 때만 그리고
  * 이전과 같은 그림이면 다시 그리지 않는다. 넘긴 그림은 바로 해제한다.
+ *
+ * 작업 표시줄은 작은 아이콘이 바뀔 때 단추의 그림을 다시 읽는다. 큰 아이콘만 바꾸면 단추에 이전 그림이 남는다.
+ * 그래서 큰 아이콘을 먼저 바꾸고, 큰 아이콘이 바뀌었으면 작은 아이콘을 같은 그림이어도 다시 넘긴다.
  */
 import { Image } from "@tauri-apps/api/image";
 import { TrayIcon } from "@tauri-apps/api/tray";
@@ -68,14 +71,15 @@ export function drawArt(layers: IconLayer[], size: number): ImageData {
 /** 자리마다 마지막으로 넘긴 그림이다. 같은 그림은 다시 넘기지 않는다. */
 const applied = new Map<string, string>();
 
+/** 그림을 넘긴다. 이전과 같은 그림이면 넘기지 않고 `false`를 돌려준다. */
 async function apply(
   slot: "small" | "big" | "tray",
   layers: IconLayer[],
   size: number,
   set: (image: Image) => Promise<unknown>,
-): Promise<void> {
+): Promise<boolean> {
   const key = artKey(layers, size);
-  if (applied.get(slot) === key) return;
+  if (applied.get(slot) === key) return false;
   const data = drawArt(layers, size);
   const image = await Image.new(new Uint8Array(data.data.buffer), data.width, data.height);
   try {
@@ -85,6 +89,19 @@ async function apply(
     // 받은 쪽이 픽셀을 복사해 가므로 넘긴 그림은 남겨 두지 않는다.
     await image.close().catch(() => {});
   }
+  return true;
+}
+
+/** 창의 큰 아이콘과 작은 아이콘을 바꾼다. 큰 아이콘이 바뀌면 작업 표시줄이 다시 읽도록 작은 아이콘도 다시 넘긴다. */
+async function applyWindow(
+  smallArt: IconLayer[],
+  smallSize: number,
+  bigArt: IconLayer[],
+  bigSize: number,
+): Promise<void> {
+  const window_ = getCurrentWindow();
+  if (await apply("big", bigArt, bigSize, (image) => setTaskbarIcon(image.rid))) applied.delete("small");
+  await apply("small", smallArt, smallSize, (image) => window_.setIcon(image));
 }
 
 /** 메모 창의 색이다. 메모 창이 정하고, 테마가 바뀌면 그 색으로 다시 그린다. */
@@ -98,6 +115,9 @@ let lastSettings: ThemeSettings | null = null;
 let watchingScale = false;
 /** 아이콘을 바꾸는 작업의 줄이다. */
 let queue: Promise<void> = Promise.resolve();
+/** 작업 표시줄이 단추를 만든 뒤에 작은 아이콘을 한 번 더 넘기기까지의 시간이다. 단위는 밀리초다. */
+const RESEND_DELAY = 600;
+let resend: ReturnType<typeof setTimeout> | undefined;
 
 /** 창이 배율이 다른 화면으로 옮겨 가면 그 배율에 맞는 크기로 다시 그린다. */
 function watchScale(): void {
@@ -122,8 +142,22 @@ export async function setStickyIconColor(color: NoteColor, settings: ThemeSettin
 
 /** 창이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
 export async function setIconPolicy(next: TaskbarPolicy, settings: ThemeSettings): Promise<void> {
+  const before = policy;
   policy = next;
   await applyThemeIcons(settings);
+  // 창이 처음 보일 때와 표시 여부나 묶는 방식이 바뀔 때 작업 표시줄이 단추를 만든다. 단추를 만드는 사이에 넘긴 아이콘은
+  // 놓칠 수 있고, 그러면 이전 그림이나 빈 그림이 남는다. 단추가 자리 잡은 뒤에 작은 아이콘을 한 번 더 넘겨 다시 읽게 한다.
+  const created =
+    before === null ||
+    before.note !== next.note ||
+    before.calendar !== next.calendar ||
+    before.grouping !== next.grouping;
+  if (!created) return;
+  clearTimeout(resend);
+  resend = setTimeout(() => {
+    applied.delete("small");
+    if (lastSettings) void applyThemeIcons(lastSettings).catch(() => {});
+  }, RESEND_DELAY);
 }
 
 /**
@@ -145,24 +179,25 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
   const scale = window.devicePixelRatio || 1;
   const small = Math.min(MAX_SIZE, Math.max(SMALL_SIZE, Math.round(SMALL_SIZE * scale)));
   const big = Math.min(MAX_SIZE, Math.round(BIG_SIZE * scale) * BIG_OVERSAMPLE);
-  const window_ = getCurrentWindow();
-  const setBig = (image: Image): Promise<void> => setTaskbarIcon(image.rid);
+  const label = getCurrentWindow().label;
 
   // 앱 테마와 아이콘을 연동하지 않으면 원래 색의 테마로 그린다.
   const theme = iconTheme(policy, settings);
 
-  if (window_.label === "main") {
+  if (label === "main") {
     const art = mainArt(theme);
-    await apply("small", art, small, (image) => window_.setIcon(image));
-    await apply("big", art, big, setBig);
+    await applyWindow(art, small, art, big);
     const tray = await TrayIcon.getById("main");
     const trayColor = theme.app ? appTokens(theme.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
-  } else if (window_.label === CALENDAR_WINDOW) {
-    await apply("small", calendarArt(theme), small, (image) => window_.setIcon(image));
-    await apply("big", calendarTaskbarArt(policy, settings), big, setBig);
+  } else if (label === CALENDAR_WINDOW) {
+    await applyWindow(calendarArt(theme), small, calendarTaskbarArt(policy, settings), big);
   } else if (stickyColor) {
-    await apply("small", noteOwnArt(policy, settings, stickyColor), small, (image) => window_.setIcon(image));
-    await apply("big", noteTaskbarArt(policy, settings, stickyColor), big, setBig);
+    await applyWindow(
+      noteOwnArt(policy, settings, stickyColor),
+      small,
+      noteTaskbarArt(policy, settings, stickyColor),
+      big,
+    );
   }
 }

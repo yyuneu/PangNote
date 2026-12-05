@@ -680,14 +680,21 @@ pub async fn set_taskbar_policy(
 ) -> Result<(), StorageError> {
     let value =
         serde_json::to_string(&policy).map_err(|error| StorageError::Other(error.to_string()))?;
+    let before = TaskbarPolicy::load(&storage);
     storage
         .set_setting(taskbar::SETTING_KEY.to_owned(), value)
         .await?;
     for (label, window) in app.webview_windows() {
         if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
-            taskbar::reapply(&window, policy, taskbar::NOTE_KIND, note_id);
+            taskbar::reapply(&window, before, policy, taskbar::NOTE_KIND, note_id);
         } else if label == CALENDAR_WINDOW {
-            taskbar::reapply(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
+            taskbar::reapply(
+                &window,
+                before,
+                policy,
+                taskbar::CALENDAR_KIND,
+                CALENDAR_WINDOW_ID,
+            );
         }
     }
     let _ = app.emit(TASKBAR_POLICY_CHANGED, policy);

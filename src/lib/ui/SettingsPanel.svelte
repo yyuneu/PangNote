@@ -133,18 +133,26 @@
     }
   }
 
-  /** 작업표시줄 설정을 바꾼다. 화면에 먼저 반영하고, 저장하지 못하면 되돌린다. */
-  async function changeTaskbar(next: TaskbarPolicy): Promise<void> {
-    const before = taskbar;
-    if (before === null) return;
+  /** 작업표시줄 설정을 저장하는 줄이다. 잇달아 바꿔도 바꾼 차례대로 저장한다. */
+  let taskbarSaving: Promise<void> = Promise.resolve();
+
+  /**
+   * 작업표시줄 설정을 바꾼다. 화면에 먼저 반영하고 차례대로 저장한다.
+   * 저장하지 못하면 저장된 값을 다시 읽어 화면에 넣는다. 잇달아 바꾼 것 가운데 일부만 실패해도 화면과 저장된 값이 같아진다.
+   */
+  function changeTaskbar(next: TaskbarPolicy): Promise<void> {
+    if (taskbar === null) return Promise.resolve();
     taskbar = next;
     error = null;
-    try {
-      await setTaskbarPolicy(next);
-    } catch (cause) {
-      taskbar = before;
-      report(cause);
-    }
+    taskbarSaving = taskbarSaving.then(async () => {
+      try {
+        await setTaskbarPolicy(next);
+      } catch (cause) {
+        report(cause);
+        taskbar = await getTaskbarPolicy().catch(() => taskbar);
+      }
+    });
+    return taskbarSaving;
   }
 
   async function backupNow(): Promise<void> {

@@ -119,15 +119,67 @@ pub fn assign(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &st
     set_app_id(window, app_id.as_deref());
 }
 
+/// 설정이 바뀔 때 열려 있는 위젯 창의 작업 표시줄 단추에 할 일이다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rebuild {
+    /// 이 창에 해당하는 것이 바뀌지 않았다. 단추를 건드리지 않는다.
+    Keep,
+    /// 단추를 뺀다.
+    Remove,
+    /// 단추를 빼고, 묶는 값을 지정한 뒤 다시 넣는다.
+    Recreate(Option<String>),
+}
+
+/// 바뀌기 전과 후의 설정을 비교해 창의 단추에 할 일을 정한다.
+///
+/// 아이콘 연동처럼 단추와 관계없는 항목만 바뀌면 단추를 그대로 둔다. 단추를 다시 만들면 작업 표시줄에서 자리가 바뀐다.
+/// 표시하지 않는 창은 단추만 빼고 묶는 값을 건드리지 않는다. 값은 다시 표시할 때 지정한다.
+pub fn rebuild(
+    identifier: &str,
+    before: TaskbarPolicy,
+    after: TaskbarPolicy,
+    kind: &str,
+    id: &str,
+) -> Rebuild {
+    if !after.shows(kind) {
+        return if before.shows(kind) {
+            Rebuild::Remove
+        } else {
+            Rebuild::Keep
+        };
+    }
+    let app_id = app_user_model_id(identifier, after.grouping, kind, id);
+    if before.shows(kind) && app_id == app_user_model_id(identifier, before.grouping, kind, id) {
+        return Rebuild::Keep;
+    }
+    Rebuild::Recreate(app_id)
+}
+
 /// 이미 열려 있는 위젯 창에 바뀐 설정을 적용한다.
 ///
-/// 작업 표시줄은 단추를 만들 때 창의 값을 읽는다. 값을 바꾼 뒤 단추를 뺐다가 다시 넣어 새 값으로 만들게 한다.
-pub fn reapply(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &str) {
-    assign(window, policy, kind, id);
-    let _ = window.set_skip_taskbar(true);
-    if policy.shows(kind) {
-        let _ = window.set_skip_taskbar(false);
+/// 단추가 있는 창의 묶는 값을 바꾸면 작업 표시줄이 단추를 스스로 다시 만들고, 그 시점은 알 수 없다.
+/// 단추를 빼는 일과 겹치면 단추가 남으므로 단추를 먼저 빼고, 값을 지정한 뒤 다시 넣는다.
+/// 세 단계가 차례로 실행되도록 창의 스레드에서 한다.
+pub fn reapply(
+    window: &WebviewWindow,
+    before: TaskbarPolicy,
+    after: TaskbarPolicy,
+    kind: &str,
+    id: &str,
+) {
+    let step = rebuild(&window.config().identifier, before, after, kind, id);
+    if step == Rebuild::Keep {
+        return;
     }
+    let target = window.clone();
+    // 창이 닫히는 중이면 실행되지 않는다. 닫힌 창에는 적용할 것이 없다.
+    let _ = window.run_on_main_thread(move || {
+        let _ = target.set_skip_taskbar(true);
+        if let Rebuild::Recreate(app_id) = step {
+            set_app_id(&target, app_id.as_deref());
+            let _ = target.set_skip_taskbar(false);
+        }
+    });
 }
 
 #[cfg(windows)]
@@ -409,6 +461,55 @@ mod tests {
                 NOTE
             ),
             app_user_model_id(APP, Grouping::Kind, NOTE_KIND, NOTE)
+        );
+    }
+
+    #[test]
+    fn 창에_해당하는_것이_바뀔_때만_단추를_다시_만든다() {
+        let base = TaskbarPolicy::default();
+        let step = |before, after, kind| rebuild("앱", before, after, kind, "1");
+
+        // 아이콘 연동만 바뀌면 단추를 그대로 둔다.
+        let icons = TaskbarPolicy {
+            theme_icon: false,
+            note_icon: false,
+            ..base
+        };
+        assert_eq!(step(base, icons, NOTE_KIND), Rebuild::Keep);
+        assert_eq!(step(base, icons, CALENDAR_KIND), Rebuild::Keep);
+
+        // 메모 창을 숨기면 메모 창의 단추만 빼고 캘린더 위젯은 그대로 둔다.
+        let hidden = TaskbarPolicy {
+            note: false,
+            ..base
+        };
+        assert_eq!(step(base, hidden, NOTE_KIND), Rebuild::Remove);
+        assert_eq!(step(base, hidden, CALENDAR_KIND), Rebuild::Keep);
+
+        // 숨겨 둔 창은 묶는 방식이 바뀌어도 건드리지 않고, 다시 표시할 때 그때의 값으로 만든다.
+        let hidden_window = TaskbarPolicy {
+            grouping: Grouping::Window,
+            ..hidden
+        };
+        assert_eq!(step(hidden, hidden_window, NOTE_KIND), Rebuild::Keep);
+        let shown_window = TaskbarPolicy {
+            note: true,
+            ..hidden_window
+        };
+        assert_eq!(
+            step(hidden_window, shown_window, NOTE_KIND),
+            Rebuild::Recreate(Some("앱.note.1".into()))
+        );
+
+        // 묶는 방식이 바뀌면 표시하는 창의 단추를 새 값으로 다시 만든다.
+        let together = TaskbarPolicy {
+            grouping: Grouping::App,
+            ..base
+        };
+        assert_eq!(step(base, together, NOTE_KIND), Rebuild::Recreate(None));
+        assert_eq!(
+            step(together, base, CALENDAR_KIND),
+            Rebuild::Recreate(Some("앱.calendar".into()))
         );
     }
 
