@@ -476,7 +476,13 @@
       },
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
-    created.on("transaction", refreshActive);
+    // 포커스가 드나들 때의 transaction은 문서도 선택 영역도 바꾸지 않으므로 건너뛴다. 포커스를 가진
+    // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
+    // 오류(state_unsafe_mutation)를 낸다.
+    created.on("transaction", ({ transaction }) => {
+      if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
+      refreshActive();
+    });
     if (readonly) created.setEditable(false);
     title = note.title;
     client = new SaveClient({
