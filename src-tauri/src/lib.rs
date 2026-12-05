@@ -135,7 +135,12 @@ pub fn run() {
                 .get_widget_window(storage::CALENDAR_WIDGET)
                 .is_ok_and(|state| {
                     state.is_open
-                        && commands::open_calendar_widget_for(app.handle(), &state).is_ok()
+                        && commands::open_calendar_widget_for(
+                            app.handle(),
+                            &state,
+                            commands::WidgetStart::Restore,
+                        )
+                        .is_ok()
                 });
 
             if !autostarted {

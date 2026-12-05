@@ -36,8 +36,11 @@
     today: DateString;
     byDate: Map<DateString, CalendarItem[]>;
     weekStart?: WeekStart;
-    /** 머리글에 연도까지 쓰는지다. 미니형은 달만 쓰고 화살표를 양 끝에 둔다. */
-    heading?: "full" | "month";
+    /**
+     * 머리글의 모양이다. `tab`은 연도까지 쓰고 카드 위로 솟은 탭에 놓는다. 기본형이 쓴다.
+     * `month`는 달만 쓰고 화살표를 양 끝에 둔다. 미니형이 쓴다.
+     */
+    heading?: "full" | "tab" | "month";
     onselect: (date: DateString) => void;
     /** 날짜를 두 번 누르거나 Enter를 눌렀을 때다. 그 날에 일정을 더한다. */
     onopen: (date: DateString) => void;
@@ -55,7 +58,7 @@
   // 같은 달 안에서 날짜를 옮기면 칸을 다시 만들지 않는다.
   const monthKey = $derived(selected.slice(0, 7));
   const days = $derived(monthGrid(yearMonthOf(`${monthKey}-01`), weekStart));
-  const title = $derived(heading === "full" ? monthLabel(yearMonthOf(selected)) : shortMonthLabel(selected));
+  const title = $derived(heading === "month" ? shortMonthLabel(selected) : monthLabel(yearMonthOf(selected)));
 
   $effect(() => {
     const created = new SlidingIndicator(grid, pick, "box");
@@ -106,7 +109,7 @@
   }
 </script>
 
-<div class="mini" class:spread={heading === "month"}>
+<div class="mini" class:spread={heading === "month"} class:tabbed={heading === "tab"}>
   <header class="head">
     <button type="button" class="step" aria-label="이전 달" onclick={() => select(shiftMonths(selected, -1))}>
       <ChevronLeft size={16} />
@@ -175,6 +178,42 @@
 
   .spread .head {
     justify-content: space-between;
+    height: 34px;
+  }
+
+  /*
+   * 시안의 기본형이다. 달 이름이 카드 위로 솟은 탭에 놓인다. 탭은 카드와 같은 색이고 위쪽 모서리만 둥글다.
+   * 탭이 솟는 높이(28px)는 카드가 위에 둔 여백과 같다. 카드의 안쪽 여백은 위가 0이어야 한다.
+   */
+  .tabbed .head {
+    position: relative;
+    align-self: center;
+    gap: 2px;
+    height: 46px;
+    margin-top: -28px;
+    padding: 0 12px;
+    border-radius: 18px 18px 0 0;
+    background: var(--pn-surface);
+  }
+
+  /* 탭과 카드가 만나는 안쪽 모서리를 둥글게 메운다. 솟은 높이에서 반지름(12px)을 뺀 자리에 놓인다. */
+  .tabbed .head::before,
+  .tabbed .head::after {
+    position: absolute;
+    top: 16px;
+    width: 12px;
+    height: 12px;
+    content: "";
+  }
+
+  .tabbed .head::before {
+    right: 100%;
+    background: radial-gradient(circle at 0 0, transparent 11.5px, var(--pn-surface) 12px);
+  }
+
+  .tabbed .head::after {
+    left: 100%;
+    background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--pn-surface) 12px);
   }
 
   /* 달이 바뀌어도 화살표가 움직이지 않도록 폭을 정해 둔다. */
@@ -189,7 +228,14 @@
 
   .spread .title {
     min-width: 0;
-    font-size: 16px;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .tabbed .title {
+    min-width: 104px;
+    font-size: 15.5px;
+    font-weight: 800;
   }
 
   .step {
@@ -209,9 +255,22 @@
       color 180ms var(--pn-ease-soft);
   }
 
+  .step > :global(svg) {
+    transition: translate 260ms var(--pn-ease-spring);
+  }
+
   .step:hover {
     background: var(--pn-hover);
     color: var(--pn-text);
+  }
+
+  /* 올리면 화살표가 가리키는 쪽으로 조금 움직인다. 버튼의 자리는 그대로다. */
+  .step:first-child:hover > :global(svg) {
+    translate: -1.5px 0;
+  }
+
+  .step:last-child:hover > :global(svg) {
+    translate: 1.5px 0;
   }
 
   .weekdays {
@@ -292,8 +351,8 @@
     width: 24px;
     height: 24px;
     border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
     transition:
       background-color 180ms var(--pn-ease-soft),

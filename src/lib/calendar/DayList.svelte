@@ -28,8 +28,12 @@
   }
 </script>
 
-<!-- 시안의 목록이다. 할 일은 네모 칸, 일정은 색 동그라미로 시작한다. 끝낸 할 일은 줄 전체에 옅은 바탕을 깐다. -->
-<div class="list">
+<!--
+  시안의 목록이다. Todo는 네모 칸, 일정은 색 동그라미로 시작한다. 끝낸 Todo는 줄 전체에 옅은 바탕을 깐다.
+  줄과 글자의 크기는 놓이는 곳이 `--day-*` 변수로 바꿀 수 있다. 위젯은 더 크게 쓴다.
+  창을 끄는 영역 안에 놓여도 스크롤 막대를 끌 수 있도록 끌기에서 제외한다.
+-->
+<div class="list" data-no-drag>
   {#each items as item (itemKey(item))}
     {@const name = itemName(item)}
     {@const time = item.kind === "event" ? timeRange(item) : null}
@@ -88,8 +92,8 @@
     display: flex;
     flex: none;
     align-items: center;
-    min-height: 36px;
-    border-radius: 10px;
+    min-height: var(--day-row, 36px);
+    border-radius: 12px;
     transition: background-color 180ms var(--pn-ease-soft);
   }
 
@@ -97,8 +101,9 @@
     background: var(--pn-hover);
   }
 
+  /* 시안의 끝낸 줄은 흰 카드 위에서 겨우 구분되는 정도로 옅다. */
   .entry.done {
-    background: var(--pn-accent-soft);
+    background: color-mix(in srgb, var(--pn-accent-soft) 55%, transparent);
   }
 
   .check,
@@ -106,8 +111,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 38px;
-    height: 36px;
+    width: var(--day-lead, 38px);
+    height: var(--day-row, 36px);
   }
 
   .check {
@@ -122,10 +127,10 @@
     display: grid;
     place-items: center;
     box-sizing: border-box;
-    width: 18px;
-    height: 18px;
+    width: var(--day-box, 18px);
+    height: var(--day-box, 18px);
     border: 1.5px solid var(--pn-accent-line);
-    border-radius: 5px;
+    border-radius: 6px;
     background: var(--pn-surface);
     color: var(--pn-on-accent);
     transition:
@@ -151,8 +156,8 @@
   /* 일정의 색 동그라미다. 네모 칸과 같은 크기로 놓아 글자가 한 줄로 맞는다. */
   .dot {
     box-sizing: border-box;
-    width: 18px;
-    height: 18px;
+    width: var(--day-box, 18px);
+    height: var(--day-box, 18px);
     border: 1px solid var(--note-line, var(--pn-accent-line));
     border-radius: 999px;
     background: var(--note-dot, var(--pn-accent-soft));
@@ -164,7 +169,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    min-height: 36px;
+    min-height: var(--day-row, 36px);
     padding: 0 10px 0 0;
     border: 0;
     border-radius: 10px;
@@ -179,8 +184,8 @@
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-size: 13.5px;
-    font-weight: 600;
+    font-size: var(--day-font, 13.5px);
+    font-weight: var(--day-weight, 600);
     text-overflow: ellipsis;
     white-space: nowrap;
     transition: color 200ms var(--pn-ease-soft);

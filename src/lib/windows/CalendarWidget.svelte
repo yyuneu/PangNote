@@ -3,11 +3,10 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
-  import Move from "@lucide/svelte/icons/move";
   import Pin from "@lucide/svelte/icons/pin";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import { CalendarData } from "../calendar/calendarData.svelte";
   import DayList from "../calendar/DayList.svelte";
@@ -23,6 +22,7 @@
     WIDGET_KEY,
     WIDGET_TYPES,
     type WidgetAppearance,
+    type WidgetType,
   } from "../calendar/widgetAppearance";
   import type { DateString } from "../editor/dday";
   import {
@@ -43,7 +43,8 @@
     setSetting,
     type TaskbarPolicy,
   } from "../ipc/notes";
-  import { fadeIn, popIn, popOut, springPop } from "../motion/transitions";
+  import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
   import { setIconPolicy } from "../theme/icons";
   import { currentTheme } from "../theme/store";
@@ -59,12 +60,22 @@
   const DIALOG_OUT_DELAY = 180;
   /** 주는 월요일부터 놓는다. 캘린더 화면과 같다. */
   const WEEK_START = 1;
+  /** 종류를 바꿀 때 위젯이 사라지는 시간과 다시 나타나는 시간이다. */
+  const SWITCH_OUT = 140;
+  const SWITCH_IN = 300;
+  /** app.css의 --pn-ease-soft와 같은 곡선이다. */
+  const SOFT_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
   const appWindow = getCurrentWindow();
   // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 위젯이 불투명도와 함께 칠한다.
   document.documentElement.dataset.window = "widget";
 
   let appearance = $state<WidgetAppearance>({ ...DEFAULT_APPEARANCE });
+  /** 화면에 보이는 종류다. 고른 종류(`appearance.type`)로 바꾸는 동안에는 이전 종류가 남아 있다. */
+  let type = $state<WidgetType>(DEFAULT_APPEARANCE.type);
+  let frame = $state<HTMLElement | null>(null);
+  /** 종류를 바꾸는 중인지다. 바꾸는 동안 또 고른 종류는 같은 흐름이 이어서 처리한다. */
+  let switching = false;
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let panelOpen = $state(false);
@@ -87,7 +98,6 @@
   let geometryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const tokens = $derived(appearanceStyle(appearance));
-  const type = $derived(appearance.type);
   const today = $derived(data.today);
   /** 일정 창이 열려 있는지다. 열려 있는 동안에는 위젯 대신 일정 창이 창 전체를 채운다. */
   const modal = $derived(dialog !== null);
@@ -167,17 +177,55 @@
     if (ready && json !== saved) await persist(json);
   }
 
+  /** 모양을 바꾼다. 고른 종류는 판에 바로 표시되고, 화면은 움직임과 함께 따라 바뀐다. */
+  function changeAppearance(next: WidgetAppearance): void {
+    appearance = next;
+    if (next.type !== type) void switchType();
+  }
+
+  /** 끝나지 않을 수 있는 기다림에 한도를 둔다. 창이 가려져 움직임이 멈춰도 종류는 바뀐다. */
+  function within(work: Promise<unknown>, limit: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, limit);
+      const done = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      work.then(done, done);
+    });
+  }
+
   /**
-   * 모양을 바꾼다. 종류를 바꾸면 창을 그 종류의 크기로 맞추고 오늘로 돌아온다.
+   * 보이는 종류를 고른 종류로 바꾼다. 창을 그 종류의 크기로 맞추고 오늘로 돌아온다.
+   * 배치와 창의 크기가 한꺼번에 바뀌므로 위젯을 잠깐 감춘 사이에 바꾸고 다시 나타나게 한다.
    * 크기를 맞추지 못해도 종류는 바뀌며, 사용자가 창의 크기를 직접 조절할 수 있다.
    */
-  function changeAppearance(next: WidgetAppearance): void {
-    const changed = next.type !== appearance.type;
-    appearance = next;
-    if (!changed) return;
-    selected = data.today;
-    const size = WIDGET_TYPES.find((option) => option.value === next.type);
-    if (size) void resizeWidgetWindow(size.width, size.height).catch(() => {});
+  async function switchType(): Promise<void> {
+    if (switching) return;
+    switching = true;
+    const element = frame;
+    const animated = element !== null && typeof element.animate === "function" && !prefersReducedMotion();
+    const hidden = { opacity: 0, transform: "scale(0.97)" };
+    const out = animated
+      ? element.animate([hidden], { duration: SWITCH_OUT, easing: SOFT_EASING, fill: "forwards" })
+      : null;
+    try {
+      if (out) await within(out.finished, SWITCH_OUT + 120);
+      while (type !== appearance.type) {
+        const next = appearance.type;
+        type = next;
+        selected = data.today;
+        const size = WIDGET_TYPES.find((option) => option.value === next);
+        if (size) await resizeWidgetWindow(size.width, size.height).catch(() => {});
+      }
+      // 새 배치가 창의 새 크기로 그려진 뒤에 나타난다.
+      await tick();
+      await within(new Promise((resolve) => requestAnimationFrame(resolve)), 120);
+    } finally {
+      out?.cancel();
+      switching = false;
+    }
+    if (animated) element.animate([hidden, {}], { duration: SWITCH_IN, easing: SOFT_EASING });
   }
 
   function openNew(date: DateString): void {
@@ -235,6 +283,13 @@
 
   onMount(() => {
     let disposed = false;
+    // 사용자가 새로 띄운 위젯은 주소에 표시가 붙어 온다. 표시는 한 번만 쓴다. 화면을 다시 불러와도 고른 종류가 남는다.
+    const address = new URL(location.href);
+    const fresh = address.searchParams.get("start") === "basic";
+    if (fresh) {
+      address.searchParams.delete("start");
+      history.replaceState(null, "", address);
+    }
     const stops: (() => void)[] = [];
     function keep(registration: Promise<() => void>): void {
       void registration
@@ -250,13 +305,17 @@
         if (disposed) return;
         const stored = parseAppearance(value);
         saved = serializeAppearance(stored);
-        appearance = stored;
+        // 새로 띄운 위젯은 기본형으로 시작한다. 창도 기본형의 크기로 열려 있다. 투명도와 색은 그대로 둔다.
+        appearance = fresh ? { ...stored, type: DEFAULT_APPEARANCE.type } : stored;
+        type = appearance.type;
       }),
       widgetWindowState().then((state) => {
         if (!disposed) pinned = state.pinned;
       }),
     ]).then(() => {
       ready = true;
+      // 기본형으로 바꿔 시작했으면 그 종류를 저장한다. 다음 실행 때 창의 크기와 종류가 어긋나지 않는다.
+      if (fresh) void flushAppearance();
     });
 
     keep(appWindow.onMoved(scheduleGeometrySave));
@@ -306,13 +365,25 @@
   />
 {/snippet}
 
-<!-- 바탕화면에 띄워 두는 캘린더다. 머리띠를 끌어 옮기고, 메모 관리 창과 같은 일정과 할 일을 보여 준다. 시안의 세 종류 가운데 하나로 보인다. -->
-<div class="widget" class:away={roomy} data-type={type} style={tokens} style:opacity={appearance.opacity / 100}>
-  <header class="strip" use:dragRegion>
+<!--
+  바탕화면에 띄워 두는 캘린더다. 메모 관리 창과 같은 일정과 Todo를 보여 준다. 시안의 세 종류 가운데 하나로 보인다.
+  버튼과 목록이 아닌 곳은 어디든 끌어 창을 옮긴다.
+-->
+<div
+  class="widget"
+  class:away={roomy}
+  data-type={type}
+  style={tokens}
+  style:opacity={appearance.opacity / 100}
+  bind:this={frame}
+  use:dragRegion
+>
+  <!-- 머리띠는 버튼의 자리만 잡는다. 기본형에서는 달력 카드의 탭이 이 높이까지 올라온다. -->
+  <header class="strip">
     {#if type === "today"}
-      <span class="title"><CalendarDays size={18} /> {shortDayLabel(today)}</span>
+      <span class="title"><CalendarDays size={20} /> {shortDayLabel(today)}</span>
     {/if}
-    <div class="right">
+    <div class="tools">
       <button
         type="button"
         class="strip-button"
@@ -322,10 +393,8 @@
         title={pinned ? "고정 해제" : "항상 위에 고정"}
         onclick={togglePin}
       >
-        <Pin size={15} fill={pinned ? "currentColor" : "none"} />
+        <Pin size={16} fill={pinned ? "currentColor" : "none"} />
       </button>
-      <!-- 시안의 옮기기 표시다. 머리띠 전체를 끌 수 있으므로 버튼이 아니라 손잡이 표시로만 둔다. -->
-      <span class="grip" aria-hidden="true"><Move size={15} /></span>
       <div class="appearance">
         <button
           type="button"
@@ -336,7 +405,7 @@
           title="위젯 종류와 모양"
           onclick={() => (panelOpen = !panelOpen)}
         >
-          <Ellipsis size={17} />
+          <Ellipsis size={18} />
         </button>
         {#if panelOpen}
           <WidgetAppearancePanel
@@ -358,14 +427,15 @@
   {/if}
 
   {#if type === "basic"}
-    <!-- 기본형: 달력과 고른 날의 목록을 나란히 둔다. 좁으면 위아래로 둔다. -->
-    <div class="basic" in:fadeIn>
+    <!-- 기본형: 달력과 고른 날의 목록을 나란히 둔다. 좁으면 위아래로 둔다. 달 이름은 달력 카드 위로 솟은 탭에 놓인다. -->
+    <div class="basic">
       <section class="card month" aria-label="달력">
         <MiniMonth
           {selected}
           {today}
           byDate={data.byDate}
           weekStart={WEEK_START}
+          heading="tab"
           onselect={(date) => (selected = date)}
           onopen={openNew}
         />
@@ -382,14 +452,14 @@
       </section>
     </div>
   {:else if type === "today"}
-    <!-- 오늘 중심형: 오늘의 할 일과 일정만 둔다. -->
-    <section class="today" aria-label="오늘의 Todo와 일정" in:fadeIn>
+    <!-- 오늘 중심형: 오늘의 Todo와 일정만 둔다. -->
+    <section class="today" aria-label="오늘의 Todo와 일정">
       {@render dayList()}
       {@render addButton(today)}
     </section>
   {:else}
     <!-- 미니형: 월간 달력만 둔다. 날짜를 두 번 누르면 그 날에 일정을 더한다. -->
-    <section class="mini" aria-label="달력" in:fadeIn>
+    <section class="mini" aria-label="달력">
       <MiniMonth
         {selected}
         {today}
@@ -421,7 +491,7 @@
 
   /* 창에 그리는 것은 모두 둥근 모서리 안에 든다. 창 전체를 덮는 일정 창과 그 바탕도 모서리가 잘린다. */
   :global(html[data-window="widget"] body) {
-    border-radius: 18px;
+    border-radius: 28px;
     contain: paint;
   }
 
@@ -431,21 +501,48 @@
 
   /*
    * 창 전체가 같은 정도로 비친다. 색을 정했으면 이 요소에 준 변수가 안의 화면에 그대로 쓰인다.
-   * 시안처럼 모서리가 둥근 카드이며 바탕은 위에서 아래로 옅어진다. 종류에 따른 배치는 창의 크기를 보고 정한다.
+   * 시안처럼 모서리가 크게 둥근 틀이다. 기본형은 옅게 물든 틀 위에 흰 카드를 얹고, 나머지는 틀이 곧 바탕이다.
+   * 종류에 따른 배치는 창의 크기를 보고 정한다.
    */
   .widget {
+    /* 목록의 줄, 네모 칸, 글자의 크기다. 시안의 위젯은 메모 관리 창보다 글자가 크고 굵다. */
+    --day-row: 38px;
+    --day-lead: 42px;
+    --day-box: 20px;
+    --day-font: 14.5px;
+    --day-weight: 700;
+    /* 모양을 정하는 판이 뜨는 자리다. 머리띠의 버튼 바로 아래다. */
+    --panel-top: 46px;
+
+    position: relative;
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
     height: 100%;
     overflow: hidden;
-    border: 1px solid var(--pn-border);
-    border-radius: 18px;
-    background: linear-gradient(170deg, var(--pn-app-selected) 0%, var(--pn-bg) 46%);
+    border: 1px solid color-mix(in srgb, var(--pn-surface) 50%, var(--pn-border));
+    border-radius: 28px;
+    background: linear-gradient(128deg, var(--pn-app-selected) 0%, var(--pn-bg) 64%);
     color: var(--pn-text);
     container-type: size;
+    /* 어디를 끌어도 창이 옮겨지므로 글자는 선택되지 않게 한다. */
+    user-select: none;
     transition: opacity 200ms var(--pn-ease-soft);
     animation: widget-in 320ms var(--pn-ease-soft) backwards;
+  }
+
+  .widget[data-type="today"] {
+    --day-row: 40px;
+    --day-lead: 48px;
+    --panel-top: 44px;
+
+    background: linear-gradient(170deg, var(--pn-app-selected) 0%, var(--pn-bg) 38%, var(--pn-surface) 100%);
+  }
+
+  .widget[data-type="mini"] {
+    --panel-top: 30px;
+
+    background: linear-gradient(170deg, var(--pn-bg) 0%, var(--pn-surface) 62%);
   }
 
   @keyframes widget-in {
@@ -454,34 +551,51 @@
     }
   }
 
+  /*
+   * 머리띠는 눌리지 않는다. 그 아래로 올라온 달력의 탭과 위젯의 빈 곳이 누름을 받는다.
+   * 안의 버튼과 날짜만 누름을 받는다.
+   */
   .strip {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex: none;
-    align-items: center;
-    height: 36px;
-    padding: 0 8px 0 16px;
-    user-select: none;
+    align-items: flex-start;
+    box-sizing: border-box;
+    height: 52px;
+    padding: 14px 14px 0 26px;
+    pointer-events: none;
+  }
+
+  .title,
+  .tools {
+    pointer-events: auto;
+  }
+
+  [data-type="today"] .strip {
+    height: 68px;
+    padding-top: 12px;
   }
 
   /* 미니형은 달 이름의 줄이 머리글이다. 머리띠는 낮게 두어 달력의 자리를 넓힌다. */
   [data-type="mini"] .strip {
-    height: 28px;
+    height: 24px;
+    padding: 3px 8px 0;
   }
 
-  [data-type="today"] .strip {
-    height: 44px;
-  }
-
-  /* 오늘 중심형의 날짜다. 시안의 "12.18 금"이다. */
+  /* 오늘 중심형의 날짜다. 시안의 "12.18 금"이다. 머리띠의 아래쪽에 놓인다. */
   .title {
     display: flex;
     align-items: center;
-    gap: 8px;
+    align-self: flex-end;
+    gap: 10px;
     min-width: 0;
-    font-size: 16px;
+    margin-bottom: 8px;
+    font-size: 18px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
+    line-height: 24px;
   }
 
   .title > :global(svg) {
@@ -489,7 +603,7 @@
     color: var(--pn-accent-text);
   }
 
-  .right {
+  .tools {
     display: flex;
     flex: none;
     gap: 2px;
@@ -500,35 +614,27 @@
     display: flex;
   }
 
-  .grip {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    color: var(--pn-accent-text);
-    cursor: move;
-  }
-
   /*
    * 미니형은 시안처럼 달력만 보인다. 머리띠의 버튼은 창에 마우스를 올리거나 키보드로 들어왔을 때 나타난다.
    * 자리는 늘 차지하고 있어 나타나도 달력이 움직이지 않는다.
    */
-  [data-type="mini"] .right {
+  [data-type="mini"] .tools {
     opacity: 0;
     transition: opacity 180ms var(--pn-ease-soft);
   }
 
-  [data-type="mini"]:hover .right,
-  [data-type="mini"] .right:focus-within,
-  [data-type="mini"] .right:has([aria-expanded="true"]) {
+  [data-type="mini"]:hover .tools,
+  [data-type="mini"] .tools:focus-within,
+  [data-type="mini"] .tools:has([aria-expanded="true"]) {
     opacity: 1;
   }
 
+  /* 시안의 머리띠 버튼은 바탕 없이 강조색 선만 있다. 올리면 옅은 바탕이 깔린다. */
   .strip-button {
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -536,6 +642,11 @@
     color: var(--pn-accent-text);
     cursor: pointer;
     transition: background-color 200ms var(--pn-ease-soft);
+  }
+
+  [data-type="mini"] .strip-button {
+    width: 22px;
+    height: 22px;
   }
 
   .strip-button > :global(svg) {
@@ -547,11 +658,11 @@
   }
 
   .strip-button:hover > :global(svg) {
-    scale: 1.08;
+    scale: 1.1;
   }
 
   .strip-button:active > :global(svg) {
-    scale: 0.9;
+    scale: 0.88;
   }
 
   .strip-button[aria-pressed="true"],
@@ -561,8 +672,10 @@
   }
 
   .error {
+    position: relative;
+    z-index: 2;
     flex: none;
-    margin: 0 10px 6px;
+    margin: 0 14px 6px;
     padding: 8px 12px;
     border-radius: var(--pn-radius-sm);
     background: var(--pn-danger-soft);
@@ -577,27 +690,33 @@
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    border-radius: 14px;
+    border-radius: 20px;
     background: var(--pn-surface);
     box-shadow: var(--pn-shadow-sm);
   }
 
+  /* 달력의 탭이 머리띠의 높이까지 올라오도록 머리띠와 겹친다. */
   .basic {
     display: flex;
     flex: 1;
-    gap: 10px;
+    gap: 12px;
     min-height: 0;
-    padding: 0 12px 12px;
+    margin-top: -20px;
+    padding: 0 14px 14px;
   }
 
+  /* 위의 여백은 탭이 카드 위로 솟는 높이다. 작은 달력의 탭과 같은 값이다. */
   .card.month {
-    flex: 1.2 1 0;
-    padding: 6px 10px 8px;
+    flex: 1.4 1 0;
+    margin-top: 28px;
+    padding: 0 12px 8px;
   }
 
+  /* 시안처럼 목록 카드는 달력 카드보다 위아래가 조금 짧다. */
   .card.day {
     flex: 1 1 0;
-    padding: 8px 6px 8px;
+    margin: 38px 0 8px;
+    padding: 4px 8px 10px;
   }
 
   .day-head {
@@ -606,7 +725,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 4px 4px 10px;
+    height: 40px;
+    padding: 0 2px 0 10px;
   }
 
   .day-head .strip-button {
@@ -618,9 +738,10 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: 13.5px;
-    font-weight: 700;
+    font-size: 14px;
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -629,11 +750,16 @@
   @container (max-width: 430px) {
     .basic {
       flex-direction: column;
+      gap: 10px;
     }
 
     .card.month {
       flex: none;
       height: 232px;
+    }
+
+    .card.day {
+      margin: 0;
     }
   }
 
@@ -653,7 +779,7 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding: 0 10px 8px;
+    padding: 12px 16px 10px;
   }
 
   /* 시안처럼 추가 버튼이 목록 바로 아래에 온다. 목록이 길면 목록만 스크롤된다. */
@@ -666,7 +792,7 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding: 0 14px 10px;
+    padding: 0 16px 12px;
   }
 
   /* 시안의 "+ 일정 추가"다. 목록 아래 가운데에 글자로만 둔다. */
@@ -676,26 +802,31 @@
     align-items: center;
     align-self: center;
     justify-content: center;
-    gap: 4px;
-    height: 30px;
-    margin-top: 2px;
-    padding: 0 12px;
+    gap: 6px;
+    height: 34px;
+    margin-top: 4px;
+    padding: 0 14px;
     border: 0;
     border-radius: 999px;
     background: transparent;
     color: var(--pn-text-subtle);
     font: inherit;
-    font-size: 13px;
+    font-size: 14.5px;
     font-weight: 600;
     cursor: pointer;
     transition:
       background-color 180ms var(--pn-ease-soft),
-      color 180ms var(--pn-ease-soft);
+      color 180ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
 
   .add-link:hover {
     background: var(--pn-hover);
     color: var(--pn-accent-text);
+  }
+
+  .add-link:active {
+    scale: 0.96;
   }
 
   @media (prefers-reduced-motion: reduce) {
