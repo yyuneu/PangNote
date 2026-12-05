@@ -57,6 +57,7 @@
   import PaperFields from "../seneca/PaperFields.svelte";
   import PaperManagerSheet from "../seneca/PaperManagerSheet.svelte";
   import PaperPicker from "../seneca/PaperPicker.svelte";
+  import { basisCoverage, findPrinter, PRINTERS } from "../seneca/catalog";
   import PresetSheet from "../seneca/PresetSheet.svelte";
   import "../seneca/seneca.css";
   import { SHEET_ERROR } from "../seneca/Sheet.svelte";
@@ -64,6 +65,7 @@
   import SenecaIcon from "../seneca/SenecaIcon.svelte";
   import {
     activeGroups,
+    applyBasis,
     applyPick,
     compute,
     customPaperId,
@@ -90,6 +92,7 @@
   import { dragRegion } from "../ui/dragRegion";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import SelectMenu from "../ui/SelectMenu.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import Toast from "../ui/Toast.svelte";
   import Toggle from "../ui/Toggle.svelte";
@@ -109,6 +112,25 @@
     { value: "pages", label: "쪽수" },
     { value: "sheets", label: "장수" },
   ] as const;
+  /** 기준 인쇄소를 고르지 않은 것을 나타내는 값이다. */
+  const BASIS_AUTO = "auto";
+  /** 기준 인쇄소의 목록이다. 인쇄소마다 두께를 낸 평량의 수와, 안내를 확인한 보정과 도련을 덧붙인다. */
+  const BASIS_OPTIONS = [
+    { value: BASIS_AUTO, label: "자동", note: "제지사 값 먼저" },
+    ...PRINTERS.map((printer) => ({
+      value: printer.id,
+      label: printer.name,
+      note: [
+        `평량 ${basisCoverage(printer)}개`,
+        printer.allowanceMm === null ? "" : `보정 +${formatInput(printer.allowanceMm)} mm`,
+        printer.bleedMm === null ? "" : `도련 ${formatInput(printer.bleedMm)} mm`,
+      ]
+        .filter((part) => part !== "")
+        .join(" · "),
+    })),
+  ];
+
+  const uid = $props.id();
 
   const appWindow = getCurrentWindow();
   // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 계산기가 불투명도와 함께 칠한다.
@@ -175,6 +197,16 @@
   const result = $derived(spine.ok ? spine.result : null);
   const groups = $derived(activeGroups(calc));
   const first = $derived(calc.groups[0]);
+  /** 기준으로 고른 인쇄소다. 고르지 않았으면 `null`이다. */
+  const basis = $derived(findPrinter(calc.basis));
+  /** 제본 보정 칸 아래의 안내다. 기준 인쇄소가 있으면 그 인쇄소의 안내를 알린다. */
+  const allowanceHint = $derived(
+    !basis
+      ? "보정은 인쇄소가 책등에 더하라고 한 여유예요."
+      : basis.allowanceMm === null
+        ? `${basis.name}의 보정 안내는 확인하지 못했어요.`
+        : `${basis.name} 안내는 +${formatInput(basis.allowanceMm)} mm예요.`,
+  );
 
   /** 묶음의 칸이 잘못된 까닭이다. 잘못되지 않았으면 `null`이다. */
   function groupIssue(index: number, field: "count" | "thickness"): IssueReason | null {
@@ -344,7 +376,7 @@
   }
 
   function pick(index: number, choice: PaperPick): void {
-    setGroup(index, applyPick(calc.groups[index], choice));
+    setGroup(index, applyPick(calc.groups[index], choice, basis));
     sheet = null;
   }
 
@@ -428,6 +460,15 @@
     const lines = loaded ? reportLines(loaded, data.papers) : null;
     if (!lines) notify("이 기록은 읽을 수 없어요.");
     return lines;
+  }
+
+  /** 기준 인쇄소를 바꾼다. 기본값을 쓰던 두께와, 인쇄소가 안내한 보정과 도련이 함께 바뀐다. */
+  function setBasis(id: string): void {
+    const next = findPrinter(id);
+    replaceCalc(
+      applyBasis(calc, next?.id ?? null, data.papers),
+      next ? `${next.name} 기준으로 바꿨어요.` : "기준 인쇄소를 풀었어요.",
+    );
   }
 
   function applyPreset(preset: PrinterPreset): void {
@@ -568,6 +609,8 @@
   });
 </script>
 
+{#snippet basisIcon()}<span class="basis-mark">기준</span>{/snippet}
+
 {#snippet countRow(group: GroupState, index: number)}
   {@const issue = groupIssue(index, "count")}
   <NumberField
@@ -706,7 +749,17 @@
 
     <section class="block" use:enter={{ index: 1 }}>
       <div class="block-head">
-        <span class="sn-label">{calc.mixed ? "용지 · 내지 1" : "용지"}</span>
+        <span class="sn-label" id="{uid}-paper">{calc.mixed ? "용지 · 내지 1" : "용지"}</span>
+        <span class="basis" id="{uid}-basis" role="group" aria-label="기준 인쇄소" title="기준 인쇄소">
+          <SelectMenu
+            compact
+            options={BASIS_OPTIONS}
+            value={basis?.id ?? BASIS_AUTO}
+            labelledby="{uid}-basis"
+            icon={basisIcon}
+            onchange={setBasis}
+          />
+        </span>
         <label class="mixed">
           <span class="sn-hint">혼합 내지</span>
           <Toggle checked={calc.mixed} label="혼합 내지" onchange={setMixed} />
@@ -715,6 +768,7 @@
       <PaperFields
         group={first}
         papers={data.papers}
+        {basis}
         favorite={first.paper !== null && data.isFavorite({ paper: first.paper, gsm: first.gsm ?? 0 })}
         issue={groupIssue(0, "thickness")}
         onchange={(next) => setGroup(0, next)}
@@ -767,9 +821,9 @@
         {#if result}
           내지 {result.sheets}장 기준{groups.length === 1 && first.unit === "pages"
             ? ` (${first.mode === "double" ? "양면" : "단면"})`
-            : ""} · 보정은 인쇄소가 책등에 더하라고 한 여유예요.
+            : ""} · {allowanceHint}
         {:else}
-          보정은 인쇄소가 책등에 더하라고 한 여유예요. 없으면 0으로 둬요.
+          {allowanceHint}{basis ? "" : " 없으면 0으로 둬요."}
         {/if}
       </p>
     </section>
@@ -796,6 +850,7 @@
               <PaperFields
                 {group}
                 papers={data.papers}
+                {basis}
                 favorite={group.paper !== null && data.isFavorite({ paper: group.paper, gsm: group.gsm ?? 0 })}
                 issue={groupIssue(index, "thickness")}
                 onchange={(next) => setGroup(index, next)}
@@ -875,6 +930,7 @@
       current={calc.groups[target]?.paper ?? null}
       currentGsm={calc.groups[target]?.gsm ?? null}
       papers={data.papers}
+      {basis}
       favorites={data.favorites}
       recents={data.recents}
       onselect={(choice) => pick(target, choice)}
@@ -1212,6 +1268,17 @@
 
   .block-head > .sn-label > :global(svg) {
     color: var(--pn-accent-text);
+  }
+
+  .basis {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .basis-mark {
+    color: var(--pn-text-subtle);
+    font-weight: 500;
   }
 
   .mixed {
