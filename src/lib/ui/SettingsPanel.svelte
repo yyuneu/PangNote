@@ -15,11 +15,15 @@
     createBackup,
     describeError,
     getAutostart,
+    getTaskbarPolicy,
     listBackups,
     restoreBackup,
     setAutostart,
+    setTaskbarPolicy,
     type AppInfo,
     type BackupInfo,
+    type TaskbarGrouping,
+    type TaskbarPolicy,
   } from "../ipc/notes";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
@@ -40,6 +44,13 @@
   ] as const;
   type SectionId = (typeof SECTIONS)[number]["id"];
 
+  /** 작업 표시줄에서 창을 묶는 방식이다. 고른 방식의 설명을 아래에 보여 준다. */
+  const GROUPINGS: { id: TaskbarGrouping; label: string; hint: string }[] = [
+    { id: "app", label: "하나로", hint: "모든 창을 pangnote 하나로 묶고 앱 아이콘을 써요." },
+    { id: "kind", label: "종류별로", hint: "메모 창끼리 따로 묶고 메모 창 아이콘을 써요." },
+    { id: "window", label: "창마다", hint: "메모 창이 하나씩 따로 나오고 메모 색의 아이콘을 써요." },
+  ];
+
   /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
   const SHORTCUTS = [
     ...HELP_ITEMS.filter((item) => item.keys).map((item) => ({ name: item.name, keys: item.keys ?? "" })),
@@ -50,6 +61,7 @@
   const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
   let info = $state<AppInfo | null>(null);
   let autostart = $state<boolean | null>(null);
+  let taskbar = $state<TaskbarPolicy | null>(null);
   let backups = $state<BackupInfo[] | null>(null);
   let working = $state(false);
   let message = $state<string | null>(null);
@@ -118,6 +130,19 @@
     }
   }
 
+  async function changeTaskbar(next: TaskbarPolicy): Promise<void> {
+    const before = taskbar;
+    if (before === null || (before.note === next.note && before.grouping === next.grouping)) return;
+    taskbar = next;
+    error = null;
+    try {
+      await setTaskbarPolicy(next);
+    } catch (cause) {
+      taskbar = before;
+      report(cause);
+    }
+  }
+
   async function backupNow(): Promise<void> {
     if (working) return;
     working = true;
@@ -181,11 +206,12 @@
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.focus();
     window.addEventListener("keydown", onKeydown, true);
-    void Promise.all([appInfo(), getAutostart(), listBackups()])
-      .then(([nextInfo, nextAutostart, nextBackups]) => {
+    void Promise.all([appInfo(), getAutostart(), listBackups(), getTaskbarPolicy()])
+      .then(([nextInfo, nextAutostart, nextBackups, nextTaskbar]) => {
         info = nextInfo;
         autostart = nextAutostart;
         backups = nextBackups;
+        taskbar = nextTaskbar;
       })
       .catch(report);
     return () => {
@@ -270,6 +296,43 @@
                 <span>입력하는 내용을 바로 저장해요. 끌 수 없어요.</span>
               </div>
               <span class="always">항상 켜짐</span>
+            </div>
+            <div class="row" use:enter={{ index: 2 }}>
+              <div class="label">
+                <strong>메모 창을 작업 표시줄에 표시</strong>
+                <span>띄워 둔 메모가 작업 표시줄에도 나와요. 끄면 메모 관리 창만 나와요.</span>
+              </div>
+              <Toggle
+                checked={taskbar?.note ?? false}
+                disabled={taskbar === null}
+                label="메모 창을 작업 표시줄에 표시"
+                onchange={(next) => taskbar && void changeTaskbar({ ...taskbar, note: next })}
+              />
+            </div>
+            <div class="row" use:enter={{ index: 3 }}>
+              <div class="label">
+                <strong>작업 표시줄에서 묶기</strong>
+                <span>
+                  {#if taskbar?.note}
+                    {GROUPINGS.find((item) => item.id === taskbar?.grouping)?.hint}
+                  {:else}
+                    메모 창을 작업 표시줄에 표시할 때 고를 수 있어요.
+                  {/if}
+                </span>
+              </div>
+              <div class="segments" role="radiogroup" aria-label="작업 표시줄에서 묶기">
+                {#each GROUPINGS as item (item.id)}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={taskbar?.grouping === item.id}
+                    disabled={!taskbar?.note}
+                    onclick={() => taskbar && void changeTaskbar({ ...taskbar, grouping: item.id })}
+                  >
+                    {item.label}
+                  </button>
+                {/each}
+              </div>
             </div>
           {:else if section === "theme"}
             <div class="block first" use:enter={{ index: 0 }}>
@@ -569,6 +632,47 @@
     color: var(--pn-accent-text);
     font-size: 12.5px;
     font-weight: 600;
+  }
+
+  /* 여럿 가운데 하나를 고르는 단추 묶음이다. 고른 것만 바탕이 밝다. 누를 때 크기와 위치는 바뀌지 않는다. */
+  .segments {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--pn-app-control);
+  }
+
+  .segments button {
+    height: 28px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--pn-text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color 180ms var(--pn-ease-soft),
+      color 180ms var(--pn-ease-soft),
+      opacity 180ms var(--pn-ease-soft);
+  }
+
+  .segments button:hover:not(:disabled, [aria-checked="true"]) {
+    background: var(--pn-hover);
+  }
+
+  .segments button[aria-checked="true"] {
+    background: var(--pn-surface);
+    color: var(--pn-accent-text);
+  }
+
+  .segments button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .row .pn-button {

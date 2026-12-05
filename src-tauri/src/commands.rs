@@ -14,6 +14,7 @@ use crate::storage::{
     BackupInfo, Folder, ListFilter, Note, NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail,
     NoteWindowState, SaveNote, SaveResult, Storage, StorageError, WindowGeometry,
 };
+use crate::taskbar::{self, TaskbarPolicy};
 
 /// 한 번에 조회할 수 있는 메모 요약의 최대 개수다.
 const MAX_LIST_LIMIT: u32 = 200;
@@ -28,6 +29,8 @@ const NOTES_CHANGED: &str = "notes-changed";
 const NOTE_COLOR_CHANGED: &str = "note-color-changed";
 /// 메모의 글꼴이 바뀌었음을 모든 창에 알리는 이벤트다. 같은 메모를 보여 주는 창이 본문의 글꼴을 맞춘다.
 const NOTE_FONT_CHANGED: &str = "note-font-changed";
+/// 작업 표시줄 설정이 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 바뀐 설정이다.
+const TASKBAR_POLICY_CHANGED: &str = "taskbar-policy-changed";
 /// 백업으로 되돌렸음을 메모 관리 창에 알리는 이벤트다. 메모 관리 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
 /// 메모 창이 새로 열렸음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
@@ -398,6 +401,47 @@ pub async fn set_setting(
     storage.set_setting(key, value).await
 }
 
+/// 작업 표시줄 설정을 반환한다.
+#[tauri::command]
+pub fn get_taskbar_policy(storage: State<'_, Storage>) -> TaskbarPolicy {
+    TaskbarPolicy::load(&storage)
+}
+
+/// 작업 표시줄 설정을 저장하고 열려 있는 메모 창에 바로 적용한다. 창마다 아이콘을 다시 그리도록 알린다.
+#[tauri::command]
+pub async fn set_taskbar_policy(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    policy: TaskbarPolicy,
+) -> Result<(), StorageError> {
+    let value =
+        serde_json::to_string(&policy).map_err(|error| StorageError::Other(error.to_string()))?;
+    storage
+        .set_setting(taskbar::SETTING_KEY.to_owned(), value)
+        .await?;
+    for (label, window) in app.webview_windows() {
+        if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
+            taskbar::reapply(&window, policy, taskbar::NOTE_KIND, note_id);
+        }
+    }
+    let _ = app.emit(TASKBAR_POLICY_CHANGED, policy);
+    Ok(())
+}
+
+/// 호출한 창의 큰 아이콘(작업 표시줄, 창 전환 화면)을 바꾼다. 그림은 화면이 테마 색으로 그려 넘긴다.
+#[tauri::command]
+pub fn set_taskbar_icon(
+    app: AppHandle,
+    window: tauri::Window,
+    webview: tauri::Webview,
+    icon: tauri::image::JsImage,
+) -> Result<(), StorageError> {
+    let resources = webview.resources_table();
+    let image = icon.into_img(&resources).map_err(window_error)?;
+    taskbar::set_icon(&app, &window, image.rgba(), image.width(), image.height())
+        .map_err(StorageError::Other)
+}
+
 /// 메모를 독립 창으로 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
 #[tauri::command]
 pub async fn open_note_window(
@@ -536,18 +580,21 @@ pub fn open_note_window_for(
         let _ = window.unminimize();
         return window.set_focus();
     }
+    let policy = TaskbarPolicy::load(&app.state::<Storage>());
     let url = WebviewUrl::App(format!("index.html?note={note_id}").into());
     let window = WebviewWindowBuilder::new(app, label, url)
         .title("pangnote")
         .inner_size(NOTE_WINDOW_SIZE.0, NOTE_WINDOW_SIZE.1)
         .min_inner_size(NOTE_WINDOW_MIN_SIZE.0, NOTE_WINDOW_MIN_SIZE.1)
         .decorations(false)
-        // 메모 창은 스티키 노트처럼 작업 표시줄에 나오지 않는다. 메모 관리 창만 나온다.
-        .skip_taskbar(true)
+        // 메모 창은 스티키 노트처럼 작업 표시줄에 나오지 않는 것이 기본이다. 설정에서 표시하도록 바꿀 수 있다.
+        .skip_taskbar(!policy.note)
         .always_on_top(state.is_some_and(|state| state.pinned))
         .visible(false)
         .background_color(note_background(color))
         .build()?;
+    // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
+    taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
     // 메모 관리 창이 아직 없거나 닫힌 경우의 전송 실패는 무시한다.
     let _ = app.emit_to(MAIN_WINDOW, NOTE_WINDOW_OPENED, note_id);
 

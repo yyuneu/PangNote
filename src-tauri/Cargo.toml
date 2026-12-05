@@ -32,4 +32,4 @@ tempfile = "=3.27.0"
 [target."cfg(windows)".dependencies]
 windows-registry = "=0.6.1"
 # Tauri가 이미 쓰는 버전과 같다. 파일 선택 창과 파일 열기, 설치된 글꼴 목록에 쓴다.
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_DirectWrite", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_DirectWrite", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }

@@ -1,0 +1,94 @@
+/**
+ * 아이콘의 모양과 색이다. 앱 아이콘, 메모 창 아이콘, 알림 영역 아이콘을 층(layer)의 목록으로 만든다.
+ *
+ * 모양은 저장소 소유자가 준 SVG(`main.svg`, `sticky.svg`, `tray.svg`)의 경로를 그대로 쓰고 색만 바꾼다.
+ * 층마다 색을 따로 정하므로(배경, 본체, 접힌 모서리, 선) 색이나 크기별 그림 파일이 필요 없다.
+ * 같은 목록을 화면의 SVG(`IconArt.svelte`)와 창 아이콘(`icons.ts`)이 함께 쓴다.
+ */
+import { mix } from "./color";
+import { appTokens, type ThemeSettings } from "./theme";
+
+/** 아이콘 좌표계의 한 변이다. 모든 경로가 이 크기에 맞춰져 있다. */
+export const ART_SIZE = 256;
+
+/** 왼쪽 위에서 오른쪽 아래로 가는 그러데이션이다. */
+export interface IconGradient {
+  from: string;
+  to: string;
+}
+
+export interface IconLayer {
+  /** SVG 경로다. */
+  d: string;
+  paint: string | IconGradient;
+  /** 선의 굵기다. 있으면 채우지 않고 끝이 둥근 선으로 그린다. */
+  stroke?: number;
+  /** 경로 안쪽을 비우는 모양이면 `evenodd`다. */
+  rule?: "evenodd";
+}
+
+const MAIN = {
+  background: "M79 16 H177 A63 63 0 0 1 240 79 V177 A63 63 0 0 1 177 240 H79 A63 63 0 0 1 16 177 V79 A63 63 0 0 1 79 16 Z",
+  paper: "M82 69 H174 Q183 69 183 78 V155 L143 195 H82 Q74 195 74 187 V77 Q74 69 82 69 Z",
+  fold: "M143 195 V165 Q143 155 153 155 H183 Z",
+  lines: "M104 100 H154 M104 128 H145",
+};
+
+const NOTE = {
+  paper: "M42 18 H214 Q238 18 238 42 V171 L171 238 H42 Q18 238 18 214 V42 Q18 18 42 18 Z",
+  fold: "M171 238 V187 Q171 171 187 171 H238 Z",
+  lines: "M60 79 H196 M60 116 H167",
+};
+
+const TRAY =
+  "M51 26 H205 Q230 26 230 51 V166 L166 230 H51 Q26 230 26 205 V51 Q26 26 51 26 Z M76 69 H180 A10 10 0 0 1 180 89 H76 A10 10 0 0 1 76 69 Z M76 106 H155 A10 10 0 0 1 155 126 H76 A10 10 0 0 1 76 106 Z M166 230 V180 Q166 166 180 166 H230 L218 178 H184 Q178 178 178 184 V218 Z";
+
+/** 앱 아이콘의 원래 강조색이다. */
+const MAIN_ACCENT = "#a58ccb";
+
+/** 앱 아이콘이다. 앱 색을 바꾸지 않았으면 원래 색으로, 바꿨으면 그 강조색과 바탕색으로 만든다. */
+export function mainArt(settings: ThemeSettings): IconLayer[] {
+  if (!settings.app) {
+    return [
+      { d: MAIN.background, paint: { from: "#cdbbe6", to: MAIN_ACCENT } },
+      { d: MAIN.paper, paint: "#fcf9ff" },
+      { d: MAIN.fold, paint: "#dfd1f0" },
+      { d: MAIN.lines, paint: "#a58bcb", stroke: 11 },
+    ];
+  }
+  const accent = appTokens(settings.app)["--pn-accent"];
+  return [
+    { d: MAIN.background, paint: { from: mix(accent, "#ffffff", 0.45), to: accent } },
+    { d: MAIN.paper, paint: mix(settings.app.background, "#ffffff", 0.7) },
+    { d: MAIN.fold, paint: mix(accent, "#ffffff", 0.62) },
+    { d: MAIN.lines, paint: accent, stroke: 11 },
+  ];
+}
+
+/** 메모 창 아이콘이다. 메모의 바탕색과 강조색으로 만든다. */
+export function noteArt(background: string, accent: string): IconLayer[] {
+  return [
+    { d: NOTE.paper, paint: background },
+    { d: NOTE.fold, paint: mix(background, accent, 0.45) },
+    { d: NOTE.lines, paint: mix(accent, "#3e3a39", 0.35), stroke: 14 },
+  ];
+}
+
+/**
+ * 메모 창이라는 종류를 나타내는 아이콘이다. 메모마다 다른 색 대신 앱 색으로 만든다.
+ * 작업 표시줄에서 메모 창을 종류별로 묶을 때 어느 메모가 앞에 있어도 같은 아이콘이 보이게 한다.
+ */
+export function noteKindArt(settings: ThemeSettings): IconLayer[] {
+  const accent = settings.app ? appTokens(settings.app)["--pn-accent"] : MAIN_ACCENT;
+  return noteArt(mix(accent, "#ffffff", 0.55), accent);
+}
+
+/** 알림 영역 아이콘이다. 한 가지 색으로 그린다. */
+export function trayArt(color: string): IconLayer[] {
+  return [{ d: TRAY, paint: color, rule: "evenodd" }];
+}
+
+/** 아이콘이 같은지 비교하는 값이다. 같으면 다시 그리지 않는다. */
+export function artKey(layers: IconLayer[], size: number): string {
+  return `${size}:${JSON.stringify(layers)}`;
+}

@@ -5,6 +5,7 @@ mod commands;
 mod fonts;
 mod links;
 pub mod storage;
+mod taskbar;
 mod tray;
 
 use std::time::Duration;
@@ -65,6 +66,9 @@ macro_rules! app_commands {
             commands::pick_link_path,
             commands::get_setting,
             commands::set_setting,
+            commands::get_taskbar_policy,
+            commands::set_taskbar_policy,
+            commands::set_taskbar_icon,
             $($extra),*
         ]
     };
@@ -90,6 +94,7 @@ pub fn run() {
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
+            app.manage(taskbar::TaskbarIcons::default());
             let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()
@@ -140,6 +145,7 @@ pub fn run() {
             event: WindowEvent::Destroyed,
             ..
         } => {
+            taskbar::forget_icon(app_handle, &label);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 // 메모 관리 창이 이미 닫힌 경우의 전송 실패는 무시한다.
                 let _ = app_handle.emit_to(MAIN_WINDOW, NOTE_WINDOW_CLOSED, note_id);
