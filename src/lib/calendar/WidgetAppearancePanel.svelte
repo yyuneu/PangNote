@@ -119,10 +119,12 @@
   });
 </script>
 
+<!-- 창을 끄는 머리띠 안에 놓인다. 색 선택기와 스크롤 막대를 끌 때 창이 옮겨지지 않게 끌기에서 제외한다. -->
 <div
   class="panel"
   role="dialog"
   aria-label="위젯 모양"
+  data-no-drag
   bind:this={panel}
   in:popIn={{ y: -6, scale: 0.9, origin: "top right" }}
   out:popOut={{ y: -4, scale: 0.94, origin: "top right" }}

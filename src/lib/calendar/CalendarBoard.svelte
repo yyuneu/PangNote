@@ -233,6 +233,8 @@
     const title = quickTitle.trim();
     if (title === "" || quickBusy) return;
     quickBusy = true;
+    // 칸을 먼저 비운다. 더하는 동안 이어서 친 다음 글자를 응답이 온 뒤에 지우지 않는다.
+    quickTitle = "";
     try {
       if (quickKind === "task") {
         await addTaskToRemembered(title, selected);
@@ -248,10 +250,11 @@
           repeat: null,
         });
       }
-      quickTitle = "";
       actionError = null;
       scheduleReload();
     } catch (cause) {
+      // 더하지 못했으면 글자를 되돌린다. 그 사이에 다른 글자를 쳤으면 그 글자를 둔다.
+      if (quickTitle === "") quickTitle = title;
       actionError = describeError(cause);
     } finally {
       quickBusy = false;

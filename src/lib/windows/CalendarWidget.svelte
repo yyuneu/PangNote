@@ -69,8 +69,9 @@
   // 보기, 투명도, 색이 바뀌면 잠시 뒤에 저장한다.
   $effect(() => {
     const json = serializeAppearance(appearance);
-    if (!ready || json === saved) return;
+    // 저장된 값으로 돌아왔으면 기다리던 저장도 취소한다. 지나간 값이 저장되지 않게 한다.
     clearTimeout(appearanceTimer);
+    if (!ready || json === saved) return;
     appearanceTimer = setTimeout(() => void persist(json), APPEARANCE_SAVE_DELAY);
   });
 
