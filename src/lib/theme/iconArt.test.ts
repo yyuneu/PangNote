@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { artKey, calendarArt, mainArt, noteArt, noteKindArt, trayArt } from "./iconArt";
-import { EMPTY_THEME, type ThemeSettings } from "./theme";
+import type { TaskbarPolicy } from "../ipc/notes";
+import {
+  artKey,
+  calendarArt,
+  calendarTaskbarArt,
+  iconTheme,
+  mainArt,
+  noteArt,
+  noteKindArt,
+  noteOwnArt,
+  noteTaskbarArt,
+  taskbarButtons,
+  trayArt,
+} from "./iconArt";
+import { EMPTY_THEME, noteColors, type ThemeSettings } from "./theme";
 
 const CUSTOM: ThemeSettings = { ...EMPTY_THEME, app: { background: "#f1f8f4", accent: "#3f9d6b" } };
+/** 기본 설정이다. 메모 창과 캘린더 위젯을 종류별로 따로 표시하고 아이콘을 색에 맞춘다. */
+const POLICY: TaskbarPolicy = { note: true, calendar: true, grouping: "kind", themeIcon: true, noteIcon: true };
 
 describe("아이콘의 모양과 색", () => {
   it("앱 색을 바꾸지 않으면 앱 아이콘을 원래 색으로 만든다", () => {
@@ -57,6 +72,46 @@ describe("아이콘의 모양과 색", () => {
     expect(noteKindArt(EMPTY_THEME)).toEqual(noteKindArt(EMPTY_THEME));
     expect(noteKindArt(CUSTOM)).not.toEqual(noteKindArt(EMPTY_THEME));
     expect(noteKindArt(CUSTOM).map((layer) => layer.d)).toEqual(noteArt("#ffffff", "#000000").map((layer) => layer.d));
+  });
+
+  it("앱 테마와 아이콘을 연동하지 않으면 앱 색을 바꿔도 원래 색으로 그린다", () => {
+    expect(iconTheme(POLICY, CUSTOM)).toBe(CUSTOM);
+    expect(iconTheme(null, CUSTOM)).toBe(CUSTOM);
+    const plain = iconTheme({ ...POLICY, themeIcon: false }, CUSTOM);
+    expect(mainArt(plain)).toEqual(mainArt(EMPTY_THEME));
+    expect(calendarTaskbarArt({ ...POLICY, themeIcon: false }, CUSTOM)).toEqual(calendarArt(EMPTY_THEME));
+  });
+
+  it("메모 창 아이콘은 메모 색과 연동하면 그 메모의 색이고 아니면 종류의 아이콘이다", () => {
+    const { background, accent } = noteColors(CUSTOM, "butter");
+    expect(noteOwnArt(POLICY, CUSTOM, "butter")).toEqual(noteArt(background, accent));
+    expect(noteOwnArt(POLICY, CUSTOM, "butter")).not.toEqual(noteOwnArt(POLICY, CUSTOM, "rose"));
+    const unlinked = { ...POLICY, noteIcon: false };
+    expect(noteOwnArt(unlinked, CUSTOM, "butter")).toEqual(noteKindArt(CUSTOM));
+    expect(noteOwnArt(unlinked, CUSTOM, "rose")).toEqual(noteKindArt(CUSTOM));
+    // 두 연동을 모두 끄면 테마와 메모 색 어느 쪽에도 맞추지 않는다.
+    expect(noteOwnArt({ ...unlinked, themeIcon: false }, CUSTOM, "rose")).toEqual(noteKindArt(EMPTY_THEME));
+  });
+
+  it("앱 하나로 묶여 작업표시줄에 나오는 창은 앱 아이콘을 쓴다", () => {
+    const grouped: TaskbarPolicy = { ...POLICY, grouping: "app" };
+    expect(noteTaskbarArt(grouped, CUSTOM, "butter")).toEqual(mainArt(CUSTOM));
+    expect(calendarTaskbarArt(grouped, CUSTOM)).toEqual(mainArt(CUSTOM));
+    // 작업표시줄에 나오지 않는 창은 묶이지 않으므로 자신의 아이콘을 쓴다.
+    expect(noteTaskbarArt({ ...grouped, note: false }, CUSTOM, "butter")).toEqual(noteOwnArt(grouped, CUSTOM, "butter"));
+    expect(calendarTaskbarArt({ ...grouped, calendar: false }, CUSTOM)).toEqual(calendarArt(CUSTOM));
+    expect(noteTaskbarArt(POLICY, CUSTOM, "butter")).toEqual(noteOwnArt(POLICY, CUSTOM, "butter"));
+    expect(calendarTaskbarArt(POLICY, CUSTOM)).toEqual(calendarArt(CUSTOM));
+  });
+
+  it("미리보기의 단추는 표시 방식마다 수가 다르다", () => {
+    const ids = (policy: TaskbarPolicy): string[] => taskbarButtons(policy, EMPTY_THEME).map((button) => button.id);
+    expect(ids({ ...POLICY, grouping: "app" })).toEqual(["main"]);
+    expect(ids(POLICY)).toEqual(["main", "note-butter", "calendar"]);
+    expect(ids({ ...POLICY, grouping: "window" })).toEqual(["main", "note-butter", "note-rose", "note-sky", "calendar"]);
+    expect(ids({ ...POLICY, note: false })).toEqual(["main", "calendar"]);
+    expect(ids({ ...POLICY, note: false, calendar: false })).toEqual(["main"]);
+    expect(taskbarButtons(POLICY, EMPTY_THEME).filter((button) => button.main)).toHaveLength(1);
   });
 
   it("알림 영역 아이콘은 한 가지 색이고 안쪽을 비운다", () => {

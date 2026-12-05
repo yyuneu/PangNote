@@ -5,8 +5,9 @@
  * 층마다 색을 따로 정하므로(배경, 본체, 접힌 모서리, 선) 색이나 크기별 그림 파일이 필요 없다.
  * 같은 목록을 화면의 SVG(`IconArt.svelte`)와 창 아이콘(`icons.ts`)이 함께 쓴다.
  */
+import type { NoteColor, TaskbarPolicy } from "../ipc/notes";
 import { mix } from "./color";
-import { appTokens, type ThemeSettings } from "./theme";
+import { appTokens, noteColors, type ThemeSettings } from "./theme";
 
 /** 아이콘 좌표계의 한 변이다. 모든 경로가 이 크기에 맞춰져 있다. */
 export const ART_SIZE = 256;
@@ -115,6 +116,72 @@ export function calendarArt(settings: ThemeSettings): IconLayer[] {
     { d: CALENDAR.fold, paint: mix(accent, "#ffffff", 0.72) },
     { d: CALENDAR.lines, paint: mix(accent, "#ffffff", 0.4), stroke: 12 },
   ];
+}
+
+/**
+ * 아이콘을 그릴 때 쓰는 테마다. 앱 테마와 아이콘을 연동하지 않으면 앱 색을 바꾸지 않은 것으로 보고 원래 색으로 그린다.
+ * 설정을 아직 모르면 연동하는 것으로 본다.
+ */
+export function iconTheme(policy: TaskbarPolicy | null, settings: ThemeSettings): ThemeSettings {
+  return policy?.themeIcon === false ? { ...settings, app: null } : settings;
+}
+
+/**
+ * 메모 창 자신의 아이콘이다. 메모 색과 연동하면 그 메모의 색으로 만든다.
+ * 연동하지 않으면 모든 메모 창이 메모 창이라는 종류의 아이콘을 쓴다.
+ */
+export function noteOwnArt(policy: TaskbarPolicy | null, settings: ThemeSettings, color: NoteColor): IconLayer[] {
+  if (policy?.noteIcon === false) return noteKindArt(iconTheme(policy, settings));
+  const { background, accent } = noteColors(settings, color);
+  return noteArt(background, accent);
+}
+
+/**
+ * 메모 창의 큰 아이콘이다. 작업표시줄과 창 전환 화면에 나온다.
+ * 메모 관리 창과 하나로 묶여 작업표시줄에 나오면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다. 그 밖에는 메모 창 자신의 아이콘이다.
+ */
+export function noteTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings, color: NoteColor): IconLayer[] {
+  if (policy?.note && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
+  return noteOwnArt(policy, settings, color);
+}
+
+/** 캘린더 위젯의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 캘린더 아이콘을 쓴다. */
+export function calendarTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings): IconLayer[] {
+  const theme = iconTheme(policy, settings);
+  return policy?.calendar && policy.grouping === "app" ? mainArt(theme) : calendarArt(theme);
+}
+
+/** 작업표시줄에 나오는 단추 하나다. 설정 화면의 미리보기가 쓴다. */
+export interface TaskbarButton {
+  id: string;
+  /** 단추가 나타내는 창의 이름이다. */
+  label: string;
+  layers: IconLayer[];
+  /** 메모 관리 창의 단추인지다. 미리보기에서 지금 쓰는 창으로 표시한다. */
+  main: boolean;
+}
+
+/** 미리보기에서 메모 창을 나타내는 색이다. 창마다 표시할 때는 셋을 모두 보여 준다. */
+const SAMPLE_NOTES: NoteColor[] = ["butter", "rose", "sky"];
+
+/**
+ * 설정대로 창을 띄웠을 때 작업표시줄에 나오는 단추의 목록이다.
+ * 메모 관리 창, 메모 창 셋, 캘린더 위젯을 띄운 것으로 본다. 아이콘은 실제 창이 쓰는 것과 같은 함수로 고른다.
+ */
+export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): TaskbarButton[] {
+  const buttons: TaskbarButton[] = [
+    { id: "main", label: "pangnote", layers: mainArt(iconTheme(policy, settings)), main: true },
+  ];
+  if (policy.note && policy.grouping !== "app") {
+    const shown = policy.grouping === "window" ? SAMPLE_NOTES : SAMPLE_NOTES.slice(0, 1);
+    for (const color of shown) {
+      buttons.push({ id: `note-${color}`, label: "메모", layers: noteTaskbarArt(policy, settings, color), main: false });
+    }
+  }
+  if (policy.calendar && policy.grouping !== "app") {
+    buttons.push({ id: "calendar", label: "캘린더", layers: calendarTaskbarArt(policy, settings), main: false });
+  }
+  return buttons;
 }
 
 /** 알림 영역 아이콘이다. 한 가지 색으로 그린다. */

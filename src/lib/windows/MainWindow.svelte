@@ -21,6 +21,7 @@
     describeError,
     getNoteSummary,
     getSetting,
+    getTaskbarPolicy,
     listFolders,
     listNotes,
     listNoteWindows,
@@ -41,9 +42,12 @@
     type NoteCounts,
     type NoteSummary,
     type NoteView,
+    type TaskbarPolicy,
   } from "../ipc/notes";
   import { fadeIn, fadeSoft, popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
+  import { setIconPolicy } from "../theme/icons";
+  import { currentTheme } from "../theme/store";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import FontMenuItem from "../ui/FontMenuItem.svelte";
@@ -795,6 +799,17 @@
 
     // 백업으로 되돌리면 모든 내용이 바뀌므로 화면을 처음부터 다시 불러온다.
     keep(listen("data-restored", () => location.reload()));
+    // 앱 테마와 아이콘을 연동할지는 작업 표시줄 설정에 있다. 설정을 바꾸면 앱 아이콘을 다시 그린다.
+    void getTaskbarPolicy()
+      .then((policy) => {
+        if (!disposed) return setIconPolicy(policy, currentTheme());
+      })
+      .catch(() => {});
+    keep(
+      listen<TaskbarPolicy>("taskbar-policy-changed", (event) => {
+        void setIconPolicy(event.payload, currentTheme()).catch(() => {});
+      }),
+    );
 
     return () => {
       disposed = true;

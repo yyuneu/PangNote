@@ -10,8 +10,19 @@ import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
-import { ART_SIZE, artKey, calendarArt, mainArt, noteArt, noteKindArt, trayArt, type IconLayer } from "./iconArt";
-import { APP_DEFAULT, appTokens, noteColors, type ThemeSettings } from "./theme";
+import {
+  ART_SIZE,
+  artKey,
+  calendarArt,
+  calendarTaskbarArt,
+  iconTheme,
+  mainArt,
+  noteOwnArt,
+  noteTaskbarArt,
+  trayArt,
+  type IconLayer,
+} from "./iconArt";
+import { APP_DEFAULT, appTokens, type ThemeSettings } from "./theme";
 
 /** 배율 100%에서 작은 아이콘의 한 변이다. */
 const SMALL_SIZE = 16;
@@ -80,7 +91,7 @@ async function apply(
 let stickyColor: NoteColor | null = null;
 /** 캘린더 위젯 창의 라벨이다. */
 const CALENDAR_WINDOW = "calendar";
-/** 작업 표시줄 설정이다. 메모 창과 캘린더 위젯이 알려 준다. 모르면 창 자신의 아이콘을 쓴다. */
+/** 작업 표시줄 설정이다. 창마다 읽어서 알려 준다. 모르면 테마와 메모 색에 맞춘 창 자신의 아이콘을 쓴다. */
 let policy: TaskbarPolicy | null = null;
 /** 마지막으로 그린 테마다. 화면 배율이 바뀌면 이 테마로 다시 그린다. */
 let lastSettings: ThemeSettings | null = null;
@@ -109,25 +120,15 @@ export async function setStickyIconColor(color: NoteColor, settings: ThemeSettin
   await applyThemeIcons(settings);
 }
 
-/** 메모 창과 캘린더 위젯이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
+/** 창이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
 export async function setIconPolicy(next: TaskbarPolicy, settings: ThemeSettings): Promise<void> {
   policy = next;
   await applyThemeIcons(settings);
 }
 
 /**
- * 메모 창의 큰 아이콘이다. 작업 표시줄에 나오지 않으면 메모 색으로 그린다.
- * 작업 표시줄에 나오면 묶는 방식에 맞춘다. 하나로 묶으면 앱 아이콘, 종류별로 묶으면 메모 창 아이콘, 창마다 표시하면 메모 색이다.
- * 한 묶음의 창이 모두 같은 아이콘을 쓰므로 어느 창이 앞에 있어도 묶음의 아이콘이 바뀌지 않는다.
- */
-function noteBigArt(settings: ThemeSettings, own: IconLayer[]): IconLayer[] {
-  if (!policy?.note || policy.grouping === "window") return own;
-  return policy.grouping === "kind" ? noteKindArt(settings) : mainArt(settings);
-}
-
-/**
- * 이 창의 아이콘을 테마에 맞게 바꾼다. 메모 관리 창은 앱 아이콘과 알림 영역 아이콘을, 메모 창은 메모 색의 아이콘을,
- * 캘린더 위젯은 캘린더 아이콘을 바꾼다.
+ * 이 창의 아이콘을 테마와 작업 표시줄 설정에 맞게 바꾼다. 메모 관리 창은 앱 아이콘과 알림 영역 아이콘을,
+ * 메모 창은 메모 창 아이콘을, 캘린더 위젯은 캘린더 아이콘을 바꾼다. 어떤 그림을 쓰는지는 `iconArt.ts`가 정한다.
  * Tauri 밖(테스트, 브라우저)에서는 아무것도 하지 않는다.
  */
 export function applyThemeIcons(settings: ThemeSettings): Promise<void> {
@@ -147,23 +148,21 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
   const window_ = getCurrentWindow();
   const setBig = (image: Image): Promise<void> => setTaskbarIcon(image.rid);
 
+  // 앱 테마와 아이콘을 연동하지 않으면 원래 색의 테마로 그린다.
+  const theme = iconTheme(policy, settings);
+
   if (window_.label === "main") {
-    const art = mainArt(settings);
+    const art = mainArt(theme);
     await apply("small", art, small, (image) => window_.setIcon(image));
     await apply("big", art, big, setBig);
     const tray = await TrayIcon.getById("main");
-    const trayColor = settings.app ? appTokens(settings.app)["--pn-accent"] : APP_DEFAULT.accent;
+    const trayColor = theme.app ? appTokens(theme.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
   } else if (window_.label === CALENDAR_WINDOW) {
-    const own = calendarArt(settings);
-    await apply("small", own, small, (image) => window_.setIcon(image));
-    // 작업 표시줄에서 앱 하나로 묶이면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다.
-    const grouped = policy?.calendar && policy.grouping === "app";
-    await apply("big", grouped ? mainArt(settings) : own, big, setBig);
+    await apply("small", calendarArt(theme), small, (image) => window_.setIcon(image));
+    await apply("big", calendarTaskbarArt(policy, settings), big, setBig);
   } else if (stickyColor) {
-    const { background, accent } = noteColors(settings, stickyColor);
-    const own = noteArt(background, accent);
-    await apply("small", own, small, (image) => window_.setIcon(image));
-    await apply("big", noteBigArt(settings, own), big, setBig);
+    await apply("small", noteOwnArt(policy, settings, stickyColor), small, (image) => window_.setIcon(image));
+    await apply("big", noteTaskbarArt(policy, settings, stickyColor), big, setBig);
   }
 }

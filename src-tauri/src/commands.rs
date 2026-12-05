@@ -977,7 +977,7 @@ pub fn open_note_window_for(
         .inner_size(NOTE_WINDOW_SIZE.0, NOTE_WINDOW_SIZE.1)
         .min_inner_size(NOTE_WINDOW_MIN_SIZE.0, NOTE_WINDOW_MIN_SIZE.1)
         .decorations(false)
-        // 메모 창은 스티키 노트처럼 작업 표시줄에 나오지 않는 것이 기본이다. 설정에서 표시하도록 바꿀 수 있다.
+        // 메모 창을 작업 표시줄에 표시할지는 설정이 정한다. 기본은 메모 관리 창과 구분해 표시하는 것이다.
         .skip_taskbar(!policy.note)
         .always_on_top(state.is_some_and(|state| state.pinned))
         .visible(false)

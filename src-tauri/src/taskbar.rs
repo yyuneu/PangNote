@@ -31,23 +31,41 @@ const MAX_ICON_SIZE: u32 = 256;
 #[serde(rename_all = "lowercase")]
 pub enum Grouping {
     /// 모든 창을 앱 하나로 묶는다. 창에 값을 따로 주지 않는다.
-    #[default]
     App,
-    /// 창의 종류마다 묶는다.
+    /// 창의 종류마다 묶는다. 메모 관리 창, 메모 창, 캘린더 위젯이 따로 나온다.
+    #[default]
     Kind,
     /// 창마다 따로 표시한다.
     Window,
 }
 
 /// 작업 표시줄 설정이다. 저장된 값에 없는 항목은 기본값을 쓴다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
+///
+/// 기본은 메모 창과 캘린더 위젯을 메모 관리 창과 구분해 표시하고, 아이콘을 테마와 메모 색에 맞추는 것이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct TaskbarPolicy {
-    /// 독립 메모 창을 작업 표시줄에 표시하는지 여부다. 기본은 표시하지 않는다.
+    /// 독립 메모 창을 작업 표시줄에 표시하는지 여부다.
     pub note: bool,
-    /// 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. 기본은 표시하지 않는다.
+    /// 캘린더 위젯을 작업 표시줄에 표시하는지 여부다.
     pub calendar: bool,
     pub grouping: Grouping,
+    /// 앱 아이콘을 앱 테마의 색으로 그리는지 여부다. 아이콘은 화면이 그리며 이 값은 보관만 한다.
+    pub theme_icon: bool,
+    /// 메모 창 아이콘을 메모의 색으로 그리는지 여부다.
+    pub note_icon: bool,
+}
+
+impl Default for TaskbarPolicy {
+    fn default() -> Self {
+        Self {
+            note: true,
+            calendar: true,
+            grouping: Grouping::Kind,
+            theme_icon: true,
+            note_icon: true,
+        }
+    }
 }
 
 impl TaskbarPolicy {
@@ -302,11 +320,15 @@ mod tests {
 
     #[test]
     fn 저장된_값이_없거나_깨져_있으면_기본_설정이다() {
+        // 기본은 메모 창과 캘린더 위젯을 종류별로 따로 표시하고 아이콘을 색에 맞추는 것이다.
         let default = TaskbarPolicy {
-            note: false,
-            calendar: false,
-            grouping: Grouping::App,
+            note: true,
+            calendar: true,
+            grouping: Grouping::Kind,
+            theme_icon: true,
+            note_icon: true,
         };
+        assert_eq!(TaskbarPolicy::default(), default);
         assert_eq!(TaskbarPolicy::parse(None), default);
         assert_eq!(TaskbarPolicy::parse(Some("")), default);
         assert_eq!(
@@ -318,35 +340,53 @@ mod tests {
     #[test]
     fn 저장한_설정을_다시_읽고_없는_항목은_기본값을_쓴다() {
         let policy = TaskbarPolicy {
-            note: true,
+            note: false,
             calendar: false,
             grouping: Grouping::Window,
+            theme_icon: false,
+            note_icon: true,
         };
         let stored = serde_json::to_string(&policy).unwrap();
         assert_eq!(
             stored,
-            "{\"note\":true,\"calendar\":false,\"grouping\":\"window\"}"
+            "{\"note\":false,\"calendar\":false,\"grouping\":\"window\",\"themeIcon\":false,\"noteIcon\":true}"
         );
         assert_eq!(TaskbarPolicy::parse(Some(&stored)), policy);
         assert_eq!(
-            TaskbarPolicy::parse(Some("{\"note\":true}")),
+            TaskbarPolicy::parse(Some("{\"note\":false}")),
             TaskbarPolicy {
-                note: true,
+                note: false,
+                ..TaskbarPolicy::default()
+            }
+        );
+    }
+
+    #[test]
+    fn 이전에_저장한_설정은_고른_값을_그대로_둔다() {
+        // 아이콘 연동 항목이 생기기 전에 저장한 값이다. 고른 표시 방식은 그대로이고 없는 항목만 기본값이다.
+        let old = TaskbarPolicy::parse(Some(
+            "{\"note\":false,\"calendar\":false,\"grouping\":\"app\"}",
+        ));
+        assert_eq!(
+            old,
+            TaskbarPolicy {
+                note: false,
                 calendar: false,
-                grouping: Grouping::App
+                grouping: Grouping::App,
+                theme_icon: true,
+                note_icon: true,
             }
         );
     }
 
     #[test]
     fn 종류마다_작업_표시줄에_표시할지를_따로_정한다() {
-        let policy = TaskbarPolicy::parse(Some("{\"calendar\":true}"));
+        let policy = TaskbarPolicy::parse(Some("{\"note\":false}"));
         assert!(policy.shows(CALENDAR_KIND));
         assert!(!policy.shows(NOTE_KIND));
-        // 캘린더 위젯이 생기기 전에 저장한 설정에는 항목이 없다. 표시하지 않는다.
-        let old = TaskbarPolicy::parse(Some("{\"note\":true,\"grouping\":\"kind\"}"));
-        assert!(old.shows(NOTE_KIND));
-        assert!(!old.shows(CALENDAR_KIND));
+        let other = TaskbarPolicy::parse(Some("{\"calendar\":false}"));
+        assert!(other.shows(NOTE_KIND));
+        assert!(!other.shows(CALENDAR_KIND));
     }
 
     #[test]
