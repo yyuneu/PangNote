@@ -141,6 +141,8 @@
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
+    // 판이 사라지면 포커스가 갈 곳이 없으므로 이 판을 연 버튼으로 돌려준다.
+    panel.parentElement?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
     onclose();
   }
 
