@@ -11,6 +11,8 @@ import {
   noteKindArt,
   noteOwnArt,
   noteTaskbarArt,
+  senecaArt,
+  senecaTaskbarArt,
   taskbarButtons,
   trayArt,
 } from "./iconArt";
@@ -18,7 +20,14 @@ import { EMPTY_THEME, noteColors, type ThemeSettings } from "./theme";
 
 const CUSTOM: ThemeSettings = { ...EMPTY_THEME, app: { background: "#f1f8f4", accent: "#3f9d6b" } };
 /** 기본 설정이다. 메모 창과 캘린더 위젯을 종류별로 따로 표시하고 아이콘을 색에 맞춘다. */
-const POLICY: TaskbarPolicy = { note: true, calendar: true, grouping: "kind", themeIcon: true, noteIcon: true };
+const POLICY: TaskbarPolicy = {
+  note: true,
+  calendar: true,
+  seneca: true,
+  grouping: "kind",
+  themeIcon: true,
+  noteIcon: true,
+};
 
 describe("아이콘의 모양과 색", () => {
   it("앱 색을 바꾸지 않으면 앱 아이콘을 원래 색으로 만든다", () => {
@@ -104,13 +113,44 @@ describe("아이콘의 모양과 색", () => {
     expect(calendarTaskbarArt(POLICY, CUSTOM)).toEqual(calendarArt(CUSTOM));
   });
 
+  it("세네카 계산기 아이콘은 바탕과 기호를 따로 칠하고 앱 색을 따른다", () => {
+    const base = senecaArt(EMPTY_THEME);
+    expect(base).toHaveLength(2);
+    expect(base[0].paint).toEqual({ from: "#a98be0", to: "#855cc7" });
+    expect(base[1]).toMatchObject({ paint: "#ffffff", stroke: 17 });
+
+    const themed = senecaArt(CUSTOM);
+    expect(themed.map((layer) => layer.d)).toEqual(base.map((layer) => layer.d));
+    expect(themed[0].paint).toMatchObject({ to: "#3f9d6b" });
+    // 밝은 강조색 위에서는 기호를 어두운 색으로 그린다.
+    const bright = senecaArt({ ...EMPTY_THEME, app: { background: "#2c2e33", accent: "#f2e9a0" } });
+    expect(bright[1].paint).not.toBe("#ffffff");
+  });
+
+  it("세네카 계산기는 메모 관리 창과 하나로 묶일 때만 앱 아이콘을 쓴다", () => {
+    const grouped: TaskbarPolicy = { ...POLICY, grouping: "app" };
+    expect(senecaTaskbarArt(grouped, CUSTOM)).toEqual(mainArt(CUSTOM));
+    expect(senecaTaskbarArt({ ...grouped, seneca: false }, CUSTOM)).toEqual(senecaArt(CUSTOM));
+    expect(senecaTaskbarArt(POLICY, CUSTOM)).toEqual(senecaArt(CUSTOM));
+    // 앱 테마와 아이콘을 연동하지 않으면 원래 색이다.
+    expect(senecaTaskbarArt({ ...POLICY, themeIcon: false }, CUSTOM)).toEqual(senecaArt(EMPTY_THEME));
+  });
+
   it("미리보기의 단추는 표시 방식마다 수가 다르다", () => {
     const ids = (policy: TaskbarPolicy): string[] => taskbarButtons(policy, EMPTY_THEME).map((button) => button.id);
     expect(ids({ ...POLICY, grouping: "app" })).toEqual(["main"]);
-    expect(ids(POLICY)).toEqual(["main", "note-butter", "calendar"]);
-    expect(ids({ ...POLICY, grouping: "window" })).toEqual(["main", "note-butter", "note-rose", "note-sky", "calendar"]);
-    expect(ids({ ...POLICY, note: false })).toEqual(["main", "calendar"]);
-    expect(ids({ ...POLICY, note: false, calendar: false })).toEqual(["main"]);
+    expect(ids(POLICY)).toEqual(["main", "note-butter", "calendar", "seneca"]);
+    expect(ids({ ...POLICY, grouping: "window" })).toEqual([
+      "main",
+      "note-butter",
+      "note-rose",
+      "note-sky",
+      "calendar",
+      "seneca",
+    ]);
+    expect(ids({ ...POLICY, note: false, seneca: false })).toEqual(["main", "calendar"]);
+    expect(ids({ ...POLICY, note: false, calendar: false })).toEqual(["main", "seneca"]);
+    expect(ids({ ...POLICY, note: false, calendar: false, seneca: false })).toEqual(["main"]);
     expect(taskbarButtons(POLICY, EMPTY_THEME).filter((button) => button.main)).toHaveLength(1);
   });
 
