@@ -13,7 +13,8 @@
     icon,
     onchange,
   }: {
-    options: readonly { value: T; label: string }[];
+    /** `note`는 목록에서만 항목의 오른쪽에 보이는 덧붙임이다. 칸에는 `label`만 보인다. */
+    options: readonly { value: T; label: string; note?: string }[];
     value: T;
     /** 칸의 이름이 적힌 요소의 id다. 화면 읽기 프로그램이 이름과 고른 값을 함께 읽는다. */
     labelledby: string;
@@ -43,6 +44,8 @@
   let list = $state<HTMLElement | null>(null);
 
   const current = $derived(options.find((option) => option.value === value));
+  /** 덧붙임이 있는 목록인지다. 칸보다 넓어질 수 있고 덧붙임의 자리를 줄마다 맞춘다. */
+  const noted = $derived(options.some((option) => option.note !== undefined));
 
   /**
    * 목록을 칸의 아래에 연다. 아래가 좁으면 위에 연다.
@@ -52,16 +55,19 @@
     const anchor = trigger.getBoundingClientRect();
     const wanted = Math.min(options.length * ROW + FRAME, MAX_HEIGHT);
     const below = window.innerHeight - EDGE - anchor.bottom - GAP;
-    const over = anchor.top - GAP - EDGE;
-    above = below < wanted && over > below;
+    const room = anchor.top - GAP - EDGE;
+    above = below < wanted && room > below;
     box = {
       left: anchor.left,
       width: anchor.width,
       offset: above ? window.innerHeight - anchor.top + GAP : anchor.bottom + GAP,
-      height: Math.max(ROW + FRAME, Math.min(wanted, above ? over : below)),
+      height: Math.max(ROW + FRAME, Math.min(wanted, above ? room : below)),
     };
     open = true;
     await tick();
+    // 칸보다 넓어진 목록이 창의 오른쪽을 넘으면 넘은 만큼 왼쪽으로 옮긴다.
+    const over = list ? box.left + list.offsetWidth - (window.innerWidth - EDGE) : 0;
+    if (over > 0) box = { ...box, left: Math.max(EDGE, box.left - over) };
     const chosen = list?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list?.querySelector<HTMLElement>("[role=option]");
     chosen?.scrollIntoView({ block: "nearest" });
     chosen?.focus({ preventScroll: true });
@@ -163,7 +169,8 @@
       data-popover
       bind:this={list}
       style:left={`${box.left}px`}
-      style:width={`${box.width}px`}
+      style:width={noted ? "max-content" : `${box.width}px`}
+      style:min-width={`${box.width}px`}
       style:max-height={`${box.height}px`}
       style:top={above ? undefined : `${box.offset}px`}
       style:bottom={above ? `${box.offset}px` : undefined}
@@ -180,8 +187,11 @@
           onclick={() => choose(option.value)}
         >
           <span class="option-label">{option.label}</span>
+          {#if option.note !== undefined}<span class="option-note">{option.note}</span>{/if}
           {#if option.value === value}
             <span class="tick"><Check size={15} strokeWidth={2.6} /></span>
+          {:else if noted}
+            <span class="tick" aria-hidden="true"></span>
           {/if}
         </button>
       {/each}
@@ -267,6 +277,7 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    max-width: calc(100vw - 16px);
     padding: 6px;
     overflow-y: auto;
     border: 1px solid var(--pn-border);
@@ -316,9 +327,20 @@
     white-space: nowrap;
   }
 
+  .option-note {
+    flex: none;
+    margin-left: 8px;
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
   .tick {
     display: inline-flex;
     flex: none;
+    width: 15px;
     color: var(--pn-accent-text);
   }
 </style>
