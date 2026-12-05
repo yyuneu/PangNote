@@ -283,6 +283,13 @@
 
   onMount(() => {
     let disposed = false;
+    // 사용자가 새로 띄운 위젯은 주소에 표시가 붙어 온다. 표시는 한 번만 쓴다. 화면을 다시 불러와도 고른 종류가 남는다.
+    const address = new URL(location.href);
+    const fresh = address.searchParams.get("start") === "basic";
+    if (fresh) {
+      address.searchParams.delete("start");
+      history.replaceState(null, "", address);
+    }
     const stops: (() => void)[] = [];
     function keep(registration: Promise<() => void>): void {
       void registration
@@ -298,14 +305,17 @@
         if (disposed) return;
         const stored = parseAppearance(value);
         saved = serializeAppearance(stored);
-        appearance = stored;
-        type = stored.type;
+        // 새로 띄운 위젯은 기본형으로 시작한다. 창도 기본형의 크기로 열려 있다. 투명도와 색은 그대로 둔다.
+        appearance = fresh ? { ...stored, type: DEFAULT_APPEARANCE.type } : stored;
+        type = appearance.type;
       }),
       widgetWindowState().then((state) => {
         if (!disposed) pinned = state.pinned;
       }),
     ]).then(() => {
       ready = true;
+      // 기본형으로 바꿔 시작했으면 그 종류를 저장한다. 다음 실행 때 창의 크기와 종류가 어긋나지 않는다.
+      if (fresh) void flushAppearance();
     });
 
     keep(appWindow.onMoved(scheduleGeometrySave));

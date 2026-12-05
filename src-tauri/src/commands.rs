@@ -994,25 +994,47 @@ pub fn open_note_window_for(
 }
 
 /// 캘린더 위젯을 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다. 명령과 알림 영역의 메뉴가 함께 쓴다.
+/// 사용자가 새로 띄우는 것이므로 기본형으로 시작한다.
 pub async fn show_calendar_widget(app: &AppHandle) -> Result<(), StorageError> {
     let storage = app.state::<Storage>();
     let state = storage.get_widget_window(CALENDAR_WIDGET)?;
-    open_calendar_widget_for(app, &state).map_err(window_error)?;
+    open_calendar_widget_for(app, &state, WidgetStart::Fresh).map_err(window_error)?;
     storage.set_widget_window_open(CALENDAR_WIDGET, true).await
 }
 
+/// 캘린더 위젯 창을 여는 경우다.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WidgetStart {
+    /// 지난 실행에서 열려 있던 위젯을 되살린다. 종류, 위치, 크기를 그대로 되돌린다.
+    Restore,
+    /// 사용자가 새로 띄운다. 기본형과 그 크기로 시작하고 위치만 되돌린다.
+    Fresh,
+}
+
 /// 캘린더 위젯 창을 만든다. 저장된 위치, 크기, 항상 위 고정 여부를 되돌린다.
+/// 이미 열려 있으면 그 창을 그대로 앞으로 가져온다.
 ///
 /// 메모 창과 같은 방식으로 숨긴 채 만들고 화면이 내용을 그리면 보이게 한다.
 /// 바탕을 비치게 할 수 있도록 투명한 창으로 만든다. 바탕색과 투명도는 화면이 칠한다.
-pub fn open_calendar_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tauri::Result<()> {
+pub fn open_calendar_widget_for(
+    app: &AppHandle,
+    state: &WidgetWindowState,
+    start: WidgetStart,
+) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(CALENDAR_WINDOW) {
         let _ = window.show();
         let _ = window.unminimize();
         return window.set_focus();
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
-    let url = WebviewUrl::App("index.html?widget=calendar".into());
+    // 새로 띄울 때는 화면이 저장된 종류 대신 기본형으로 시작하도록 주소로 알린다.
+    let url = WebviewUrl::App(
+        match start {
+            WidgetStart::Restore => "index.html?widget=calendar",
+            WidgetStart::Fresh => "index.html?widget=calendar&start=basic",
+        }
+        .into(),
+    );
     let window = WebviewWindowBuilder::new(app, CALENDAR_WINDOW, url)
         .title("pangnote 캘린더")
         .inner_size(CALENDAR_WINDOW_SIZE.0, CALENDAR_WINDOW_SIZE.1)
@@ -1026,8 +1048,23 @@ pub fn open_calendar_widget_for(app: &AppHandle, state: &WidgetWindowState) -> t
         .visible(false)
         .build()?;
     taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
-    place(&window, state.geometry)?;
+    match start {
+        WidgetStart::Restore => place(&window, state.geometry)?,
+        WidgetStart::Fresh => place_position(&window, state.geometry)?,
+    }
     reveal_later(window);
+    Ok(())
+}
+
+/// 저장된 위치로만 창을 옮긴다. 크기는 창을 만들 때의 기본 크기를 그대로 둔다.
+/// 저장된 크기보다 커진 창이 화면을 넘어가면 넘어간 만큼 안으로 옮긴다.
+fn place_position(window: &WebviewWindow, geometry: Option<WindowGeometry>) -> tauri::Result<()> {
+    if let Some(geometry) = geometry
+        && is_on_screen(window, geometry)
+    {
+        window.set_position(PhysicalPosition::new(geometry.x, geometry.y))?;
+        resize_on_monitor(window, window.inner_size()?)?;
+    }
     Ok(())
 }
 
