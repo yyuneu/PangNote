@@ -11,8 +11,9 @@ use tauri::{
 
 use crate::autostart;
 use crate::storage::{
-    BackupInfo, Folder, ListFilter, Note, NoteCounts, NoteSummary, NoteVersion, NoteVersionDetail,
-    NoteWindowState, SaveNote, SaveResult, Storage, StorageError, WindowGeometry,
+    BackupInfo, CalendarItem, Event, EventInput, Folder, ListFilter, Note, NoteCounts, NoteSummary,
+    NoteVersion, NoteVersionDetail, NoteWindowState, SaveNote, SaveResult, Scope, Storage,
+    StorageError, TaskChange, TaskPatch, WindowGeometry,
 };
 use crate::taskbar::{self, TaskbarPolicy};
 
@@ -33,6 +34,11 @@ const NOTE_FONT_CHANGED: &str = "note-font-changed";
 const TASKBAR_POLICY_CHANGED: &str = "taskbar-policy-changed";
 /// 백업으로 되돌렸음을 메모 관리 창에 알리는 이벤트다. 메모 관리 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
+/// 캘린더에 보이는 할 일이나 일정이 바뀌었음을 모든 창에 알리는 이벤트다. 캘린더를 보여 주는 창이 다시 읽는다.
+const CALENDAR_CHANGED: &str = "calendar-changed";
+/// 캘린더에서 메모의 문단을 바꿨음을 모든 창에 알리는 이벤트다. 페이로드는 적용한 변경이다.
+/// 그 메모를 편집 중인 창이 같은 변경을 자기 문서에 적용한다.
+const NOTE_TASK_PATCHED: &str = "note-task-patched";
 /// 메모 창이 새로 열렸음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 /// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막는다.
 const NOTE_WINDOW_OPENED: &str = "note-window-opened";
@@ -192,7 +198,11 @@ pub async fn restore_note_version(
                 .into(),
         ));
     }
-    storage.restore_note_version(note_id, version_id).await
+    let result = storage.restore_note_version(note_id, version_id).await?;
+    if result.calendar_changed {
+        notify_calendar(&app);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -223,6 +233,7 @@ pub async fn restore_backup(
     }
     storage.restore_backup(file_name).await?;
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
+    notify_calendar(&app);
     Ok(())
 }
 
@@ -297,6 +308,10 @@ pub async fn save_note(
         })
         .await?;
     notify_main(&window);
+    // 마감일이 있는 문단이 바뀌었을 때만 캘린더를 다시 읽게 한다. 입력할 때마다 알리지 않는다.
+    if result.calendar_changed {
+        notify_calendar(window.app_handle());
+    }
     Ok(result)
 }
 
@@ -325,6 +340,8 @@ pub async fn set_note_color(
             color: &color,
         },
     );
+    // 캘린더의 할 일은 메모의 색으로 보인다.
+    notify_calendar(&app);
     Ok(())
 }
 
@@ -369,18 +386,115 @@ pub async fn trash_note(
             "독립 창에서 열려 있는 메모는 휴지통으로 옮길 수 없다".into(),
         ));
     }
-    storage.trash_note(id).await
+    storage.trash_note(id).await?;
+    // 휴지통의 메모에 있는 할 일은 캘린더에 보이지 않는다.
+    notify_calendar(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn restore_note(storage: State<'_, Storage>, id: String) -> Result<(), StorageError> {
-    storage.restore_note(id).await
+pub async fn restore_note(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    storage.restore_note(id).await?;
+    notify_calendar(&app);
+    Ok(())
 }
 
 /// 휴지통의 메모를 완전히 지운다. 되돌릴 수 없다.
 #[tauri::command]
-pub async fn purge_note(storage: State<'_, Storage>, id: String) -> Result<(), StorageError> {
-    storage.purge_note(id).await
+pub async fn purge_note(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+) -> Result<(), StorageError> {
+    storage.purge_note(id).await?;
+    // 지운 메모에 연결되어 있던 일정은 연결만 끊긴다.
+    notify_calendar(&app);
+    Ok(())
+}
+
+/// 기간 안의 할 일과 일정을 조회한다. 날짜는 `YYYY-MM-DD` 형식이며 두 끝 날짜를 포함한다.
+#[tauri::command]
+pub async fn list_calendar(
+    storage: State<'_, Storage>,
+    from: String,
+    to: String,
+) -> Result<Vec<CalendarItem>, StorageError> {
+    storage.list_calendar(&from, &to)
+}
+
+/// 일정을 조회한다. 반복 일정에 날짜를 주면 그 날짜의 일정을 돌려준다.
+#[tauri::command]
+pub async fn get_event(
+    storage: State<'_, Storage>,
+    id: String,
+    occurrence: Option<String>,
+) -> Result<Event, StorageError> {
+    storage.get_event(&id, occurrence.as_deref())
+}
+
+#[tauri::command]
+pub async fn create_event(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    input: EventInput,
+) -> Result<Event, StorageError> {
+    let event = storage.create_event(input).await?;
+    notify_calendar(&app);
+    Ok(event)
+}
+
+/// 일정을 고친다. 반복 일정은 날짜와 범위에 따라 그 일정만, 그 일정부터, 또는 전부 고친다.
+#[tauri::command]
+pub async fn update_event(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+    occurrence: Option<String>,
+    scope: Scope,
+    input: EventInput,
+) -> Result<(), StorageError> {
+    storage.update_event(id, occurrence, scope, input).await?;
+    notify_calendar(&app);
+    Ok(())
+}
+
+/// 일정을 지운다. 반복 일정은 날짜와 범위에 따라 그 일정만, 그 일정부터, 또는 전부 지운다.
+#[tauri::command]
+pub async fn delete_event(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    id: String,
+    occurrence: Option<String>,
+    scope: Scope,
+) -> Result<(), StorageError> {
+    storage.delete_event(id, occurrence, scope).await?;
+    notify_calendar(&app);
+    Ok(())
+}
+
+/// 캘린더에서 메모의 할 일을 바꾼다. 완료 여부나 마감일을 바꾸거나, 메모의 끝에 할 일을 더한다.
+/// `note_id`가 없으면 새 메모를 만들어 거기에 더한다.
+///
+/// 원본인 메모의 문단을 고치므로 캘린더와 메모가 따로 저장되지 않는다. 그 메모를 편집 중인 창은
+/// 알림을 받아 같은 변경을 자기 문서에 적용한다.
+#[tauri::command]
+pub async fn change_task(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    note_id: Option<String>,
+    block_id: Option<String>,
+    change: TaskChange,
+) -> Result<TaskPatch, StorageError> {
+    let patch = storage.change_task(note_id, block_id, change).await?;
+    let _ = app.emit(NOTE_TASK_PATCHED, &patch);
+    notify_calendar(&app);
+    // 메모 목록의 미리보기, 남은 할 일의 수, 마감일이 바뀐다.
+    notify_main_window(&app);
+    Ok(patch)
 }
 
 /// 설정 값을 조회한다. 저장된 값이 없으면 `null`을 반환한다.
@@ -639,6 +753,11 @@ fn is_on_screen(window: &WebviewWindow, geometry: WindowGeometry) -> bool {
 /// 메모 목록이 바뀌었음을 메모 관리 창에 알린다. 창이 닫혀 있으면 아무것도 하지 않는다.
 pub fn notify_main_window(app: &AppHandle) {
     let _ = app.emit_to(MAIN_WINDOW, NOTES_CHANGED, ());
+}
+
+/// 캘린더에 보이는 내용이 바뀌었음을 모든 창에 알린다. 전송 실패는 무시한다.
+pub fn notify_calendar(app: &AppHandle) {
+    let _ = app.emit(CALENDAR_CHANGED, ());
 }
 
 fn notify_main(source: &WebviewWindow) {

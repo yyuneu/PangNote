@@ -69,6 +69,12 @@ macro_rules! app_commands {
             commands::get_taskbar_policy,
             commands::set_taskbar_policy,
             commands::set_taskbar_icon,
+            commands::list_calendar,
+            commands::get_event,
+            commands::create_event,
+            commands::update_event,
+            commands::delete_event,
+            commands::change_task,
             $($extra),*
         ]
     };
