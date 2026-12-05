@@ -2,7 +2,6 @@
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Check from "@lucide/svelte/icons/check";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import NotepadText from "@lucide/svelte/icons/notepad-text";
   import Repeat from "@lucide/svelte/icons/repeat";
@@ -37,6 +36,7 @@
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { trapFocus } from "../ui/focusTrap";
   import Segmented from "../ui/Segmented.svelte";
+  import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
   import DateField from "./DateField.svelte";
   import type { DialogTarget } from "./items";
@@ -140,6 +140,14 @@
   function noteName(note: NoteSummary): string {
     return note.title.trim() || "제목 없음";
   }
+
+  const noteOptions = $derived(notes.map((note) => ({ value: note.id, label: noteName(note) })));
+  const taskNoteOptions = $derived([{ value: "", label: "새 메모" }, ...noteOptions]);
+  const linkNoteOptions = $derived([
+    { value: "", label: "연결 안 함" },
+    ...(linkMissing ? [{ value: linkNote, label: "연결된 메모" }] : []),
+    ...noteOptions,
+  ]);
 
   /**
    * 날짜를 바꾼다. 매주 반복의 요일은 시작일을 따라 함께 옮긴다.
@@ -391,17 +399,15 @@
 
       {#if mode === "new" && kind === "task"}
         <div class="group" in:fadeIn>
-          <label class="group-label" for="event-task-note">저장할 메모</label>
-          <div class="select">
-            <NotepadText size={16} />
-            <select id="event-task-note" bind:value={taskNote}>
-              <option value="">새 메모</option>
-              {#each notes as note (note.id)}
-                <option value={note.id}>{noteName(note)}</option>
-              {/each}
-            </select>
-            <span class="select-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
-          </div>
+          <span class="group-label" id="event-task-note">저장할 메모</span>
+          <SelectMenu
+            options={taskNoteOptions}
+            value={taskNote}
+            labelledby="event-task-note"
+            onchange={(next) => (taskNote = next)}
+          >
+            {#snippet icon()}<NotepadText size={16} />{/snippet}
+          </SelectMenu>
           <p class="hint">고른 메모의 끝에 할 일로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
         </div>
       {/if}
@@ -429,21 +435,17 @@
           {/if}
 
           <div class="group">
-            <label class="group-label" for="event-link-note">연결할 메모</label>
+            <span class="group-label" id="event-link-note">연결할 메모</span>
             <div class="link-row">
-              <div class="select">
-                <NotepadText size={16} />
-                <select id="event-link-note" disabled={loading} bind:value={linkNote}>
-                  <option value="">연결 안 함</option>
-                  {#if linkMissing}
-                    <option value={linkNote}>연결된 메모</option>
-                  {/if}
-                  {#each notes as note (note.id)}
-                    <option value={note.id}>{noteName(note)}</option>
-                  {/each}
-                </select>
-                <span class="select-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
-              </div>
+              <SelectMenu
+                options={linkNoteOptions}
+                value={linkNote}
+                labelledby="event-link-note"
+                disabled={loading}
+                onchange={(next) => (linkNote = next)}
+              >
+                {#snippet icon()}<NotepadText size={16} />{/snippet}
+              </SelectMenu>
               {#if onopennote && original?.noteId && linkNote === original.noteId}
                 {@const noteId = original.noteId}
                 <button type="button" class="pn-button open-note" onclick={() => openNote(noteId)}>
@@ -784,60 +786,6 @@
     background: var(--pn-hover);
   }
 
-  /* 메모를 고르는 칸이다. 화살표와 아이콘은 위에 겹쳐 그린다. */
-  .select {
-    position: relative;
-    display: flex;
-    flex: 1;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .select > :global(svg) {
-    position: absolute;
-    left: 12px;
-    color: var(--pn-accent-text);
-    pointer-events: none;
-  }
-
-  select {
-    box-sizing: border-box;
-    width: 100%;
-    height: 38px;
-    padding: 0 32px 0 36px;
-    border: 1px solid var(--pn-border);
-    border-radius: 10px;
-    outline: 0;
-    background: var(--pn-surface);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13.5px;
-    text-overflow: ellipsis;
-    appearance: none;
-    cursor: pointer;
-    transition:
-      border-color 200ms var(--pn-ease-soft),
-      box-shadow 200ms var(--pn-ease-soft);
-  }
-
-  select:focus-visible {
-    border-color: var(--pn-accent);
-    box-shadow: 0 0 0 3px var(--pn-accent-soft);
-  }
-
-  select:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  .select-chevron {
-    position: absolute;
-    right: 10px;
-    display: inline-flex;
-    color: var(--pn-text-subtle);
-    pointer-events: none;
-  }
-
   .link-row {
     display: flex;
     gap: 6px;
@@ -907,6 +855,12 @@
     display: inline-flex;
     flex: none;
     color: var(--pn-text-subtle);
+    transition: translate 300ms var(--pn-ease-spring);
+  }
+
+  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 살짝 움직인다. */
+  .repeat-row:hover:not(:disabled) .chevron {
+    translate: 3px 0;
   }
 
   .colors {
