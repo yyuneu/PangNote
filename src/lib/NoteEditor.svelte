@@ -1505,17 +1505,19 @@
     min-height: 100%;
     outline: 0;
     color: var(--pn-text);
+    /* 설정에서 고른 기본 글꼴이다. 고르지 않았으면 앱의 글꼴이다. */
+    font-family: var(--pn-body-font);
     font-size: 15px;
     line-height: 1.7;
   }
 
-  /* 메모별 글꼴이다. 그 글꼴이 PC에 없으면 뒤에 둔 앱의 기본 글꼴로 보인다. */
+  /* 메모별 글꼴이다. 그 글꼴이 PC에 없으면 뒤에 둔 기본 글꼴로 보인다. */
   .body.custom-font :global(.ProseMirror) {
-    font-family: var(--note-font), var(--pn-font);
+    font-family: var(--note-font), var(--pn-body-font);
   }
 
   /* 마감일 표시는 본문의 글이 아니므로 앱의 글꼴 그대로 둔다. */
-  .body.custom-font :global(.pn-trail) {
+  .body :global(.pn-trail) {
     font-family: var(--pn-font);
   }
 

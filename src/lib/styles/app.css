@@ -82,6 +82,8 @@
 
   /* 앱의 기본 글꼴이다. 메모별 글꼴이 PC에 없을 때 본문도 이 글꼴로 보인다. */
   --pn-font: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", sans-serif;
+  /* 메모 본문의 글꼴이다. 설정에서 기본 글꼴을 고르면 문서 뿌리에서 이 값을 덮는다. */
+  --pn-body-font: var(--pn-font);
 
   font-family: var(--pn-font);
   color: var(--pn-text);
