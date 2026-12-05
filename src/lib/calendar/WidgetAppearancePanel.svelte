@@ -237,7 +237,7 @@
   /* 머리띠의 버튼 아래에 뜬다. 작은 위젯에서도 창 안에 들어오도록 높이를 창에 맞추고 넘치면 스크롤한다. */
   .panel {
     position: fixed;
-    top: 38px;
+    top: var(--panel-top, 38px);
     right: 8px;
     z-index: 60;
     display: flex;
@@ -245,7 +245,7 @@
     gap: 8px;
     box-sizing: border-box;
     width: min(248px, calc(100vw - 16px));
-    max-height: calc(100vh - 46px);
+    max-height: calc(100vh - var(--panel-top, 38px) - 8px);
     padding: 12px 10px 6px;
     overflow-y: auto;
     border: 1px solid var(--pn-border);
