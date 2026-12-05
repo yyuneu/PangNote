@@ -77,20 +77,57 @@ export function isWithinRange(date: DateString): boolean {
   return year >= MIN_YEAR && year <= MAX_YEAR;
 }
 
-/** 한 달의 달력이다. 그 달 1일이 있는 주의 일요일부터 6주, 42칸을 돌려준다. */
-export function monthGrid({ year, month }: YearMonth): CalendarDay[] {
-  const first = Date.UTC(year, month - 1, 1);
-  const start = first - new Date(first).getUTCDay() * MS_PER_DAY;
-  return Array.from({ length: CALENDAR_WEEKS * 7 }, (_, index) => {
-    const time = start + index * MS_PER_DAY;
+/** 주가 시작하는 요일이다. 0은 일요일, 1은 월요일이다. */
+export type WeekStart = 0 | 1;
+
+/** 날짜의 요일이다. 0은 일요일, 6은 토요일이다. */
+export function weekdayOf(date: DateString): number {
+  return new Date(toUtc(date)).getUTCDay();
+}
+
+/** 날짜가 있는 주의 첫날이다. */
+export function startOfWeek(date: DateString, weekStart: WeekStart = 0): DateString {
+  return addDays(date, -((weekdayOf(date) - weekStart + 7) % 7));
+}
+
+/** 주의 시작 요일부터 차례로 놓은 요일 번호다. 월요일부터면 1, 2, …, 6, 0이다. */
+export function weekdayOrder(weekStart: WeekStart = 0): number[] {
+  return Array.from({ length: 7 }, (_, index) => (index + weekStart) % 7);
+}
+
+function daysFrom(start: DateString, count: number, inMonth: (date: Date) => boolean): CalendarDay[] {
+  const first = toUtc(start);
+  return Array.from({ length: count }, (_, index) => {
+    const time = first + index * MS_PER_DAY;
     const date = new Date(time);
-    return {
-      date: fromUtc(time),
-      day: date.getUTCDate(),
-      inMonth: date.getUTCMonth() === month - 1 && date.getUTCFullYear() === year,
-      weekday: index % 7,
-    };
+    return { date: fromUtc(time), day: date.getUTCDate(), inMonth: inMonth(date), weekday: date.getUTCDay() };
   });
+}
+
+/** 한 달의 달력이다. 그 달 1일이 있는 주의 첫날부터 6주, 42칸을 돌려준다. */
+export function monthGrid({ year, month }: YearMonth, weekStart: WeekStart = 0): CalendarDay[] {
+  const start = startOfWeek(toDateString(year, month, 1), weekStart);
+  return daysFrom(
+    start,
+    CALENDAR_WEEKS * 7,
+    (date) => date.getUTCMonth() === month - 1 && date.getUTCFullYear() === year,
+  );
+}
+
+/** 날짜가 있는 한 주의 일곱 칸이다. */
+export function weekGrid(date: DateString, weekStart: WeekStart = 0): CalendarDay[] {
+  return daysFrom(startOfWeek(date, weekStart), 7, () => true);
+}
+
+/** 날짜를 읽기 좋게 쓴다. 예: 12월 18일 (금) */
+export function dayLabel(date: DateString): string {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}월 ${day}일 (${WEEKDAY_LABELS[weekdayOf(date)]})`;
+}
+
+/** 연도까지 쓴다. 예: 2026년 12월 18일 (금) */
+export function fullDayLabel(date: DateString): string {
+  return `${Number(date.split("-")[0])}년 ${dayLabel(date)}`;
 }
 
 /** 달력 머리글의 문구다. 예: 2026년 11월 */

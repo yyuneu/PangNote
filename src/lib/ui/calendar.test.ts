@@ -3,10 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   addMonths,
+  dayLabel,
+  fullDayLabel,
   monthGrid,
   monthLabel,
   shiftMonths,
+  startOfWeek,
   toDateString,
+  weekdayOf,
+  weekdayOrder,
+  weekGrid,
   yearMonthOf,
 } from "./calendar";
 
@@ -61,5 +67,85 @@ describe("날짜 이동", () => {
     expect(toDateString(2026, 2, 5)).toBe("2026-02-05");
     expect(yearMonthOf("2026-11-29")).toEqual({ year: 2026, month: 11 });
     expect(monthLabel({ year: 2026, month: 11 })).toBe("2026년 11월");
+  });
+});
+
+describe("주의 시작 요일", () => {
+  // 2026년 12월 1일은 화요일, 6일은 일요일, 7일은 월요일이다
+  it("요일을 구한다", () => {
+    expect(weekdayOf("2026-12-06")).toBe(0);
+    expect(weekdayOf("2026-12-07")).toBe(1);
+    expect(weekdayOf("2026-12-18")).toBe(5);
+  });
+
+  it("주의 첫날을 일요일이나 월요일로 구한다", () => {
+    expect(startOfWeek("2026-12-18")).toBe("2026-12-13");
+    expect(startOfWeek("2026-12-18", 1)).toBe("2026-12-14");
+    // 일요일은 월요일부터 놓은 주의 마지막 날이다
+    expect(startOfWeek("2026-12-06", 1)).toBe("2026-11-30");
+    expect(startOfWeek("2026-12-07", 1)).toBe("2026-12-07");
+    expect(startOfWeek("2026-12-06", 0)).toBe("2026-12-06");
+  });
+
+  it("요일의 순서를 시작 요일부터 놓는다", () => {
+    expect(weekdayOrder()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(weekdayOrder(1)).toEqual([1, 2, 3, 4, 5, 6, 0]);
+  });
+
+  it("월요일부터 놓은 달력은 1일이 있는 주의 월요일부터 6주다", () => {
+    const grid = monthGrid({ year: 2026, month: 12 }, 1);
+    expect(grid).toHaveLength(42);
+    expect(grid[0]).toMatchObject({ date: "2026-11-30", inMonth: false, weekday: 1 });
+    expect(grid[1]).toMatchObject({ date: "2026-12-01", inMonth: true, weekday: 2 });
+    expect(grid[6]).toMatchObject({ date: "2026-12-06", weekday: 0 });
+    expect(grid[41].date).toBe("2027-01-10");
+  });
+
+  it("1일이 일요일인 달은 앞 주의 월요일부터 그린다", () => {
+    // 2026년 11월 1일은 일요일이다
+    const grid = monthGrid({ year: 2026, month: 11 }, 1);
+    expect(grid[0]).toMatchObject({ date: "2026-10-26", inMonth: false });
+    expect(grid[6]).toMatchObject({ date: "2026-11-01", inMonth: true, weekday: 0 });
+  });
+
+  it("한 달의 어느 날이든 그 주는 그 달의 달력 안에 있다", () => {
+    for (let month = 1; month <= 12; month++) {
+      const grid = monthGrid({ year: 2028, month }, 1).map((day) => day.date);
+      const inMonth = monthGrid({ year: 2028, month }, 1).filter((day) => day.inMonth);
+      for (const day of inMonth) {
+        for (const cell of weekGrid(day.date, 1)) expect(grid).toContain(cell.date);
+      }
+    }
+  });
+});
+
+describe("weekGrid", () => {
+  it("날짜가 있는 한 주의 일곱 칸이다", () => {
+    const week = weekGrid("2026-12-18", 1);
+    expect(week.map((day) => day.date)).toEqual([
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+      "2026-12-17",
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+    ]);
+    expect(week.every((day) => day.inMonth)).toBe(true);
+    expect(week[6].weekday).toBe(0);
+  });
+
+  it("해를 넘는 주를 그린다", () => {
+    const week = weekGrid("2026-12-31", 1);
+    expect(week[0].date).toBe("2026-12-28");
+    expect(week[6]).toMatchObject({ date: "2027-01-03", day: 3 });
+  });
+});
+
+describe("dayLabel", () => {
+  it("날짜와 요일을 쓴다", () => {
+    expect(dayLabel("2026-12-18")).toBe("12월 18일 (금)");
+    expect(dayLabel("2027-01-03")).toBe("1월 3일 (일)");
+    expect(fullDayLabel("2026-12-18")).toBe("2026년 12월 18일 (금)");
   });
 });

@@ -12,14 +12,18 @@
     monthGrid,
     monthLabel,
     shiftMonths,
+    startOfWeek,
     yearMonthOf,
+    weekdayOrder,
     WEEKDAY_LABELS,
+    type WeekStart,
     type YearMonth,
   } from "./calendar";
 
   let {
     value,
     today,
+    weekStart = 0,
     onpick,
     onclear,
     oncancel,
@@ -27,8 +31,11 @@
     /** 지금 정해진 마감일이다. 없으면 null이다. */
     value: DateString | null;
     today: DateString;
+    /** 주가 시작하는 요일이다. 캘린더는 월요일부터 놓는다. */
+    weekStart?: WeekStart;
     onpick: (date: DateString) => void;
-    onclear: () => void;
+    /** 정해진 날짜를 지운다. 없으면 삭제 버튼을 보이지 않는다. */
+    onclear?: () => void;
     oncancel: () => void;
   } = $props();
 
@@ -41,7 +48,7 @@
   let direction = 0;
 
   let grid: HTMLElement;
-  const days = $derived(monthGrid(view));
+  const days = $derived(monthGrid(view, weekStart));
 
   /** 키보드로 다른 달의 날짜로 옮기면 그 달을 보여 준다. */
   async function moveFocus(next: DateString): Promise<void> {
@@ -85,8 +92,8 @@
       ArrowRight: () => addDays(focused, 1),
       ArrowUp: () => addDays(focused, -7),
       ArrowDown: () => addDays(focused, 7),
-      Home: () => addDays(focused, -new Date(`${focused}T00:00:00Z`).getUTCDay()),
-      End: () => addDays(focused, 6 - new Date(`${focused}T00:00:00Z`).getUTCDay()),
+      Home: () => startOfWeek(focused, weekStart),
+      End: () => addDays(startOfWeek(focused, weekStart), 6),
       PageUp: () => shiftMonths(focused, event.shiftKey ? -12 : -1),
       PageDown: () => shiftMonths(focused, event.shiftKey ? 12 : 1),
     };
@@ -127,8 +134,8 @@
   </header>
 
   <div class="weekdays" aria-hidden="true">
-    {#each WEEKDAY_LABELS as label, index (label)}
-      <span class:sun={index === 0} class:sat={index === 6}>{label}</span>
+    {#each weekdayOrder(weekStart) as weekday (weekday)}
+      <span class:sun={weekday === 0} class:sat={weekday === 6}>{WEEKDAY_LABELS[weekday]}</span>
     {/each}
   </div>
 
@@ -159,7 +166,7 @@
   <footer>
     <button type="button" class="link" onclick={() => onpick(today)}>오늘</button>
     <div class="actions">
-      {#if value !== null}
+      {#if value !== null && onclear}
         <button type="button" class="link danger" onclick={onclear}>삭제</button>
       {/if}
       <button type="button" class="link" onclick={oncancel}>취소</button>
