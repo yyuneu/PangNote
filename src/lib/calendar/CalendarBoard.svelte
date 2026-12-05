@@ -30,6 +30,7 @@
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import { CalendarData } from "./calendarData.svelte";
+  import DayLegend from "./DayLegend.svelte";
   import DayList from "./DayList.svelte";
   import EventDialog from "./EventDialog.svelte";
   import { chipLayout, dayItemsOf, daySummary, itemKey, itemName, type DialogTarget } from "./items";
@@ -320,6 +321,8 @@
     </div>
   {/key}
 
+  <div class="panel-legend"><DayLegend /></div>
+
   <!-- 고른 날에 바로 더한다. 할 일은 메모에, 일정은 캘린더에 저장된다. -->
   <div class="quick">
     <Segmented
@@ -480,6 +483,9 @@
       </section>
     {:else}
       <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 Todo와 일정`} in:fadeIn>
+        {#if agenda.length > 0}
+          <div class="agenda-legend"><DayLegend /></div>
+        {/if}
         {#each agenda as cell (cell.date)}
           <div class="agenda-day" class:picked={cell.date === selected}>
             <button type="button" class="agenda-date" class:sun={cell.weekday === 0} onclick={() => select(cell.date)}>
@@ -1038,6 +1044,22 @@
     flex-direction: column;
     min-height: 0;
     padding: 0 8px 6px;
+  }
+
+  /* 범례는 목록과 입력 줄 사이의 오른쪽 끝에 작게 놓는다. */
+  .panel-legend,
+  .agenda-legend {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+  }
+
+  .panel-legend {
+    padding: 0 16px 6px;
+  }
+
+  .agenda-legend {
+    padding: 0 6px 4px;
   }
 
   .quick {
