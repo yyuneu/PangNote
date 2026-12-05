@@ -187,6 +187,7 @@ pub fn run() {
 /// 한 시간마다 마지막 백업이 하루보다 오래되었는지 확인하고, 그럴 때만 백업한다. 앱을 시작한 직후에는
 /// 시작을 느리게 하지 않도록 잠시 기다린다. 백업에 실패하면 다음 확인 때 다시 시도한다.
 /// 지운 메모의 정리는 백업 확인 뒤에 한다. 같은 확인에서 백업했다면 그 백업에 정리 전의 내용이 들어 있다.
+/// 백업을 만들지 못했거나 마지막 백업을 확인하지 못한 때에는 정리하지 않는다.
 fn start_backup_schedule(app: AppHandle) {
     let _ = std::thread::Builder::new()
         .name("pangnote-backup".into())
@@ -194,14 +195,20 @@ fn start_backup_schedule(app: AppHandle) {
             std::thread::sleep(BACKUP_FIRST_CHECK);
             loop {
                 if let Some(storage) = app.try_state::<Storage>() {
-                    let due = storage
-                        .since_last_backup()
+                    let since = storage.since_last_backup();
+                    let due = since
+                        .as_ref()
                         .is_ok_and(|since| since.is_none_or(|elapsed| elapsed >= BACKUP_INTERVAL));
-                    if due {
-                        let _ = tauri::async_runtime::block_on(storage.create_backup());
-                    }
-                    let purged = tauri::async_runtime::block_on(storage.purge_expired_notes());
-                    if purged.is_ok_and(|count| count > 0) {
+                    // 정리 전의 내용이 담긴 하루 안의 백업이 있을 때만 지운다.
+                    let backed_up = if due {
+                        tauri::async_runtime::block_on(storage.create_backup()).is_ok()
+                    } else {
+                        since.is_ok()
+                    };
+                    let purged = backed_up
+                        && tauri::async_runtime::block_on(storage.purge_expired_notes())
+                            .is_ok_and(|count| count > 0);
+                    if purged {
                         // 지운 메모에 연결되어 있던 일정은 연결만 끊긴다.
                         commands::notify_calendar(&app);
                     }
