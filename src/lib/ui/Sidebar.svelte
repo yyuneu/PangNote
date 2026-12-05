@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Calculator from "@lucide/svelte/icons/calculator";
   import Calendar from "@lucide/svelte/icons/calendar";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
@@ -27,6 +28,7 @@
     onnew,
     onhelp,
     onsettings,
+    onseneca,
     oncreatefolder,
     onrenamefolder,
     oncolorfolder,
@@ -41,6 +43,8 @@
     onnew: () => void;
     onhelp: () => void;
     onsettings: () => void;
+    /** 세네카 계산기 창을 연다. */
+    onseneca: () => void;
     oncreatefolder: (name: string, color: NoteColor) => Promise<void>;
     onrenamefolder: (id: string, name: string) => Promise<void>;
     oncolorfolder: (id: string, color: NoteColor) => Promise<void>;
@@ -297,6 +301,9 @@
         <Settings size={18} />
         <span class="label">설정</span>
       </span>
+    </button>
+    <button type="button" class="pn-icon-button" aria-label="세네카 계산기" title="세네카 계산기 (책등 두께)" onclick={onseneca}>
+      <Calculator size={18} />
     </button>
     <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" title="사용법 (F1)" onclick={onhelp}>
       <CircleQuestionMark size={18} />

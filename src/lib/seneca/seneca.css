@@ -1,0 +1,257 @@
+/*
+ * 세네카 계산기의 화면이 함께 쓰는 모양이다. 계산기 창과 그 안의 판(용지 선택, 기록, 프리셋, 색상)이 같은 칸과 목록을 쓴다.
+ * 색은 모두 테마 변수에서 온다. 창에 따로 정한 색도 같은 변수로 내려오므로 여기에서는 색을 직접 쓰지 않는다.
+ */
+
+/* 글자나 수를 넣는 칸이다. 단위는 칸 안의 오른쪽에 놓인다. */
+.sn-field {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--pn-border);
+  border-radius: 10px;
+  background: var(--pn-surface);
+  color: var(--pn-text);
+  transition:
+    border-color 160ms var(--pn-ease-soft),
+    box-shadow 160ms var(--pn-ease-soft),
+    background-color 160ms var(--pn-ease-soft);
+}
+
+.sn-field:hover {
+  border-color: var(--pn-accent-line);
+}
+
+.sn-field:focus-within {
+  border-color: var(--pn-accent);
+  box-shadow: 0 0 0 3px var(--pn-accent-soft);
+}
+
+.sn-field.invalid {
+  border-color: var(--pn-danger);
+  background: color-mix(in srgb, var(--pn-danger) 7%, var(--pn-surface));
+}
+
+.sn-field.invalid:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pn-danger) 18%, transparent);
+}
+
+.sn-field > input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.sn-field > input::placeholder {
+  color: var(--pn-text-done);
+  font-weight: 500;
+}
+
+.sn-field > .sn-unit {
+  flex: none;
+  margin-left: 6px;
+  color: var(--pn-text-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* 칸의 이름이다. */
+.sn-label {
+  color: var(--pn-text);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sn-hint {
+  margin: 0;
+  color: var(--pn-text-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* 값을 채워야 계산할 수 있을 때의 안내다. 오류는 아니다. */
+.sn-hint.warn {
+  color: var(--pn-warning);
+}
+
+.sn-error {
+  margin: 0;
+  color: var(--pn-danger);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* 작은 꼬리표다. 분류, 기본값, 직접 입력을 알린다. */
+.sn-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--pn-accent-soft);
+  color: var(--pn-accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sn-tag.quiet {
+  background: color-mix(in srgb, var(--pn-text) 8%, transparent);
+  color: var(--pn-text-subtle);
+}
+
+.sn-tag.warn {
+  background: var(--pn-warning-soft);
+  color: var(--pn-warning);
+}
+
+/* 글자 크기의 작은 단추다. 줄 안에서 쓰는 동작이다. */
+.sn-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pn-accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms var(--pn-ease-soft);
+}
+
+.sn-link:hover:not(:disabled) {
+  background: var(--pn-hover);
+}
+
+.sn-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 판 안의 목록이다. 한 줄에 이름과 보조 설명, 오른쪽에 동작을 둔다. */
+.sn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 12px;
+  transition: background-color 160ms var(--pn-ease-soft);
+}
+
+.sn-row:hover,
+.sn-row:focus-within {
+  background: var(--pn-hover);
+}
+
+.sn-row[aria-current="true"] {
+  background: var(--pn-accent-soft);
+}
+
+/* 줄 전체를 누르는 단추다. 줄의 동작 단추와 겹치지 않게 내용만 감싼다. */
+.sn-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sn-row-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-row-sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--pn-text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-empty {
+  margin: 0;
+  padding: 28px 12px;
+  color: var(--pn-text-subtle);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+/* 판 안의 입력 묶음이다. 이름과 칸을 한 줄에 둔다. */
+.sn-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--pn-border);
+  border-radius: 14px;
+  background: var(--pn-surface);
+}
+
+.sn-form-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.sn-form-row > .sn-field {
+  width: 100%;
+}
+
+.sn-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sn-section-title {
+  margin: 0;
+  color: var(--pn-text-subtle);
+  font-size: 12px;
+  font-weight: 700;
+}

@@ -1,0 +1,1258 @@
+<script lang="ts">
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import Building2 from "@lucide/svelte/icons/building-2";
+  import Check from "@lucide/svelte/icons/check";
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
+  import Copy from "@lucide/svelte/icons/copy";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
+  import Files from "@lucide/svelte/icons/files";
+  import History from "@lucide/svelte/icons/history";
+  import Info from "@lucide/svelte/icons/info";
+  import Layers from "@lucide/svelte/icons/layers";
+  import Minus from "@lucide/svelte/icons/minus";
+  import NotebookPen from "@lucide/svelte/icons/notebook-pen";
+  import Palette from "@lucide/svelte/icons/palette";
+  import Pin from "@lucide/svelte/icons/pin";
+  import Plus from "@lucide/svelte/icons/plus";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import Save from "@lucide/svelte/icons/save";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import X from "@lucide/svelte/icons/x";
+  import { onMount } from "svelte";
+
+  import {
+    addNoteText,
+    markWidgetWindowClosed,
+    saveWidgetWindowGeometry,
+    setWidgetWindowPinned,
+    widgetWindowState,
+  } from "../ipc/calendar";
+  import {
+    describeError,
+    getSetting,
+    getTaskbarPolicy,
+    openNoteWindow,
+    setSetting,
+    type TaskbarPolicy,
+  } from "../ipc/notes";
+  import type { CustomPaper, HistoryEntry, PrinterPreset } from "../ipc/seneca";
+  import { enter } from "../motion/enter";
+  import { expand, fadeIn, popIn, popOut, springPop } from "../motion/transitions";
+  import AppearanceSheet from "../seneca/AppearanceSheet.svelte";
+  import {
+    DEFAULT_SENECA_APPEARANCE,
+    parseSenecaAppearance,
+    SENECA_WIDGET_KEY,
+    senecaStyle,
+    serializeSenecaAppearance,
+    type SenecaAppearance,
+  } from "../seneca/appearance";
+  import CoverSection from "../seneca/CoverSection.svelte";
+  import { formatMm, formatUm, type IssueReason, type PrintMode } from "../seneca/engine";
+  import HelpSheet from "../seneca/HelpSheet.svelte";
+  import HistorySheet from "../seneca/HistorySheet.svelte";
+  import MemoSheet from "../seneca/MemoSheet.svelte";
+  import NumberField from "../seneca/NumberField.svelte";
+  import PaperFields from "../seneca/PaperFields.svelte";
+  import PaperManagerSheet from "../seneca/PaperManagerSheet.svelte";
+  import PaperPicker from "../seneca/PaperPicker.svelte";
+  import PresetSheet from "../seneca/PresetSheet.svelte";
+  import "../seneca/seneca.css";
+  import { SenecaData } from "../seneca/senecaData.svelte";
+  import SenecaIcon from "../seneca/SenecaIcon.svelte";
+  import {
+    activeGroups,
+    applyPick,
+    compute,
+    customPaperId,
+    defaultState,
+    emptyGroup,
+    makeSnapshot,
+    MAX_GROUPS,
+    parseState,
+    readSnapshot,
+    reportLines,
+    restoreThickness,
+    serializeState,
+    STATE_KEY,
+    type CalcState,
+    type CoverState,
+    type GroupState,
+    type PaperPick,
+  } from "../seneca/state";
+  import { resolveAppShortcut } from "../shortcuts";
+  import { setIconPolicy } from "../theme/icons";
+  import { currentTheme } from "../theme/store";
+  import ConfirmDialog from "../ui/ConfirmDialog.svelte";
+  import { dragRegion } from "../ui/dragRegion";
+  import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import Segmented from "../ui/Segmented.svelte";
+  import Toast from "../ui/Toast.svelte";
+  import Toggle from "../ui/Toggle.svelte";
+  import { revealWhenReady } from "./reveal";
+
+  /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. 메모 창과 같다. */
+  const GEOMETRY_SAVE_DELAY = 600;
+  /** 입력이나 모양을 바꾼 뒤 저장하기까지 기다리는 시간이다. 글자를 치는 동안의 값은 저장하지 않는다. */
+  const SAVE_DELAY = 500;
+  const TOAST_DURATION = 4200;
+
+  const MODES = [
+    { value: "double", label: "양면 인쇄" },
+    { value: "single", label: "단면 인쇄" },
+  ] as const;
+  const UNITS = [
+    { value: "pages", label: "쪽수" },
+    { value: "sheets", label: "장수" },
+  ] as const;
+
+  const appWindow = getCurrentWindow();
+  // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 계산기가 불투명도와 함께 칠한다.
+  document.documentElement.dataset.window = "widget";
+
+  const data = new SenecaData();
+
+  let calc = $state.raw<CalcState>(defaultState());
+  let appearance = $state.raw<SenecaAppearance>({ ...DEFAULT_SENECA_APPEARANCE });
+  /** 다른 창 위에 항상 표시하는지 여부다. */
+  let pinned = $state(false);
+  /** 작업 표시줄에 단추가 있는지다. 없으면 최소화한 창을 다시 찾을 곳이 없어 최소화 단추를 두지 않는다. */
+  let inTaskbar = $state(true);
+  let menuOpen = $state(false);
+  let pinButton = $state<HTMLButtonElement | null>(null);
+  let error = $state<string | null>(null);
+  /** 방금 복사한 것이다. 그 단추의 아이콘을 잠깐 체크로 바꾼다. */
+  let copied = $state<"spine" | "report" | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 메모에 넣는 중인지다. */
+  let adding = $state(false);
+
+  /** 창을 덮는 판이다. 열 때만 그린다. */
+  type SheetState =
+    | { type: "picker"; group: number }
+    /** `from`은 용지 선택에서 넘어왔을 때 돌아갈 묶음이다. */
+    | { type: "papers"; from: number | null }
+    | { type: "history" }
+    | { type: "presets" }
+    | { type: "appearance" }
+    | { type: "help" }
+    | { type: "memo"; lines: string[] };
+  let sheet = $state.raw<SheetState | null>(null);
+
+  interface ToastState {
+    id: number;
+    message: string;
+    actionLabel?: string;
+    onaction?: () => void;
+  }
+  let toast = $state.raw<ToastState | null>(null);
+  let toastId = 0;
+
+  interface Confirm {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  }
+  let confirm = $state.raw<Confirm | null>(null);
+
+  /** 저장된 입력과 모양을 읽었는지 여부다. 읽기 전에는 저장하지 않는다. */
+  let ready = false;
+  /** 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다. */
+  let savedCalc = "";
+  let savedAppearance = serializeSenecaAppearance(DEFAULT_SENECA_APPEARANCE);
+  let calcTimer: ReturnType<typeof setTimeout> | undefined;
+  let appearanceTimer: ReturnType<typeof setTimeout> | undefined;
+  let geometryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const tokens = $derived(senecaStyle(appearance));
+  const computed = $derived(compute(calc));
+  const spine = $derived(computed.spine);
+  const result = $derived(spine.ok ? spine.result : null);
+  const groups = $derived(activeGroups(calc));
+  const first = $derived(calc.groups[0]);
+
+  /** 묶음의 칸이 잘못된 까닭이다. 잘못되지 않았으면 `null`이다. */
+  function groupIssue(index: number, field: "count" | "thickness"): IssueReason | null {
+    if (spine.ok) return null;
+    for (const issue of spine.issues) {
+      if (issue.field === field && issue.group === index) return issue.reason;
+    }
+    return null;
+  }
+
+  const allowanceIssue = $derived.by<IssueReason | null>(() => {
+    if (spine.ok) return null;
+    for (const issue of spine.issues) if (issue.field === "allowance") return issue.reason;
+    return null;
+  });
+
+  /** 결과를 내지 못한 까닭을 한 줄로 알린다. 가장 먼저 채워야 하는 칸부터 알린다. */
+  const problem = $derived.by(() => {
+    if (spine.ok) return null;
+    const issue = spine.issues[0];
+    const where = groups.length > 1 && "group" in issue ? `내지 ${issue.group + 1}의 ` : "";
+    if (issue.field === "count") {
+      const unit = groups[issue.group]?.unit === "sheets" ? "장수" : "페이지 수";
+      if (issue.reason === "empty") return `${where}${unit}를 입력하면 책등 두께가 나와요.`;
+      if (issue.reason === "tooLarge") return `${where}${unit}가 너무 커요.`;
+      return `${where}${unit}는 1 이상의 정수로 입력해 주세요.`;
+    }
+    if (issue.field === "thickness") {
+      if (issue.reason === "empty") return `${where}용지 1장 두께를 입력해 주세요.`;
+      if (issue.reason === "tooLarge") return `${where}용지 두께가 너무 커요. μm 단위인지 확인해 주세요.`;
+      return `${where}용지 두께는 0보다 큰 숫자로 입력해 주세요.`;
+    }
+    if (issue.field === "allowance") {
+      if (issue.reason === "empty") return "제본 보정을 입력해 주세요. 없으면 0이에요.";
+      if (issue.reason === "tooLarge") return "제본 보정이 너무 커요.";
+      return "제본 보정은 0 이상의 숫자로 입력해 주세요.";
+    }
+    return "내지를 하나 이상 넣어 주세요.";
+  });
+
+  /** 칸에 잘못된 표시를 하는지다. 아직 비워 둔 칸은 표시하지 않는다. */
+  function marked(reason: IssueReason | null): boolean {
+    return reason !== null && reason !== "empty";
+  }
+
+  // 입력이 바뀌면 잠시 뒤에 저장한다. 다음에 열면 마지막 입력으로 시작한다.
+  $effect(() => {
+    const json = serializeState(calc);
+    clearTimeout(calcTimer);
+    if (!ready || json === savedCalc) return;
+    calcTimer = setTimeout(() => void persistCalc(json), SAVE_DELAY);
+  });
+
+  // 색과 투명도가 바뀌면 잠시 뒤에 저장한다.
+  $effect(() => {
+    const json = serializeSenecaAppearance(appearance);
+    clearTimeout(appearanceTimer);
+    if (!ready || json === savedAppearance) return;
+    appearanceTimer = setTimeout(() => void persistAppearance(json), SAVE_DELAY);
+  });
+
+  async function persistCalc(json: string): Promise<void> {
+    try {
+      await setSetting(STATE_KEY, json);
+      savedCalc = json;
+    } catch (cause) {
+      error = describeError(cause);
+    }
+  }
+
+  async function persistAppearance(json: string): Promise<void> {
+    try {
+      await setSetting(SENECA_WIDGET_KEY, json);
+      savedAppearance = json;
+    } catch (cause) {
+      error = describeError(cause);
+    }
+  }
+
+  /** 기다리는 중인 저장을 바로 마친다. */
+  async function flush(): Promise<void> {
+    clearTimeout(calcTimer);
+    clearTimeout(appearanceTimer);
+    if (!ready) return;
+    const calcJson = serializeState(calc);
+    if (calcJson !== savedCalc) await persistCalc(calcJson);
+    const appearanceJson = serializeSenecaAppearance(appearance);
+    if (appearanceJson !== savedAppearance) await persistAppearance(appearanceJson);
+  }
+
+  /** 저장소를 부르는 동작이다. 실패하면 창 위쪽에 까닭을 보이고 `false`를 돌려준다. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await action();
+      error = null;
+      return true;
+    } catch (cause) {
+      error = describeError(cause);
+      return false;
+    }
+  }
+
+  function notify(message: string, actionLabel?: string, onaction?: () => void): void {
+    toast = { id: ++toastId, message, actionLabel, onaction };
+  }
+
+  /** 묶음 하나를 바꾼다. 용지나 평량이 바뀌었으면 최근에 쓴 용지로 기록한다. */
+  function setGroup(index: number, next: GroupState): void {
+    const before = calc.groups[index];
+    calc = { ...calc, groups: calc.groups.map((group, at) => (at === index ? next : group)) };
+    if (next.paper !== null && (next.paper !== before.paper || next.gsm !== before.gsm)) {
+      // 기록하지 못해도 계산에는 지장이 없으므로 알리지 않는다.
+      void data.touchRecent({ paper: next.paper, gsm: next.gsm ?? 0 }).catch(() => {});
+    }
+  }
+
+  function setCover(cover: CoverState): void {
+    calc = { ...calc, cover };
+  }
+
+  /** 혼합 내지를 켜고 끈다. 처음 켜면 둘째 묶음을 하나 놓는다. 끄더라도 넣어 둔 묶음은 남는다. */
+  function setMixed(mixed: boolean): void {
+    const groups = mixed && calc.groups.length === 1 ? [...calc.groups, newGroup()] : calc.groups;
+    calc = { ...calc, mixed, groups };
+  }
+
+  /** 더하는 묶음은 첫 묶음의 인쇄 방식을 따르고 용지는 비워 둔다. */
+  function newGroup(): GroupState {
+    return { ...emptyGroup(), mode: first.mode };
+  }
+
+  function addGroup(): void {
+    if (calc.groups.length >= MAX_GROUPS) return;
+    calc = { ...calc, groups: [...calc.groups, newGroup()] };
+  }
+
+  function removeGroup(index: number): void {
+    const groups = calc.groups.filter((_, at) => at !== index);
+    calc = { ...calc, groups, mixed: groups.length > 1 };
+  }
+
+  function pick(index: number, choice: PaperPick): void {
+    setGroup(index, applyPick(calc.groups[index], choice));
+    sheet = null;
+  }
+
+  async function copy(text: string, message: string, mark: "spine" | "report" | null = null): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(message);
+      if (mark) {
+        copied = mark;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => (copied = null), 1600);
+      }
+    } catch {
+      notify("복사하지 못했어요.");
+    }
+  }
+
+  function copyReport(): void {
+    const lines = reportLines(calc, data.papers);
+    if (lines) void copy(lines.join("\n"), "계산 내역을 복사했어요.", "report");
+  }
+
+  function openMemo(lines: string[] | null): void {
+    if (lines) sheet = { type: "memo", lines };
+  }
+
+  async function addToMemo(noteId: string | null, lines: string[]): Promise<void> {
+    if (adding) return;
+    adding = true;
+    try {
+      const patch = await addNoteText(noteId, lines);
+      error = null;
+      sheet = null;
+      notify("메모에 추가했어요.", "메모 열기", () => {
+        toast = null;
+        void run(() => openNoteWindow(patch.noteId));
+      });
+    } catch (cause) {
+      error = describeError(cause);
+    } finally {
+      adding = false;
+    }
+  }
+
+  async function saveHistory(): Promise<void> {
+    const snapshot = makeSnapshot(calc);
+    if (!snapshot) {
+      notify("계산을 마친 뒤에 저장할 수 있어요.");
+      return;
+    }
+    if (await run(() => data.addHistory(snapshot))) {
+      notify("계산 기록에 저장했어요.", "기록 보기", () => {
+        toast = null;
+        sheet = { type: "history" };
+      });
+    }
+  }
+
+  /** 입력을 통째로 바꾼다. 바꾸기 전의 입력으로 되돌릴 수 있게 한다. */
+  function replaceCalc(next: CalcState, message: string): void {
+    const before = calc;
+    calc = next;
+    notify(message, "되돌리기", () => {
+      calc = before;
+      toast = null;
+    });
+  }
+
+  function loadHistory(entry: HistoryEntry): void {
+    const loaded = readSnapshot(entry.snapshot);
+    if (!loaded) {
+      notify("이 기록은 읽을 수 없어요.");
+      return;
+    }
+    sheet = null;
+    replaceCalc(loaded, "기록을 불러왔어요.");
+  }
+
+  function historyLines(entry: HistoryEntry): string[] | null {
+    const loaded = readSnapshot(entry.snapshot);
+    const lines = loaded ? reportLines(loaded, data.papers) : null;
+    if (!lines) notify("이 기록은 읽을 수 없어요.");
+    return lines;
+  }
+
+  function applyPreset(preset: PrinterPreset): void {
+    sheet = null;
+    replaceCalc(
+      { ...calc, allowance: formatUm(preset.allowanceMm), cover: { ...calc.cover, bleed: formatUm(preset.bleedMm) } },
+      `${preset.name} 프리셋을 적용했어요.`,
+    );
+  }
+
+  /** 사용자 용지를 고친 뒤에 그 용지를 쓰는 묶음의 이름과 평량을 맞춘다. 직접 넣은 두께는 그대로 둔다. */
+  function syncCustomPaper(paper: CustomPaper): void {
+    const key = `custom:${paper.id}`;
+    if (!calc.groups.some((group) => group.paper === key)) return;
+    calc = {
+      ...calc,
+      groups: calc.groups.map((group) => {
+        if (group.paper !== key) return group;
+        const renamed = { ...group, name: paper.name, gsm: paper.gsm };
+        return group.source === "user" ? renamed : restoreThickness(renamed, [paper]);
+      }),
+    };
+  }
+
+  /** 지운 사용자 용지를 쓰던 묶음은 용지만 비우고 넣어 둔 두께는 직접 넣은 값으로 남긴다. */
+  function dropCustomPaper(id: string): void {
+    if (!calc.groups.some((group) => customPaperId(group.paper) === id)) return;
+    calc = {
+      ...calc,
+      groups: calc.groups.map((group) => (customPaperId(group.paper) === id ? applyPick(group, { kind: "none" }) : group)),
+    };
+  }
+
+  async function togglePin(): Promise<void> {
+    const next = !pinned;
+    if (await run(() => setWidgetWindowPinned(next))) {
+      pinned = next;
+      // 고정하면 핀이 통통 튄다.
+      if (next) springPop(pinButton?.querySelector("svg"), 0.4);
+    }
+  }
+
+  function scheduleGeometrySave(): void {
+    clearTimeout(geometryTimer);
+    geometryTimer = setTimeout(() => {
+      // 위치 저장의 실패는 알리지 않는다. 다음 이동 때 다시 저장한다.
+      void saveWidgetWindowGeometry().catch(() => {});
+    }, GEOMETRY_SAVE_DELAY);
+  }
+
+  /** 사용자가 창을 닫을 때 입력과 모양과 마지막 위치를 저장하고 다음 실행 때 다시 열지 않도록 기록한다. */
+  async function beforeClose(): Promise<void> {
+    clearTimeout(geometryTimer);
+    await flush();
+    await saveWidgetWindowGeometry().catch(() => {});
+    await markWidgetWindowClosed().catch(() => {});
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    const action = resolveAppShortcut(event);
+    if (action === null) return;
+    // 편집기가 없는 창이다. 웹뷰의 기본 동작(인쇄, 페이지 저장)이 나오지 않게 막는다.
+    event.preventDefault();
+    if (event.repeat || confirm !== null) return;
+    if (action === "close-window") void appWindow.close();
+    else if (action === "help") sheet = sheet?.type === "help" ? null : { type: "help" };
+    else if (action === "save") void saveHistory();
+  }
+
+  onMount(() => {
+    let disposed = false;
+    const stops: (() => void)[] = [];
+    function keep(registration: Promise<() => void>): void {
+      void registration
+        .then((stop) => {
+          if (disposed) stop();
+          else stops.push(stop);
+        })
+        .catch(() => {});
+    }
+
+    const loaded = Promise.allSettled([
+      getSetting(STATE_KEY).then((value) => {
+        if (disposed) return;
+        calc = parseState(value);
+        savedCalc = value === null ? "" : serializeState(calc);
+      }),
+      getSetting(SENECA_WIDGET_KEY).then((value) => {
+        if (disposed) return;
+        appearance = parseSenecaAppearance(value);
+        savedAppearance = serializeSenecaAppearance(appearance);
+      }),
+      widgetWindowState().then((state) => {
+        if (!disposed) pinned = state.pinned;
+      }),
+      data.load().catch((cause) => {
+        if (!disposed) error = describeError(cause);
+      }),
+    ]).then(() => {
+      ready = true;
+    });
+
+    keep(appWindow.onMoved(scheduleGeometrySave));
+    keep(appWindow.onResized(scheduleGeometrySave));
+    keep(appWindow.onCloseRequested(beforeClose));
+    // 백업으로 되돌리면 저장된 입력과 기록이 모두 바뀐다. 화면을 다시 불러온다.
+    keep(listen("data-restored", () => location.reload()));
+    // 작업 표시줄 설정에 따라 큰 아이콘과 최소화 단추가 달라진다. 설정을 바꾸면 다시 맞춘다.
+    void getTaskbarPolicy()
+      .then((policy) => {
+        if (disposed) return;
+        inTaskbar = policy.seneca;
+        return setIconPolicy(policy, currentTheme());
+      })
+      .catch(() => {});
+    keep(
+      listen<TaskbarPolicy>("taskbar-policy-changed", (event) => {
+        inTaskbar = event.payload.seneca;
+        void setIconPolicy(event.payload, currentTheme()).catch(() => {});
+      }),
+    );
+    window.addEventListener("keydown", onKeydown);
+    void revealWhenReady(loaded);
+
+    return () => {
+      disposed = true;
+      clearTimeout(geometryTimer);
+      clearTimeout(calcTimer);
+      clearTimeout(appearanceTimer);
+      clearTimeout(copiedTimer);
+      window.removeEventListener("keydown", onKeydown);
+      for (const stop of stops) stop();
+    };
+  });
+</script>
+
+{#snippet countRow(group: GroupState, index: number)}
+  {@const issue = groupIssue(index, "count")}
+  <NumberField
+    value={group.count}
+    label={group.unit === "sheets" ? "내지 장수" : "내지 페이지 수"}
+    unit={group.unit === "sheets" ? "장" : "쪽"}
+    width={112}
+    step={group.unit === "sheets" ? 1 : 2}
+    invalid={marked(issue)}
+    oninput={(text) => setGroup(index, { ...group, count: text })}
+  />
+{/snippet}
+
+<!--
+  바탕화면에 띄워 두는 세네카(책등 두께) 계산기다. 입력을 바꾸면 결과가 바로 바뀌고, 계산하는 동안에는 저장소를 부르지 않는다.
+  버튼과 입력 칸이 아닌 곳은 어디든 끌어 창을 옮긴다.
+-->
+<div class="widget" style={tokens} style:opacity={appearance.opacity / 100} use:dragRegion>
+  <header class="bar">
+    <SenecaIcon size={28} />
+    <h1>세네카 계산기</h1>
+    <div class="tools">
+      <button
+        type="button"
+        class="pn-icon-button"
+        bind:this={pinButton}
+        aria-label="항상 위에 고정"
+        aria-pressed={pinned}
+        title={pinned ? "고정 해제" : "항상 위에 고정"}
+        onclick={togglePin}
+      >
+        <Pin size={16} fill={pinned ? "currentColor" : "none"} />
+      </button>
+      <div class="more">
+        <button
+          type="button"
+          class="pn-icon-button"
+          aria-label="더보기"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title="더보기"
+          onclick={() => (menuOpen = !menuOpen)}
+        >
+          <Ellipsis size={18} />
+        </button>
+        <PopoverMenu bind:open={menuOpen} label="더보기">
+          <button type="button" class="menu-item" role="menuitem" onclick={() => void saveHistory()}>
+            <Save size={16} /> 계산 기록 저장
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "history" })}>
+            <History size={16} /> 계산 기록
+          </button>
+          <div class="menu-separator"></div>
+          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "papers", from: null })}>
+            <Files size={16} /> 용지 관리
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "presets" })}>
+            <Building2 size={16} /> 인쇄소별 프리셋
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "appearance" })}>
+            <Palette size={16} /> 위젯 색상과 투명도
+          </button>
+          <div class="menu-separator"></div>
+          <button
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            onclick={() => replaceCalc(defaultState(), "계산을 초기화했어요.")}
+          >
+            <RotateCcw size={16} /> 계산 초기화
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "help" })}>
+            <CircleQuestionMark size={16} /> 사용법
+          </button>
+        </PopoverMenu>
+      </div>
+      {#if inTaskbar}
+        <button type="button" class="pn-icon-button" aria-label="최소화" title="최소화" onclick={() => void appWindow.minimize()}>
+          <Minus size={16} />
+        </button>
+      {/if}
+      <button type="button" class="pn-icon-button close" aria-label="닫기" title="닫기" onclick={() => void appWindow.close()}>
+        <X size={16} />
+      </button>
+    </div>
+  </header>
+
+  {#if error}
+    <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
+  {/if}
+
+  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
+  <div class="body" inert={sheet !== null}>
+    <section class="result" aria-live="polite" use:enter={{ index: 0 }}>
+      <div class="result-head">
+        <span class="result-label">예상 책등 두께</span>
+        <button
+          type="button"
+          class="pn-icon-button info"
+          aria-label="계산 방법 보기"
+          title="계산 방법 보기"
+          onclick={() => (sheet = { type: "help" })}
+        >
+          <Info size={15} />
+        </button>
+        <button
+          type="button"
+          class="pn-button copy"
+          disabled={result === null}
+          title="책등 두께의 숫자만 복사해요"
+          onclick={() => result && void copy(formatMm(result.spineMm), `${formatMm(result.spineMm)}을 복사했어요.`, "spine")}
+        >
+          {#if copied === "spine"}
+            <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
+          {:else}
+            <span class="copy-icon"><Copy size={15} /></span>
+          {/if}
+          복사
+        </button>
+      </div>
+      <p class="value" class:empty={result === null}>
+        <strong>{result ? formatMm(result.spineMm) : "–"}</strong>
+        <span>mm</span>
+      </p>
+      {#if result}
+        <p class="chips">
+          <span class="chip">내지 {formatMm(result.interiorMm)} mm</span>
+          <span class="plus" aria-hidden="true">+</span>
+          <span class="chip">제본 보정 {formatMm(result.allowanceMm)} mm</span>
+        </p>
+      {:else}
+        <p class="chips problem">{problem}</p>
+      {/if}
+    </section>
+
+    <section class="block" use:enter={{ index: 1 }}>
+      <div class="block-head">
+        <span class="sn-label">{calc.mixed ? "용지 · 내지 1" : "용지"}</span>
+        <label class="mixed">
+          <span class="sn-hint">혼합 내지</span>
+          <Toggle checked={calc.mixed} label="혼합 내지" onchange={setMixed} />
+        </label>
+      </div>
+      <PaperFields
+        group={first}
+        papers={data.papers}
+        favorite={first.paper !== null && data.isFavorite({ paper: first.paper, gsm: first.gsm ?? 0 })}
+        issue={groupIssue(0, "thickness")}
+        onchange={(next) => setGroup(0, next)}
+        onpick={() => (sheet = { type: "picker", group: 0 })}
+        onfavorite={(next) =>
+          first.paper !== null && void run(() => data.setFavorite({ paper: first.paper as string, gsm: first.gsm ?? 0 }, next))}
+      />
+    </section>
+
+    <section class="block" use:enter={{ index: 2 }}>
+      <div class="line">
+        <span class="sn-label grow">인쇄 방식</span>
+        <Segmented
+          options={MODES}
+          value={first.mode}
+          label="인쇄 방식"
+          size="sm"
+          disabled={first.unit === "sheets"}
+          onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
+        />
+      </div>
+      <div class="line">
+        {#if calc.mixed}
+          <Segmented
+            options={UNITS}
+            value={first.unit}
+            label="수량을 세는 단위"
+            size="sm"
+            onchange={(unit) => setGroup(0, { ...first, unit })}
+          />
+          <span class="grow"></span>
+        {:else}
+          <span class="sn-label grow">내지 페이지 수</span>
+        {/if}
+        {@render countRow(first, 0)}
+      </div>
+      <div class="line">
+        <span class="sn-label grow">표지·제본 보정</span>
+        <NumberField
+          value={calc.allowance}
+          label="표지·제본 보정"
+          unit="mm"
+          width={112}
+          step={0.1}
+          invalid={marked(allowanceIssue)}
+          oninput={(text) => (calc = { ...calc, allowance: text })}
+        />
+      </div>
+      <p class="sn-hint">
+        {#if result}
+          내지 {result.sheets}장 기준{groups.length === 1 && first.unit === "pages"
+            ? ` (${first.mode === "double" ? "양면" : "단면"})`
+            : ""} · 보정은 인쇄소가 책등에 더하라고 한 여유예요.
+        {:else}
+          보정은 인쇄소가 책등에 더하라고 한 여유예요. 없으면 0으로 둬요.
+        {/if}
+      </p>
+    </section>
+
+    {#if calc.mixed}
+      <section class="groups" aria-label="혼합 내지" transition:expand={{ duration: 280 }}>
+        {#each calc.groups as group, index (index)}
+          {#if index > 0}
+            {@const part = result?.groups[index]}
+            <div class="group">
+              <div class="block-head">
+                <span class="sn-label"><Layers size={15} /> 내지 {index + 1}</span>
+                {#if part}<span class="sn-hint" in:fadeIn>{part.sheets}장 · {formatMm(part.thicknessMm)} mm</span>{/if}
+                <button
+                  type="button"
+                  class="pn-icon-button small"
+                  aria-label={`내지 ${index + 1} 지우기`}
+                  title="이 내지 지우기"
+                  onclick={() => removeGroup(index)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+              <PaperFields
+                {group}
+                papers={data.papers}
+                favorite={group.paper !== null && data.isFavorite({ paper: group.paper, gsm: group.gsm ?? 0 })}
+                issue={groupIssue(index, "thickness")}
+                onchange={(next) => setGroup(index, next)}
+                onpick={() => (sheet = { type: "picker", group: index })}
+                onfavorite={(next) =>
+                  group.paper !== null &&
+                  void run(() => data.setFavorite({ paper: group.paper as string, gsm: group.gsm ?? 0 }, next))}
+              />
+              <div class="line">
+                <Segmented
+                  options={UNITS}
+                  value={group.unit}
+                  label="수량을 세는 단위"
+                  size="sm"
+                  onchange={(unit) => setGroup(index, { ...group, unit })}
+                />
+                {#if group.unit === "pages"}
+                  <Segmented
+                    options={MODES}
+                    value={group.mode}
+                    label="인쇄 방식"
+                    size="sm"
+                    onchange={(mode: PrintMode) => setGroup(index, { ...group, mode })}
+                  />
+                {/if}
+                <span class="grow"></span>
+                {@render countRow(group, index)}
+              </div>
+            </div>
+          {/if}
+        {/each}
+        <button type="button" class="pn-button add" disabled={calc.groups.length >= MAX_GROUPS} onclick={addGroup}>
+          <Plus size={15} />
+          내지 추가
+        </button>
+      </section>
+    {/if}
+
+    <div use:enter={{ index: 3 }}>
+      <CoverSection
+        cover={calc.cover}
+        spineMm={result?.spineMm ?? null}
+        outcome={computed.cover}
+        onchange={setCover}
+        oncopy={(text) => void copy(text, "작업 크기를 복사했어요.")}
+      />
+    </div>
+
+    <div class="actions" use:enter={{ index: 4 }}>
+      <button
+        type="button"
+        class="pn-button-primary"
+        disabled={result === null}
+        onclick={() => openMemo(reportLines(calc, data.papers))}
+      >
+        <NotebookPen size={16} />
+        계산 내역을 메모에 추가
+      </button>
+      <button type="button" class="pn-button" disabled={result === null} onclick={copyReport}>
+        {#if copied === "report"}
+          <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
+        {:else}
+          <span class="copy-icon"><Copy size={15} /></span>
+        {/if}
+        계산 내역 복사
+      </button>
+    </div>
+    <p class="notice" use:enter={{ index: 5 }}>
+      <Info size={13} />
+      계산값은 참고용이며, 실제 제작 전 인쇄소에 최종 두께를 확인하세요.
+    </p>
+  </div>
+
+  {#if sheet?.type === "picker"}
+    {@const target = sheet.group}
+    <PaperPicker
+      current={calc.groups[target]?.paper ?? null}
+      currentGsm={calc.groups[target]?.gsm ?? null}
+      papers={data.papers}
+      favorites={data.favorites}
+      recents={data.recents}
+      onselect={(choice) => pick(target, choice)}
+      onmanage={() => (sheet = { type: "papers", from: target })}
+      onclose={() => (sheet = null)}
+    />
+  {:else if sheet?.type === "papers"}
+    {@const from = sheet.from}
+    <PaperManagerSheet
+      papers={data.papers}
+      onsave={async (id, input) => {
+        let saved: CustomPaper | null = null;
+        const ok = await run(async () => {
+          saved = await data.savePaper(id, input);
+        });
+        if (saved) syncCustomPaper(saved);
+        return ok;
+      }}
+      ondelete={(paper) =>
+        (confirm = {
+          title: "용지를 지울까요?",
+          message: `"${paper.name} ${formatUm(paper.gsm)}g"을 지워요. 이 용지의 즐겨찾기도 함께 지워져요. 저장해 둔 계산 기록은 그대로예요.`,
+          confirmLabel: "지우기",
+          run: async () => {
+            await data.deletePaper(paper.id);
+            dropCustomPaper(paper.id);
+          },
+        })}
+      onclose={() => (sheet = from === null ? null : { type: "picker", group: from })}
+    />
+  {:else if sheet?.type === "history"}
+    <HistorySheet
+      history={data.history}
+      onload={loadHistory}
+      onrename={(entry, title) => void run(() => data.renameHistory(entry.id, title))}
+      onfavorite={(entry, favorite) => void run(() => data.setHistoryFavorite(entry.id, favorite))}
+      oncopy={(entry) => {
+        const lines = historyLines(entry);
+        if (lines) void copy(lines.join("\n"), "계산 내역을 복사했어요.");
+      }}
+      onmemo={(entry) => openMemo(historyLines(entry))}
+      ondelete={(entry) =>
+        (confirm = {
+          title: "기록을 지울까요?",
+          message: `"${entry.title}" 기록을 지워요. 되돌릴 수 없어요.`,
+          confirmLabel: "지우기",
+          run: () => data.deleteHistory(entry.id),
+        })}
+      onclose={() => (sheet = null)}
+    />
+  {:else if sheet?.type === "presets"}
+    <PresetSheet
+      presets={data.presets}
+      allowance={calc.allowance}
+      bleed={calc.cover.bleed}
+      onapply={applyPreset}
+      onsave={(id, input) => run(() => data.savePreset(id, input))}
+      ondelete={(preset) =>
+        (confirm = {
+          title: "프리셋을 지울까요?",
+          message: `"${preset.name}" 프리셋을 지워요. 지금 계산기에 들어 있는 값은 그대로예요.`,
+          confirmLabel: "지우기",
+          run: () => data.deletePreset(preset.id),
+        })}
+      onclose={() => (sheet = null)}
+    />
+  {:else if sheet?.type === "appearance"}
+    <AppearanceSheet {appearance} onchange={(next) => (appearance = next)} onclose={() => (sheet = null)} />
+  {:else if sheet?.type === "help"}
+    <HelpSheet onclose={() => (sheet = null)} />
+  {:else if sheet?.type === "memo"}
+    {@const lines = sheet.lines}
+    <MemoSheet {lines} busy={adding} onadd={(noteId) => void addToMemo(noteId, lines)} onclose={() => (sheet = null)} />
+  {/if}
+
+  {#if toast}
+    {#key toast.id}
+      <Toast
+        message={toast.message}
+        actionLabel={toast.actionLabel ?? null}
+        duration={TOAST_DURATION}
+        onaction={toast.onaction}
+        onclose={() => (toast = null)}
+      />
+    {/key}
+  {/if}
+
+  {#if confirm}
+    {@const pending = confirm}
+    <ConfirmDialog
+      title={pending.title}
+      message={pending.message}
+      confirmLabel={pending.confirmLabel}
+      onconfirm={() => {
+        confirm = null;
+        void run(pending.run);
+      }}
+      oncancel={() => (confirm = null)}
+    />
+  {/if}
+</div>
+
+<!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
+<ResizeGrips />
+
+<style>
+  :global(html[data-window="widget"]),
+  :global(html[data-window="widget"] body) {
+    background: transparent;
+  }
+
+  /* 창에 그리는 것은 모두 둥근 모서리 안에 든다. 창 전체를 덮는 확인 창과 그 바탕도 모서리가 잘린다. */
+  :global(html[data-window="widget"] body) {
+    border-radius: 24px;
+    contain: paint;
+  }
+
+  /*
+   * 창 전체가 같은 정도로 비친다. 색을 정했으면 이 요소에 준 변수가 안의 화면에 그대로 쓰인다.
+   * 바탕은 한 가지 색으로 칠하고, 결과만 옅은 강조색의 면으로 구별한다.
+   */
+  .widget {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--pn-surface) 50%, var(--pn-border));
+    border-radius: 24px;
+    background: var(--pn-bg);
+    color: var(--pn-text);
+    /* 안내 글이 낱말의 가운데에서 끊기지 않게 한다. 띄어쓰기가 없는 긴 글은 어디서든 끊는다. */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    /* 어디를 끌어도 창이 옮겨지므로 글자는 선택되지 않게 한다. 결과와 입력 칸의 글자는 선택할 수 있다. */
+    user-select: none;
+    transition: opacity 200ms var(--pn-ease-soft);
+    animation: widget-in 320ms var(--pn-ease-soft) backwards;
+  }
+
+  @keyframes widget-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    height: 54px;
+    padding: 0 10px 0 16px;
+  }
+
+  h1 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tools {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+
+  .more {
+    position: relative;
+    display: flex;
+  }
+
+  .close:hover:not(:disabled) {
+    background: var(--pn-close);
+    color: var(--pn-on-danger);
+  }
+
+  .error {
+    flex: none;
+    margin: 0 16px 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--pn-danger) 10%, var(--pn-surface));
+    color: var(--pn-danger);
+    font-size: 12.5px;
+    font-weight: 600;
+    user-select: text;
+  }
+
+  .body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 2px 16px 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  /* 결과다. 시안처럼 가장 큰 글자로 보이고 옅은 강조색의 면에 놓인다. */
+  .result {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    padding: 16px 18px 16px;
+    border-radius: 18px;
+    background: var(--pn-accent-soft);
+  }
+
+  .result-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+  }
+
+  .result-label {
+    color: var(--pn-text-subtle);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .info {
+    width: 26px;
+    height: 26px;
+    margin-right: auto;
+    color: var(--pn-text-subtle);
+  }
+
+  .copy {
+    flex: none;
+    border-color: transparent;
+    box-shadow: var(--pn-shadow-sm);
+    font-weight: 700;
+  }
+
+  .copy-icon {
+    display: inline-flex;
+    color: var(--pn-accent-text);
+  }
+
+  .value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    color: var(--pn-accent-text);
+    line-height: 1.1;
+    user-select: text;
+  }
+
+  .value strong {
+    font-size: 46px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .value span {
+    font-size: 22px;
+    font-weight: 800;
+  }
+
+  .value.empty {
+    color: var(--pn-text-done);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    margin: 8px 0 0;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--pn-surface);
+    color: var(--pn-text);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    user-select: text;
+  }
+
+  .plus {
+    color: var(--pn-text-subtle);
+    font-weight: 700;
+  }
+
+  .problem {
+    color: var(--pn-text-subtle);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .block,
+  .group {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .block-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+  }
+
+  .block-head > .sn-label {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .block-head > .sn-label > :global(svg) {
+    color: var(--pn-accent-text);
+  }
+
+  .mixed {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+  }
+
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .groups {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .group {
+    padding: 12px;
+    border: 1px solid var(--pn-border);
+    border-radius: 14px;
+    background: var(--pn-app-pane);
+  }
+
+  .small {
+    width: 28px;
+    height: 28px;
+  }
+
+  .add {
+    align-self: flex-start;
+  }
+
+  .actions {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .actions > button {
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 11px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+
+  .notice {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 5px;
+    margin: 0;
+    color: var(--pn-text-subtle);
+    font-size: 11.5px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .notice > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+</style>
