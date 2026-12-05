@@ -89,7 +89,7 @@
   const tokens = $derived(appearanceStyle(appearance));
   const type = $derived(appearance.type);
   const today = $derived(data.today);
-  /** 일정 창이 열려 있는지다. 열려 있는 동안에는 창이 비치지 않게 해 글자를 읽기 쉽게 한다. */
+  /** 일정 창이 열려 있는지다. 열려 있는 동안에는 위젯 대신 일정 창이 창 전체를 채운다. */
   const modal = $derived(dialog !== null);
   /** 목록에 보이는 날이다. 오늘 중심형은 늘 오늘이고, 기본형은 달력에서 고른 날이다. */
   const listDate = $derived(type === "today" ? today : selected);
