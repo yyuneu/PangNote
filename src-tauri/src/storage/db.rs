@@ -5,6 +5,7 @@ use rusqlite::{Connection, OpenFlags, Transaction};
 
 use super::error::StorageError;
 use super::notes;
+use super::tasks;
 
 /// SQL만으로 처리할 수 없는 데이터 변환이다. SQL과 같은 트랜잭션에서 실행한다.
 type AfterMigration = fn(&Transaction<'_>) -> Result<(), StorageError>;
@@ -53,6 +54,12 @@ const MIGRATIONS: &[Migration] = &[
         version: 7,
         sql: include_str!("../../migrations/0007_note_font.sql"),
         after: None,
+    },
+    Migration {
+        version: 8,
+        sql: include_str!("../../migrations/0008_calendar.sql"),
+        // 기존 메모의 마감일 문단을 캘린더 색인에 채운다.
+        after: Some(tasks::reindex_all),
     },
 ];
 

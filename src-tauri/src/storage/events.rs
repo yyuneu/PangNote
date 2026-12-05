@@ -1,0 +1,673 @@
+//! 일반 일정과 반복 일정이다.
+//!
+//! 반복 일정은 규칙을 한 행으로 저장하고 날짜마다 행을 만들지 않는다. 한 번만 바꾸거나 지운 것은
+//! `event_exceptions`에 원래 날짜를 키로 저장한다. 조회할 때 기간의 날짜를 계산하고 예외를 겹쳐 돌려준다.
+
+use std::collections::HashMap;
+
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+
+use super::dates::{self, Date};
+use super::error::StorageError;
+use super::notes::{PRESET_COLORS, changed_one};
+use super::recurrence::{Freq, Rule};
+
+const MAX_TITLE_CHARS: usize = 200;
+const MAX_DESCRIPTION_CHARS: usize = 2000;
+
+/// 반복 규칙이다. 화면과 주고받는 모양이다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repeat {
+    pub freq: Freq,
+    pub interval: u32,
+    /// 매주 반복하는 요일이다. 월요일이 1, 일요일이 64인 비트 합이다. 0이면 시작일의 요일이다.
+    #[serde(default)]
+    pub weekdays: u8,
+    /// 이 날짜까지 반복한다. 이 날짜를 포함한다.
+    #[serde(default)]
+    pub until: Option<String>,
+    /// 이 횟수만큼 반복한다.
+    #[serde(default)]
+    pub count: Option<u32>,
+}
+
+/// 일정을 만들거나 고칠 때의 입력이다.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventInput {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub date: String,
+    /// 시작과 끝 시각이다. 둘 다 없으면 종일 일정이다.
+    #[serde(default)]
+    pub start_time: Option<String>,
+    #[serde(default)]
+    pub end_time: Option<String>,
+    pub color: String,
+    /// 연결할 메모다.
+    #[serde(default)]
+    pub note_id: Option<String>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    /// 일정의 날짜다. 반복 일정을 날짜로 조회했으면 그 날짜의 일정이 실제로 놓인 날짜다.
+    pub date: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub color: String,
+    /// 연결된 메모다. 메모가 휴지통에 있거나 지워졌으면 `None`이다.
+    pub note_id: Option<String>,
+    pub repeat: Option<Repeat>,
+    /// 반복 일정을 날짜로 조회했을 때, 규칙이 정한 그 일정의 원래 날짜다.
+    pub occurrence: Option<String>,
+}
+
+/// 기간 안의 일정 하나다. 반복 일정은 날짜마다 하나씩 나온다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventInstance {
+    pub event_id: String,
+    /// 반복 일정이면 규칙이 정한 원래 날짜다.
+    pub occurrence: Option<String>,
+    pub date: String,
+    pub title: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub color: String,
+    pub note_id: Option<String>,
+}
+
+/// 반복 일정을 고치거나 지울 때의 범위다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// 이 일정만
+    One,
+    /// 이 일정과 이후의 일정
+    Following,
+    /// 모든 반복 일정
+    All,
+}
+
+/// DB의 일정 한 행이다.
+struct Row {
+    id: String,
+    title: String,
+    description: String,
+    date: String,
+    start_time: Option<String>,
+    end_time: Option<String>,
+    color: String,
+    note_id: Option<String>,
+    repeat: Option<Repeat>,
+}
+
+// 연결된 메모는 휴지통에 없을 때만 돌려준다.
+const SELECT: &str =
+    "SELECT e.id, e.title, e.description, e.date, e.start_time, e.end_time, e.color,
+        n.id, e.freq, e.interval, e.weekdays, e.until_date, e.count
+     FROM events e
+     LEFT JOIN notes n ON n.id = e.note_id AND n.deleted_at IS NULL";
+
+fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    let freq: Option<String> = row.get(8)?;
+    let repeat = match freq.as_deref().and_then(Freq::parse) {
+        Some(freq) => Some(Repeat {
+            freq,
+            interval: row.get(9)?,
+            weekdays: row.get(10)?,
+            until: row.get(11)?,
+            count: row.get(12)?,
+        }),
+        None => None,
+    };
+    Ok(Row {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        description: row.get(2)?,
+        date: row.get(3)?,
+        start_time: row.get(4)?,
+        end_time: row.get(5)?,
+        color: row.get(6)?,
+        note_id: row.get(7)?,
+        repeat,
+    })
+}
+
+impl Row {
+    fn rule(&self) -> Option<(Rule, Date)> {
+        let repeat = self.repeat.as_ref()?;
+        let start = Date::parse(&self.date)?;
+        Some((to_rule(repeat)?, start))
+    }
+
+    fn into_event(self) -> Event {
+        Event {
+            id: self.id,
+            title: self.title,
+            description: self.description,
+            date: self.date,
+            start_time: self.start_time,
+            end_time: self.end_time,
+            color: self.color,
+            note_id: self.note_id,
+            repeat: self.repeat,
+            occurrence: None,
+        }
+    }
+}
+
+fn to_rule(repeat: &Repeat) -> Option<Rule> {
+    let until = match &repeat.until {
+        Some(until) => Some(Date::parse(until)?),
+        None => None,
+    };
+    Some(Rule {
+        freq: repeat.freq,
+        interval: repeat.interval,
+        weekdays: repeat.weekdays,
+        until,
+        count: repeat.count,
+    })
+}
+
+/// 입력을 확인하고 다듬는다. 제목과 설명의 앞뒤 공백을 지우고 빈 시각은 없는 것으로 본다.
+fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
+    let invalid = |message: &str| Err(StorageError::Other(message.into()));
+    input.title = input.title.trim().to_owned();
+    input.description = input.description.trim().to_owned();
+    if input.title.is_empty() || input.title.chars().count() > MAX_TITLE_CHARS {
+        return invalid("일정의 제목이 올바르지 않다");
+    }
+    if input.description.chars().count() > MAX_DESCRIPTION_CHARS {
+        return invalid("일정의 설명이 너무 길다");
+    }
+    let date = dates::require(&input.date)?;
+    input.start_time = input.start_time.filter(|time| !time.is_empty());
+    input.end_time = input.end_time.filter(|time| !time.is_empty());
+    let times = [&input.start_time, &input.end_time];
+    if times
+        .into_iter()
+        .flatten()
+        .any(|time| !dates::is_time(time))
+    {
+        return invalid("일정의 시각이 올바르지 않다");
+    }
+    match (&input.start_time, &input.end_time) {
+        (None, Some(_)) => return invalid("끝 시각만 정할 수 없다"),
+        (Some(start), Some(end)) if end < start => {
+            return invalid("끝 시각이 시작 시각보다 이르다");
+        }
+        _ => {}
+    }
+    if !PRESET_COLORS.contains(&input.color.as_str()) {
+        return invalid("일정의 색상이 올바르지 않다");
+    }
+    if let Some(repeat) = &mut input.repeat {
+        // 요일은 매주 반복에만 쓴다. 요일을 골랐으면 시작일의 요일도 반복하는 날이다.
+        if repeat.freq != Freq::Weekly {
+            repeat.weekdays = 0;
+        } else if repeat.weekdays != 0 && repeat.weekdays <= 0b111_1111 {
+            repeat.weekdays |= 1 << date.weekday();
+        }
+        let rule =
+            to_rule(repeat).ok_or_else(|| StorageError::Other("종료일이 올바르지 않다".into()))?;
+        rule.validate(date)?;
+    }
+    Ok(input)
+}
+
+/// 연결할 메모가 있는지 확인한다. 휴지통의 메모에는 연결하지 않는다.
+fn require_note(tx: &Transaction<'_>, note_id: Option<&str>) -> Result<(), StorageError> {
+    let Some(note_id) = note_id else {
+        return Ok(());
+    };
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM notes WHERE id = ?1 AND deleted_at IS NULL)",
+        [note_id],
+        |row| row.get(0),
+    )?;
+    if exists {
+        Ok(())
+    } else {
+        Err(StorageError::NotFound)
+    }
+}
+
+fn insert(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), StorageError> {
+    let repeat = input.repeat.as_ref();
+    tx.execute(
+        "INSERT INTO events (id, title, description, date, start_time, end_time, color, note_id,
+                             freq, interval, weekdays, until_date, count, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        params![
+            id,
+            input.title,
+            input.description,
+            input.date,
+            input.start_time,
+            input.end_time,
+            input.color,
+            input.note_id,
+            repeat.map(|repeat| repeat.freq.as_str()),
+            repeat.map_or(1, |repeat| repeat.interval),
+            repeat.map_or(0, |repeat| repeat.weekdays),
+            repeat.and_then(|repeat| repeat.until.as_deref()),
+            repeat.and_then(|repeat| repeat.count),
+        ],
+    )?;
+    Ok(())
+}
+
+fn update_row(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), StorageError> {
+    let repeat = input.repeat.as_ref();
+    changed_one(tx.execute(
+        "UPDATE events
+         SET title = ?2, description = ?3, date = ?4, start_time = ?5, end_time = ?6, color = ?7,
+             note_id = ?8, freq = ?9, interval = ?10, weekdays = ?11, until_date = ?12, count = ?13,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1",
+        params![
+            id,
+            input.title,
+            input.description,
+            input.date,
+            input.start_time,
+            input.end_time,
+            input.color,
+            input.note_id,
+            repeat.map(|repeat| repeat.freq.as_str()),
+            repeat.map_or(1, |repeat| repeat.interval),
+            repeat.map_or(0, |repeat| repeat.weekdays),
+            repeat.and_then(|repeat| repeat.until.as_deref()),
+            repeat.and_then(|repeat| repeat.count),
+        ],
+    )?)
+}
+
+fn find(conn: &Connection, id: &str) -> Result<Row, StorageError> {
+    conn.query_row(&format!("{SELECT} WHERE e.id = ?1"), [id], read_row)
+        .optional()?
+        .ok_or(StorageError::NotFound)
+}
+
+pub fn create(conn: &mut Connection, input: EventInput) -> Result<Event, StorageError> {
+    let input = normalize(input)?;
+    let id = uuid::Uuid::now_v7().to_string();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_note(&tx, input.note_id.as_deref())?;
+    insert(&tx, &id, &input)?;
+    let event = find(&tx, &id)?.into_event();
+    tx.commit()?;
+    Ok(event)
+}
+
+/// 일정을 조회한다. 반복 일정에 날짜(`occurrence`)를 주면 그 날짜의 일정을 돌려준다.
+/// 그 일정만 바꾼 값이 있으면 바꾼 값이 들어 있다. 반복 규칙은 전체 일정의 것이다.
+pub fn get(conn: &Connection, id: &str, occurrence: Option<&str>) -> Result<Event, StorageError> {
+    let row = find(conn, id)?;
+    let Some(occurrence) = occurrence.filter(|_| row.repeat.is_some()) else {
+        return Ok(row.into_event());
+    };
+    let date = dates::require(occurrence)?;
+    let (rule, start) = row.rule().ok_or(StorageError::NotFound)?;
+    rule.index_of(start, date).ok_or(StorageError::NotFound)?;
+    let exception = exceptions_between(conn, occurrence, occurrence)?
+        .remove(&(row.id.clone(), occurrence.to_owned()));
+    if exception
+        .as_ref()
+        .is_some_and(|exception| exception.deleted)
+    {
+        return Err(StorageError::NotFound);
+    }
+    let mut event = row.into_event();
+    event.date = occurrence.to_owned();
+    event.occurrence = Some(occurrence.to_owned());
+    if let Some(exception) = exception {
+        exception.overlay(
+            &mut event.date,
+            &mut event.title,
+            &mut event.start_time,
+            &mut event.end_time,
+            &mut event.color,
+        );
+        if let Some(description) = exception.description {
+            event.description = description;
+        }
+    }
+    Ok(event)
+}
+
+/// 일정을 고친다. 반복 일정은 범위에 따라 다르게 고친다.
+///
+/// - 이 일정만: 그 날짜의 예외로 저장한다. 반복 규칙은 바꾸지 않는다.
+/// - 이 일정과 이후: 기존 일정을 그 전날까지로 끝내고, 그 날짜부터의 새 일정을 만든다.
+/// - 모든 일정: 일정 자체를 고친다. 날짜를 옮겼으면 첫 일정의 날짜를 같은 만큼 옮긴다.
+///
+/// 날짜나 반복 규칙이 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않게 되므로 지운다.
+pub fn update(
+    conn: &mut Connection,
+    id: &str,
+    occurrence: Option<&str>,
+    scope: Scope,
+    input: EventInput,
+) -> Result<(), StorageError> {
+    let mut input = normalize(input)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_note(&tx, input.note_id.as_deref())?;
+    let row = find(&tx, id)?;
+
+    let target = match (&row.repeat, occurrence) {
+        (Some(_), Some(occurrence)) => Some(valid_occurrence(&row, occurrence)?),
+        _ => None,
+    };
+    match (target, scope) {
+        (Some((occurrence, _)), Scope::One) => {
+            // 일정과 다른 값만 저장한다. 나중에 모든 일정을 고치면 바꾸지 않은 값은 따라 바뀐다.
+            let occurrence = occurrence.to_string();
+            let time_changed = input.start_time != row.start_time || input.end_time != row.end_time;
+            let differs = |changed: bool, value: &String| changed.then(|| value.clone());
+            tx.execute(
+                "INSERT INTO event_exceptions
+                    (event_id, occurrence_date, deleted, date, title, description,
+                     time_changed, start_time, end_time, color)
+                 VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (event_id, occurrence_date) DO UPDATE SET
+                    deleted = 0, date = excluded.date, title = excluded.title,
+                    description = excluded.description, time_changed = excluded.time_changed,
+                    start_time = excluded.start_time, end_time = excluded.end_time,
+                    color = excluded.color",
+                params![
+                    id,
+                    occurrence,
+                    differs(input.date != occurrence, &input.date),
+                    differs(input.title != row.title, &input.title),
+                    differs(input.description != row.description, &input.description),
+                    time_changed,
+                    input.start_time.as_ref().filter(|_| time_changed),
+                    input.end_time.as_ref().filter(|_| time_changed),
+                    differs(input.color != row.color, &input.color),
+                ],
+            )?;
+        }
+        (Some((occurrence, index)), Scope::Following) if index > 0 => {
+            // 횟수로 끝나는 반복에서 횟수를 그대로 두었으면, 앞에서 이미 지나간 횟수를 뺀다.
+            if let (Some(old), Some(new)) = (&row.repeat, &mut input.repeat)
+                && old.count.is_some()
+                && new.count == old.count
+            {
+                new.count = old
+                    .count
+                    .map(|count| count.saturating_sub(index as u32).max(1));
+            }
+            end_before(&tx, id, occurrence)?;
+            insert(&tx, &uuid::Uuid::now_v7().to_string(), &input)?;
+        }
+        (target, _) => {
+            // 화면은 고른 날짜의 일정을 보여 주었다. 그 날짜에서 옮긴 만큼 첫 일정의 날짜를 옮긴다.
+            if let Some((occurrence, index)) = target
+                && index > 0
+            {
+                let shown = get(&tx, id, Some(&occurrence.to_string()))?.date;
+                let moved =
+                    dates::require(&input.date)?.to_days() - dates::require(&shown)?.to_days();
+                input.date = dates::require(&row.date)?.add_days(moved).to_string();
+            }
+            let same_schedule = input.date == row.date && input.repeat == row.repeat;
+            update_row(&tx, id, &input)?;
+            if !same_schedule {
+                tx.execute("DELETE FROM event_exceptions WHERE event_id = ?1", [id])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// 일정을 지운다. 반복 일정은 범위에 따라 그 날짜만, 그 날짜부터, 또는 전부 지운다.
+pub fn delete(
+    conn: &mut Connection,
+    id: &str,
+    occurrence: Option<&str>,
+    scope: Scope,
+) -> Result<(), StorageError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row = find(&tx, id)?;
+    let target = match (&row.repeat, occurrence) {
+        (Some(_), Some(occurrence)) => Some(valid_occurrence(&row, occurrence)?),
+        _ => None,
+    };
+    match (target, scope) {
+        (Some((occurrence, _)), Scope::One) => {
+            tx.execute(
+                "INSERT INTO event_exceptions (event_id, occurrence_date, deleted)
+                 VALUES (?1, ?2, 1)
+                 ON CONFLICT (event_id, occurrence_date) DO UPDATE SET
+                    deleted = 1, date = NULL, title = NULL, description = NULL,
+                    time_changed = 0, start_time = NULL, end_time = NULL, color = NULL",
+                params![id, occurrence.to_string()],
+            )?;
+        }
+        (Some((occurrence, index)), Scope::Following) if index > 0 => {
+            end_before(&tx, id, occurrence)?;
+        }
+        _ => {
+            changed_one(tx.execute("DELETE FROM events WHERE id = ?1", [id])?)?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// 날짜가 이 반복 일정의 날짜인지 확인하고 몇 번째인지 돌려준다.
+fn valid_occurrence(row: &Row, occurrence: &str) -> Result<(Date, u64), StorageError> {
+    let date = dates::require(occurrence)?;
+    let (rule, start) = row.rule().ok_or(StorageError::NotFound)?;
+    let index = rule.index_of(start, date).ok_or(StorageError::NotFound)?;
+    Ok((date, index))
+}
+
+/// 반복 일정을 `occurrence`의 전날까지로 끝낸다. 그 날짜부터의 예외는 지운다.
+fn end_before(tx: &Transaction<'_>, id: &str, occurrence: Date) -> Result<(), StorageError> {
+    tx.execute(
+        "UPDATE events SET until_date = ?2, count = NULL,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1",
+        params![id, occurrence.add_days(-1).to_string()],
+    )?;
+    tx.execute(
+        "DELETE FROM event_exceptions WHERE event_id = ?1 AND occurrence_date >= ?2",
+        params![id, occurrence.to_string()],
+    )?;
+    Ok(())
+}
+
+/// 반복 일정 가운데 한 번만 바꾸거나 지운 것이다.
+struct Exception {
+    deleted: bool,
+    date: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    time_changed: bool,
+    start_time: Option<String>,
+    end_time: Option<String>,
+    color: Option<String>,
+}
+
+impl Exception {
+    /// 바꾼 값만 덮어쓴다.
+    fn overlay(
+        &self,
+        date: &mut String,
+        title: &mut String,
+        start_time: &mut Option<String>,
+        end_time: &mut Option<String>,
+        color: &mut String,
+    ) {
+        if let Some(value) = &self.date {
+            date.clone_from(value);
+        }
+        if let Some(value) = &self.title {
+            title.clone_from(value);
+        }
+        if self.time_changed {
+            start_time.clone_from(&self.start_time);
+            end_time.clone_from(&self.end_time);
+        }
+        if let Some(value) = &self.color {
+            color.clone_from(value);
+        }
+    }
+}
+
+const EXCEPTION_COLUMNS: &str = "event_id, occurrence_date, deleted, date, title, description, time_changed, start_time, end_time, color";
+
+fn read_exception(row: &rusqlite::Row<'_>) -> rusqlite::Result<((String, String), Exception)> {
+    Ok((
+        (row.get(0)?, row.get(1)?),
+        Exception {
+            deleted: row.get(2)?,
+            date: row.get(3)?,
+            title: row.get(4)?,
+            description: row.get(5)?,
+            time_changed: row.get(6)?,
+            start_time: row.get(7)?,
+            end_time: row.get(8)?,
+            color: row.get(9)?,
+        },
+    ))
+}
+
+/// 원래 날짜가 기간 안에 있는 예외를 일정 ID와 원래 날짜로 찾을 수 있게 돌려준다.
+fn exceptions_between(
+    conn: &Connection,
+    from: &str,
+    to: &str,
+) -> Result<HashMap<(String, String), Exception>, StorageError> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {EXCEPTION_COLUMNS} FROM event_exceptions WHERE occurrence_date BETWEEN ?1 AND ?2"
+    ))?;
+    let rows = statement.query_map([from, to], read_exception)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// 기간 안의 일정을 조회한다. 두 끝 날짜를 포함한다. 반복 일정은 기간에 해당하는 날짜만 계산한다.
+pub fn list_range(
+    conn: &Connection,
+    from: Date,
+    to: Date,
+) -> Result<Vec<EventInstance>, StorageError> {
+    let (from_text, to_text) = (from.to_string(), to.to_string());
+    let mut result = Vec::new();
+
+    // 기간 안의 반복하지 않는 일정과, 기간이 끝나기 전에 시작한 반복 일정이다.
+    let rows: Vec<Row> = {
+        let mut statement = conn.prepare_cached(&format!(
+            "{SELECT}
+             WHERE (e.freq IS NULL AND e.date BETWEEN ?1 AND ?2)
+                OR (e.freq IS NOT NULL AND e.date <= ?2
+                    AND (e.until_date IS NULL OR e.until_date >= ?1))"
+        ))?;
+        let rows = statement.query_map([&from_text, &to_text], read_row)?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let exceptions = exceptions_between(conn, &from_text, &to_text)?;
+
+    let mut repeating: HashMap<String, Row> = HashMap::new();
+    for row in rows {
+        let Some((rule, start)) = row.rule() else {
+            if row.repeat.is_none() {
+                result.push(instance(&row, None, None));
+            }
+            continue;
+        };
+        for (_, date) in rule.occurrences(start, from, to) {
+            let occurrence = date.to_string();
+            let exception = exceptions.get(&(row.id.clone(), occurrence.clone()));
+            if exception.is_some_and(|exception| exception.deleted) {
+                continue;
+            }
+            let item = instance(&row, Some(occurrence), exception);
+            // 다른 날짜로 옮긴 일정은 옮긴 날짜가 기간 안일 때만 나온다.
+            if item.date >= from_text && item.date <= to_text {
+                result.push(item);
+            }
+        }
+        repeating.insert(row.id.clone(), row);
+    }
+
+    // 원래 날짜는 기간 밖이지만 기간 안으로 옮긴 일정이다.
+    let moved_in: Vec<((String, String), Exception)> = {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {EXCEPTION_COLUMNS} FROM event_exceptions
+             WHERE deleted = 0 AND date BETWEEN ?1 AND ?2
+               AND occurrence_date NOT BETWEEN ?1 AND ?2"
+        ))?;
+        let rows = statement.query_map([&from_text, &to_text], read_exception)?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for ((event_id, occurrence), exception) in moved_in {
+        if !repeating.contains_key(&event_id) {
+            let Ok(row) = find(conn, &event_id) else {
+                continue;
+            };
+            repeating.insert(event_id.clone(), row);
+        }
+        result.push(instance(
+            &repeating[&event_id],
+            Some(occurrence),
+            Some(&exception),
+        ));
+    }
+
+    result.sort_by(|a, b| {
+        (
+            &a.date,
+            a.start_time.is_some(),
+            &a.start_time,
+            &a.title,
+            &a.event_id,
+        )
+            .cmp(&(
+                &b.date,
+                b.start_time.is_some(),
+                &b.start_time,
+                &b.title,
+                &b.event_id,
+            ))
+    });
+    Ok(result)
+}
+
+fn instance(row: &Row, occurrence: Option<String>, exception: Option<&Exception>) -> EventInstance {
+    let mut item = EventInstance {
+        event_id: row.id.clone(),
+        date: occurrence.clone().unwrap_or_else(|| row.date.clone()),
+        occurrence,
+        title: row.title.clone(),
+        start_time: row.start_time.clone(),
+        end_time: row.end_time.clone(),
+        color: row.color.clone(),
+        note_id: row.note_id.clone(),
+    };
+    if let Some(exception) = exception {
+        exception.overlay(
+            &mut item.date,
+            &mut item.title,
+            &mut item.start_time,
+            &mut item.end_time,
+            &mut item.color,
+        );
+    }
+    item
+}

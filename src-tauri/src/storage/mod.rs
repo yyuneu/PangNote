@@ -3,13 +3,19 @@
 //! 쓰기는 `Writer` 스레드 하나가 직렬로 처리하고, 읽기는 별도의 읽기 전용 연결에서 수행한다.
 
 mod backup;
+mod calendar;
+mod dates;
 pub mod db;
 mod error;
+mod events;
 mod folders;
 mod index;
 mod notes;
+mod recurrence;
 mod settings;
+mod tasks;
 mod versions;
+mod widgets;
 mod windows;
 mod writer;
 
@@ -20,13 +26,18 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 pub use backup::{BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS};
+pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
+pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
 pub use notes::{
     CUSTOM_COLORS, ListFilter, Note, NoteCounts, NoteSummary, NoteView, PRESET_COLORS, SaveNote,
     SaveResult,
 };
+pub use recurrence::Freq;
+pub use tasks::{TaskChange, TaskPatch};
 pub use versions::{NoteVersion, NoteVersionDetail};
+pub use widgets::{CALENDAR as CALENDAR_WIDGET, WidgetWindowState};
 pub use windows::{NoteWindowState, WindowGeometry};
 
 use writer::Writer;
@@ -254,6 +265,96 @@ impl Storage {
     ) -> Result<(), StorageError> {
         self.writer
             .write(move |conn| windows::set_geometry(conn, &note_id, geometry))
+            .await
+    }
+
+    /// 기간 안의 할 일과 일정을 조회한다. 두 끝 날짜를 포함한다.
+    pub fn list_calendar(&self, from: &str, to: &str) -> Result<Vec<CalendarItem>, StorageError> {
+        let reader = self.lock_reader()?;
+        calendar::list(&reader, from, to)
+    }
+
+    /// 일정을 조회한다. 반복 일정에 날짜를 주면 그 날짜의 일정을 돌려준다.
+    pub fn get_event(&self, id: &str, occurrence: Option<&str>) -> Result<Event, StorageError> {
+        let reader = self.lock_reader()?;
+        events::get(&reader, id, occurrence)
+    }
+
+    pub async fn create_event(&self, input: EventInput) -> Result<Event, StorageError> {
+        self.writer
+            .write(move |conn| events::create(conn, input))
+            .await
+    }
+
+    /// 일정을 고친다. 반복 일정은 날짜와 범위에 따라 그 일정만, 그 일정부터, 또는 전부 고친다.
+    pub async fn update_event(
+        &self,
+        id: String,
+        occurrence: Option<String>,
+        scope: Scope,
+        input: EventInput,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| events::update(conn, &id, occurrence.as_deref(), scope, input))
+            .await
+    }
+
+    /// 일정을 지운다. 반복 일정은 날짜와 범위에 따라 그 일정만, 그 일정부터, 또는 전부 지운다.
+    pub async fn delete_event(
+        &self,
+        id: String,
+        occurrence: Option<String>,
+        scope: Scope,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| events::delete(conn, &id, occurrence.as_deref(), scope))
+            .await
+    }
+
+    /// 메모의 문단 하나를 바꾸거나 메모의 끝에 할 일을 더한다. `note_id`가 없으면 새 메모에 더한다.
+    pub async fn change_task(
+        &self,
+        note_id: Option<String>,
+        block_id: Option<String>,
+        change: TaskChange,
+    ) -> Result<TaskPatch, StorageError> {
+        self.writer
+            .write(move |conn| tasks::apply(conn, note_id.as_deref(), block_id.as_deref(), change))
+            .await
+    }
+
+    pub fn get_widget_window(&self, kind: &str) -> Result<WidgetWindowState, StorageError> {
+        let reader = self.lock_reader()?;
+        widgets::get(&reader, kind)
+    }
+
+    pub async fn set_widget_window_open(
+        &self,
+        kind: &'static str,
+        is_open: bool,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| widgets::set_open(conn, kind, is_open))
+            .await
+    }
+
+    pub async fn set_widget_window_pinned(
+        &self,
+        kind: &'static str,
+        pinned: bool,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| widgets::set_pinned(conn, kind, pinned))
+            .await
+    }
+
+    pub async fn set_widget_window_geometry(
+        &self,
+        kind: &'static str,
+        geometry: WindowGeometry,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| widgets::set_geometry(conn, kind, geometry))
             .await
     }
 

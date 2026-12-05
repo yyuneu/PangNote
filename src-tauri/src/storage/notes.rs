@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::StorageError;
 use super::index::{DocIndex, index_doc};
+use super::tasks;
 use super::versions;
 
 /// 새 메모의 본문이다. 편집기의 문서는 블록을 하나 이상 가져야 하므로 빈 문단 하나를 둔다.
@@ -119,6 +120,9 @@ pub struct NoteCounts {
 pub struct SaveResult {
     pub revision: i64,
     pub saved_at: String,
+    /// 캘린더에 보이는 문단이 바뀌었는지 여부다. 캘린더를 다시 그릴지 정하는 데 쓰고 화면에는 보내지 않는다.
+    #[serde(skip)]
+    pub calendar_changed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -131,9 +135,19 @@ pub struct SaveNote {
 
 /// 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다.
 pub fn create(conn: &mut Connection, folder_id: Option<&str>) -> Result<Note, StorageError> {
-    let id = uuid::Uuid::now_v7().to_string();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let note = tx.query_row(
+    let note = insert_empty(&tx, folder_id)?;
+    tx.commit()?;
+    Ok(note)
+}
+
+/// 빈 메모 한 행을 넣는다.
+pub(super) fn insert_empty(
+    tx: &Transaction<'_>,
+    folder_id: Option<&str>,
+) -> Result<Note, StorageError> {
+    let id = uuid::Uuid::now_v7().to_string();
+    Ok(tx.query_row(
         &format!(
             "INSERT INTO notes (id, title, doc, revision, created_at, updated_at, folder_id)
              VALUES (?1, '', ?2, 0,
@@ -144,9 +158,7 @@ pub fn create(conn: &mut Connection, folder_id: Option<&str>) -> Result<Note, St
         ),
         params![id, EMPTY_DOC, folder_id],
         row_to_note,
-    )?;
-    tx.commit()?;
-    Ok(note)
+    )?)
 }
 
 /// 기준 리비전이 저장된 리비전과 같을 때만 메모를 갱신한다.
@@ -193,7 +205,7 @@ pub(super) fn write_content(
     doc: &str,
     index: &DocIndex,
 ) -> Result<SaveResult, StorageError> {
-    Ok(tx.query_row(
+    let mut result = tx.query_row(
         "UPDATE notes
          SET title = ?2,
              doc = ?3,
@@ -218,9 +230,45 @@ pub(super) fn write_content(
             Ok(SaveResult {
                 revision: row.get(0)?,
                 saved_at: row.get(1)?,
+                calendar_changed: false,
             })
         },
-    )?)
+    )?;
+    result.calendar_changed = tasks::sync(tx, id, &index.tasks)?;
+    Ok(result)
+}
+
+/// 문서의 문단 하나만 고친 결과를 쓴다. 파생 값과 캘린더 색인을 함께 고치고 리비전은 올리지 않는다.
+///
+/// 리비전을 올리면 그 메모를 편집 중인 창의 다음 저장이 충돌로 막힌다. 편집 중인 창은 같은 변경을
+/// 자기 문서에 적용해 다시 저장하므로 리비전을 그대로 두어도 내용이 어긋나지 않는다.
+/// 휴지통의 메모는 고치지 않는다.
+pub(super) fn write_patched_doc(
+    tx: &Transaction<'_>,
+    id: &str,
+    doc: &str,
+) -> Result<(), StorageError> {
+    let index = index_doc(doc);
+    changed_one(tx.execute(
+        "UPDATE notes
+         SET doc = ?2,
+             preview = ?3,
+             open_tasks = ?4,
+             next_due = ?5,
+             plain_text = ?6,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1 AND deleted_at IS NULL",
+        params![
+            id,
+            doc,
+            index.preview,
+            index.open_tasks,
+            index.next_due,
+            index.text
+        ],
+    )?)?;
+    tasks::sync(tx, id, &index.tasks)?;
+    Ok(())
 }
 
 /// 메모를 조회한다. 휴지통에 있는 메모도 조회한다.
