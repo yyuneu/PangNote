@@ -225,6 +225,8 @@
       out?.cancel();
       switching = false;
     }
+    // 새 배치를 기다리는 사이에 다른 종류를 골랐으면 그 종류로 다시 바꾼다. 화면과 저장되는 종류가 어긋나지 않는다.
+    if (type !== appearance.type) return switchType();
     if (animated) element.animate([hidden, {}], { duration: SWITCH_IN, easing: SOFT_EASING });
   }
 
