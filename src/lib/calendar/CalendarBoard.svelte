@@ -17,7 +17,6 @@
     CALENDAR_WEEKS,
     dateAfterKey,
     dayLabel,
-    fullDayLabel,
     isWithinRange,
     monthGrid,
     monthLabel,
@@ -112,7 +111,8 @@
   const dayItems = $derived(dayItemsOf(byDate, selected));
   /** 목록 보기에 놓는 날이다. 보이는 달에서 항목이 있는 날만 고른다. */
   const agenda = $derived(monthDays.filter((cell) => cell.inMonth && byDate.has(cell.date)));
-  const title = $derived(view === "day" ? fullDayLabel(selected) : monthLabel(yearMonthOf(selected)));
+  // 제목은 어느 보기에서나 달이다. 보기에 따라 길이가 달라지면 옆의 버튼이 밀린다. 고른 날짜는 날짜별 목록의 머리글에 있다.
+  const title = $derived(monthLabel(yearMonthOf(selected)));
   const stepName = $derived(view === "week" ? "주" : view === "day" ? "날" : "달");
 
   $effect(() => {
@@ -352,7 +352,11 @@
       <button type="button" class="pn-icon-button small" aria-label={`이전 ${stepName}`} onclick={() => step(-1)}>
         <ChevronLeft size={19} />
       </button>
-      <span class="month" aria-live="polite">{title}</span>
+      <span class="month" aria-live="polite">
+        {#key title}
+          <span class="month-text" in:fadeIn={{ duration: 220 }}>{title}</span>
+        {/key}
+      </span>
       <button type="button" class="pn-icon-button small" aria-label={`다음 ${stepName}`} onclick={() => step(1)}>
         <ChevronRight size={19} />
       </button>
@@ -537,18 +541,21 @@
     height: 30px;
   }
 
-  /* 달이 바뀌어도 옆의 버튼이 움직이지 않도록 폭을 정해 둔다. */
+  /* 달과 보기가 바뀌어도 옆의 버튼이 움직이지 않도록 폭을 정해 둔다. */
   .month {
-    min-width: 132px;
+    display: grid;
+    width: 136px;
     font-size: 20px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     text-align: center;
+    white-space: nowrap;
   }
 
-  [data-view="day"] .month {
-    min-width: 232px;
+  /* 바뀐 제목은 같은 자리에서 나타난다. */
+  .month-text {
+    grid-area: 1 / 1;
   }
 
   .today-button {
@@ -564,11 +571,17 @@
     cursor: pointer;
     transition:
       background-color 200ms var(--pn-ease-soft),
-      opacity 200ms var(--pn-ease-soft);
+      opacity 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
 
   .today-button:hover:not(:disabled) {
     background: var(--pn-app-selected);
+    scale: 1.04;
+  }
+
+  .today-button:active:not(:disabled) {
+    scale: 0.95;
   }
 
   .today-button:disabled {
@@ -605,6 +618,7 @@
 
   .add:hover {
     background: var(--pn-accent-strong);
+    scale: 1.03;
   }
 
   .add:active {
