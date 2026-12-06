@@ -56,14 +56,17 @@ pub struct Storage {
 
 impl Storage {
     /// DB 파일을 열고 마이그레이션을 적용한 뒤 Writer 스레드를 시작한다.
+    /// 이전 버전의 앱이 만든 DB이면 구조를 올리기 전에 업데이트 직전 백업을 남긴다.
     pub fn open(path: &Path) -> Result<Self, StorageError> {
+        let backup_dir = backup::dir_for(path);
         let mut write_conn = db::open_write_connection(path)?;
+        backup::before_update(&write_conn, &backup_dir)?;
         db::migrate(&mut write_conn)?;
         let reader = db::open_read_connection(path)?;
         Ok(Self {
             writer: Writer::spawn(write_conn)?,
             reader: Mutex::new(reader),
-            backup_dir: backup::dir_for(path),
+            backup_dir,
         })
     }
 

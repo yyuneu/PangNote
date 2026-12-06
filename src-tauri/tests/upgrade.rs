@@ -194,3 +194,105 @@ fn v010이_만든_백업으로_복원한다() {
     drop(storage);
     assert_eq!(schema_version(&path), LATEST_VERSION);
 }
+
+fn backups_of(storage: &Storage, kind: BackupKind) -> Vec<String> {
+    let mut names: Vec<String> = storage
+        .list_backups()
+        .unwrap()
+        .into_iter()
+        .filter(|backup| backup.kind == kind)
+        .map(|backup| backup.file_name)
+        .collect();
+    names.sort();
+    names
+}
+
+/// 지금 시각에서 `modifier`만큼 옮긴 백업 이름의 시각(UTC)이다.
+fn backup_stamp(modifier: &str) -> String {
+    rusqlite::Connection::open_in_memory()
+        .unwrap()
+        .query_row(
+            "SELECT strftime('%Y%m%d-%H%M%S-000', 'now', ?1)",
+            [modifier],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn 구조를_올리기_직전의_내용을_업데이트_직전_백업으로_남긴다() {
+    let (_dir, path) = copy_fixture();
+    let storage = Storage::open(&path).unwrap();
+
+    let saved = backups_of(&storage, BackupKind::BeforeUpdate);
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].starts_with("before-update-"));
+    let saved_path = storage.backup_dir().join(&saved[0]);
+    assert_eq!(schema_version(&saved_path), 5, "올리기 전의 구조 그대로다");
+    let conn = rusqlite::Connection::open_with_flags(
+        &saved_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 3);
+    drop(conn);
+
+    // 이미 올린 DB를 다시 열 때는 만들지 않는다.
+    storage.shutdown();
+    drop(storage);
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(backups_of(&storage, BackupKind::BeforeUpdate), saved);
+
+    // 업데이트 직전 백업으로도 되돌릴 수 있다.
+    block_on(storage.create_note(None)).unwrap();
+    block_on(storage.restore_backup(saved[0].clone())).unwrap();
+    let notes = storage
+        .list_notes(&ListFilter::view(NoteView::All), 100, 0)
+        .unwrap();
+    assert_eq!(notes.len(), 2);
+    storage.shutdown();
+    drop(storage);
+    assert_eq!(schema_version(&path), LATEST_VERSION);
+}
+
+#[test]
+fn 새로_만든_db는_업데이트_직전_백업을_만들지_않는다() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(&dir.path().join("pangnote.db")).unwrap();
+    assert!(storage.list_backups().unwrap().is_empty());
+    storage.shutdown();
+}
+
+#[test]
+fn 업데이트_직전_백업을_만들지_못하면_구조를_올리지_않는다() {
+    let (dir, path) = copy_fixture();
+    // 백업 폴더 자리에 파일이 있어 폴더를 만들 수 없게 한다.
+    std::fs::write(dir.path().join("backups"), b"").unwrap();
+
+    assert!(Storage::open(&path).is_err());
+    assert_eq!(schema_version(&path), 5);
+}
+
+#[test]
+fn 업데이트_직전_백업은_최근_3개와_7일치를_남긴다() {
+    let (dir, path) = copy_fixture();
+    let backup_dir = dir.path().join("backups");
+    std::fs::create_dir(&backup_dir).unwrap();
+    let old: Vec<String> = ["-10 days", "-11 days", "-12 days", "-13 days"]
+        .iter()
+        .map(|modifier| format!("before-update-{}.db", backup_stamp(modifier)))
+        .collect();
+    for name in &old {
+        std::fs::copy(FIXTURE, backup_dir.join(name)).unwrap();
+    }
+
+    let storage = Storage::open(&path).unwrap();
+    let kept = backups_of(&storage, BackupKind::BeforeUpdate);
+    assert_eq!(kept.len(), 3);
+    assert!(kept.contains(&old[0]) && kept.contains(&old[1]));
+    assert!(!kept.contains(&old[2]) && !kept.contains(&old[3]));
+    storage.shutdown();
+}

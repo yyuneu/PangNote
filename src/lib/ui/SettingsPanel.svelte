@@ -93,6 +93,11 @@
 
   const regular = $derived(backups?.filter((backup) => backup.kind === "regular") ?? []);
   const lastBackup = $derived(regular[0] ?? null);
+  const BACKUP_KIND_LABEL: Record<BackupInfo["kind"], string> = {
+    regular: "백업",
+    beforeRestore: "복원 전",
+    beforeUpdate: "업데이트 전",
+  };
 
   function report(cause: unknown): void {
     message = null;
@@ -462,8 +467,8 @@
                   {#each backups as backup (backup.fileName)}
                     <li in:popIn={{ y: -4, scale: 0.98 }} out:popOut={{ y: 0, scale: 0.98 }}>
                       <span class="backup-when">{formatDateTime(new Date(backup.createdMs))}</span>
-                      <span class="backup-kind" class:before={backup.kind === "beforeRestore"}>
-                        {backup.kind === "beforeRestore" ? "복원 전" : "백업"}
+                      <span class="backup-kind" class:before={backup.kind !== "regular"}>
+                        {BACKUP_KIND_LABEL[backup.kind]}
                       </span>
                       <span class="backup-size">{formatSize(backup.size)}</span>
                       <button
