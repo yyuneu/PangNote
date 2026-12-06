@@ -105,6 +105,26 @@ pub fn open_read_connection(path: &Path) -> Result<Connection, StorageError> {
     Ok(conn)
 }
 
+/// 이전 버전의 앱이 만든 DB라 올릴 구조가 남아 있으면 참이다. 새로 만든 빈 DB는 거짓이다.
+pub fn needs_upgrade(conn: &Connection) -> Result<bool, StorageError> {
+    let has_table: bool = conn.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'
+        )",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_table {
+        return Ok(false);
+    }
+    let current: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(current > 0 && MIGRATIONS.iter().any(|m| m.version > current))
+}
+
 /// 적용되지 않은 마이그레이션을 버전 순서대로 실행한다. 항목마다 하나의 트랜잭션으로 처리한다.
 pub fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
     conn.execute_batch(

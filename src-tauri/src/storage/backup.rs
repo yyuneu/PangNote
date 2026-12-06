@@ -2,7 +2,7 @@
 //!
 //! 사본은 SQLite Online Backup API로 만든다 (D-08). WAL을 쓰는 DB 파일을 그대로 복사하면 일관되지 않은
 //! 사본이 생길 수 있기 때문이다. 백업과 복원은 쓰기 스레드 안에서 실행하여 다른 쓰기와 섞이지 않는다.
-//! 정기 백업은 무결성을 확인한 뒤에만 남긴다. 복원 직전의 사본은 확인하지 않고 남긴다.
+//! 정기 백업은 무결성을 확인한 뒤에만 남긴다. 복원 직전과 업데이트 직전의 사본은 확인하지 않고 남긴다.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,15 +22,17 @@ use super::notes;
 const BACKUP_PREFIX: &str = "pangnote-";
 /// 복원하기 직전의 내용을 남긴 백업의 이름 앞부분이다.
 const BEFORE_RESTORE_PREFIX: &str = "before-restore-";
+/// 업데이트한 앱이 DB 구조를 올리기 직전의 내용을 남긴 백업의 이름 앞부분이다.
+const BEFORE_UPDATE_PREFIX: &str = "before-update-";
 const BACKUP_SUFFIX: &str = ".db";
 const TEMP_SUFFIX: &str = ".tmp";
 
 /// 늘 남기는 최근 정기 백업의 수다. 하루 한 번 만들므로 7일치다.
 pub const KEEP_BACKUPS: usize = 7;
-/// 늘 남기는 최근 복원 직전 백업의 수다.
+/// 늘 남기는 최근 복원 직전 백업의 수다. 업데이트 직전 백업도 같은 수를 따로 남긴다.
 const KEEP_BEFORE_RESTORE: usize = 3;
-/// 개수와 상관없이 백업을 남기는 날수다. 정기 백업은 이 기간의 날마다 가장 늦은 것을, 복원 직전 백업은
-/// 이 기간에 만든 것을 모두 남긴다.
+/// 개수와 상관없이 백업을 남기는 날수다. 정기 백업은 이 기간의 날마다 가장 늦은 것을, 복원 직전과
+/// 업데이트 직전 백업은 이 기간에 만든 것을 모두 남긴다.
 const KEEP_DAYS: u64 = 7;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// 자동 백업의 간격이다.
@@ -47,6 +49,8 @@ pub enum BackupKind {
     Regular,
     /// 복원하기 직전의 내용
     BeforeRestore,
+    /// 업데이트한 앱이 DB 구조를 올리기 직전의 내용
+    BeforeUpdate,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -69,6 +73,8 @@ fn parse_name(file_name: &str) -> Option<(BackupKind, &str)> {
     let stem = file_name.strip_suffix(BACKUP_SUFFIX)?;
     let (kind, stamp) = if let Some(stamp) = stem.strip_prefix(BEFORE_RESTORE_PREFIX) {
         (BackupKind::BeforeRestore, stamp)
+    } else if let Some(stamp) = stem.strip_prefix(BEFORE_UPDATE_PREFIX) {
+        (BackupKind::BeforeUpdate, stamp)
     } else {
         (BackupKind::Regular, stem.strip_prefix(BACKUP_PREFIX)?)
     };
@@ -222,6 +228,19 @@ pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(),
     Ok(())
 }
 
+/// 업데이트한 앱이 처음 DB를 열 때 구조를 올리기 직전의 내용을 남긴다. 쓰기 연결에서 마이그레이션 전에 호출한다.
+///
+/// 올릴 구조가 없거나 새로 만든 DB이면 아무것도 하지 않는다. 손상된 DB도 남길 수 있도록 무결성을 따지지
+/// 않는다. 사본을 만들지 못하면 오류를 돌려주어, 백업 없이 구조를 올리지 않게 한다.
+pub fn before_update(conn: &Connection, dir: &Path) -> Result<(), StorageError> {
+    if !db::needs_upgrade(conn)? {
+        return Ok(());
+    }
+    let saved = create_copy(conn, dir, BEFORE_UPDATE_PREFIX, false)?;
+    prune(dir, &[&saved]);
+    Ok(())
+}
+
 /// 백업을 최근 것부터 조회한다.
 pub fn list(dir: &Path) -> Result<Vec<BackupInfo>, StorageError> {
     let entries = match std::fs::read_dir(dir) {
@@ -264,6 +283,7 @@ pub fn since_last(dir: &Path) -> Result<Option<Duration>, StorageError> {
 ///   앞선 날의 백업이 밀려나지 않는다.
 /// - 복원 직전 백업: 최근 3개와, 최근 7일 안에 만든 것을 남긴다. 여러 번 이어서 되돌려도 처음 되돌리기
 ///   직전의 내용이 남는다.
+/// - 업데이트 직전 백업: 복원 직전 백업과 같은 기준을 따로 센다.
 ///
 /// `protect`의 파일은 지우지 않는다. 정리는 백업의 성공과 상관이 없으므로 지우지 못한 파일은 건너뛴다.
 fn prune(dir: &Path, protect: &[&Path]) {
@@ -272,7 +292,7 @@ fn prune(dir: &Path, protect: &[&Path]) {
     };
     let today = now_ms() / DAY_MS;
     let mut days = HashSet::new();
-    let (mut regular, mut before_restore) = (0, 0);
+    let (mut regular, mut before_restore, mut before_update) = (0, 0, 0);
     for backup in &backups {
         let day = backup.created_ms / DAY_MS;
         // 미래 시각의 백업도 최근 것으로 본다.
@@ -286,6 +306,10 @@ fn prune(dir: &Path, protect: &[&Path]) {
             BackupKind::BeforeRestore => {
                 before_restore += 1;
                 before_restore <= KEEP_BEFORE_RESTORE || recent
+            }
+            BackupKind::BeforeUpdate => {
+                before_update += 1;
+                before_update <= KEEP_BEFORE_RESTORE || recent
             }
         };
         let path = dir.join(&backup.file_name);
@@ -360,6 +384,10 @@ mod tests {
         assert_eq!(
             kind_of("before-restore-20261129-221530-123.db"),
             Some(BackupKind::BeforeRestore)
+        );
+        assert_eq!(
+            kind_of("before-update-20261129-221530-123.db"),
+            Some(BackupKind::BeforeUpdate)
         );
         assert_eq!(kind_of("pangnote.db"), None);
         assert_eq!(kind_of("pangnote-20261129-221530-123.db.tmp"), None);
