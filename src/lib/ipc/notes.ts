@@ -118,7 +118,7 @@ export interface NoteVersionDetail extends Omit<NoteVersion, "preview"> {
 
 export interface BackupInfo {
   fileName: string;
-  kind: "regular" | "beforeRestore";
+  kind: "regular" | "beforeRestore" | "beforeUpdate";
   /** 만든 시각이다. 유닉스 시간의 밀리초다. */
   createdMs: number;
   size: number;
