@@ -453,6 +453,11 @@
     untrack(scheduleSearch);
   });
 
+  /** 검색 칸에 포커스가 있는지다. 검색 결과로 다른 메모가 열려도 편집기가 포커스를 가져가지 않게 한다. */
+  function searching(): boolean {
+    return searchInput !== null && document.activeElement === searchInput;
+  }
+
   function focusSearch(): void {
     searchInput?.focus();
     searchInput?.select();
@@ -462,6 +467,7 @@
   async function newNote(): Promise<void> {
     const created = await afterFlush(async () => {
       const note = await createNote(view === "all" ? folderId : null);
+      keepListFocus = false;
       if (view !== "all") folderId = null;
       calendarOpen = false;
       stopSelecting();
@@ -476,6 +482,7 @@
   /** 캘린더에서 고른 메모를 편집 화면에 연다. 어느 보기에 있든 보이도록 모든 메모에서 연다. */
   async function openNoteFromCalendar(id: string): Promise<void> {
     await afterFlush(async () => {
+      keepListFocus = false;
       calendarOpen = false;
       view = "all";
       folderId = null;
@@ -1032,7 +1039,7 @@
                   bind:this={noteEditor}
                   noteId={current.id}
                   fontFamily={currentFont}
-                  autofocus={!keepListFocus}
+                  autofocus={!keepListFocus && !searching()}
                   onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
                 />

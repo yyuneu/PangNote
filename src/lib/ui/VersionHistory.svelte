@@ -17,6 +17,7 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import { previewBlocks } from "./docPreview";
+  import { trapFocus } from "./focusTrap";
 
   let {
     noteId,
@@ -146,6 +147,7 @@
     aria-labelledby="versions-title"
     tabindex="-1"
     bind:this={dialog}
+    use:trapFocus
     in:popIn={{ y: 14, scale: 0.94, duration: 360 }}
     out:popOut={{ scale: 0.96 }}
   >
