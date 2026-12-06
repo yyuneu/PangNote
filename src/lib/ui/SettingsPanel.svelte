@@ -38,6 +38,7 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import { trapFocus } from "./focusTrap";
   import FontPicker from "./FontPicker.svelte";
   import TaskbarSettings from "./TaskbarSettings.svelte";
   import ThemeColorEditor from "./ThemeColorEditor.svelte";
@@ -320,6 +321,7 @@
     aria-labelledby="settings-title"
     tabindex="-1"
     bind:this={dialog}
+    use:trapFocus
     in:popIn={{ y: 14, scale: 0.94, duration: 360 }}
     out:popOut={{ scale: 0.96 }}
   >

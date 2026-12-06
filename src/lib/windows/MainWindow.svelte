@@ -453,6 +453,11 @@
     untrack(scheduleSearch);
   });
 
+  /** 검색 칸에 포커스가 있는지다. 검색 결과로 다른 메모가 열려도 편집기가 포커스를 가져가지 않게 한다. */
+  function searching(): boolean {
+    return searchInput !== null && document.activeElement === searchInput;
+  }
+
   function focusSearch(): void {
     searchInput?.focus();
     searchInput?.select();
@@ -462,6 +467,7 @@
   async function newNote(): Promise<void> {
     const created = await afterFlush(async () => {
       const note = await createNote(view === "all" ? folderId : null);
+      keepListFocus = false;
       if (view !== "all") folderId = null;
       calendarOpen = false;
       stopSelecting();
@@ -476,6 +482,7 @@
   /** 캘린더에서 고른 메모를 편집 화면에 연다. 어느 보기에 있든 보이도록 모든 메모에서 연다. */
   async function openNoteFromCalendar(id: string): Promise<void> {
     await afterFlush(async () => {
+      keepListFocus = false;
       calendarOpen = false;
       view = "all";
       folderId = null;
@@ -550,15 +557,25 @@
   }
 
   /** 버전으로 되돌린다. 저장소가 지금 내용을 버전으로 남긴 뒤 바꾸므로 편집기를 새로 불러온다. */
+  /**
+   * 버전으로 되돌린다. 저장하지 못했거나 되돌리지 못한 사유는 던져서 버전 기록 창이 보이게 한다.
+   * 창 뒤의 오류 줄에 쓰면 창에 가려 보이지 않는다.
+   */
   async function restoreVersion(versionId: number): Promise<void> {
-    if (currentId === null) return;
+    if (currentId === null || busy) return;
     const id = currentId;
-    await afterFlush(async () => {
+    busy = true;
+    error = null;
+    try {
+      if (!(await flushCurrent())) throw new Error(UNSAVED_MESSAGE);
       await restoreNoteVersion(id, versionId);
       versionsOpen = false;
       editorEpoch += 1;
-      await refresh(true);
-    });
+    } finally {
+      busy = false;
+    }
+    // 되돌린 뒤에는 창이 닫혀 있으므로 목록을 읽지 못한 사유는 메인 창에 보인다.
+    await refresh(true).catch(report);
   }
 
   async function openSettings(): Promise<void> {
@@ -918,26 +935,24 @@
                   <span class="chip-name muted">폴더 없음</span>
                 {/if}
               </button>
-              <div class="folder-menu">
-                <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
-                  <div class="menu-label">폴더로 옮기기</div>
-                  <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
-                    <span class="chip-swatch empty" aria-hidden="true"></span>
-                    <span class="menu-name">폴더 없음</span>
-                    {#if current.folderId === null}<Check size={15} />{/if}
+              <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
+                <div class="menu-label">폴더로 옮기기</div>
+                <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
+                  <span class="chip-swatch empty" aria-hidden="true"></span>
+                  <span class="menu-name">폴더 없음</span>
+                  {#if current.folderId === null}<Check size={15} />{/if}
+                </button>
+                {#each folders as folder (folder.id)}
+                  <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
+                    <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
+                    <span class="menu-name">{folder.name}</span>
+                    {#if current.folderId === folder.id}<Check size={15} />{/if}
                   </button>
-                  {#each folders as folder (folder.id)}
-                    <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
-                      <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
-                      <span class="menu-name">{folder.name}</span>
-                      {#if current.folderId === folder.id}<Check size={15} />{/if}
-                    </button>
-                  {/each}
-                  {#if folders.length === 0}
-                    <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
-                  {/if}
-                </PopoverMenu>
-              </div>
+                {/each}
+                {#if folders.length === 0}
+                  <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
+                {/if}
+              </PopoverMenu>
             </div>
             <div class="head-actions">
               <button
@@ -1032,7 +1047,7 @@
                   bind:this={noteEditor}
                   noteId={current.id}
                   fontFamily={currentFont}
-                  autofocus={!keepListFocus}
+                  autofocus={!keepListFocus && !searching()}
                   onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
                 />
@@ -1216,7 +1231,8 @@
   }
 
   /* 폴더 메뉴는 버튼의 왼쪽에 맞춰 연다. */
-  .folder-menu :global(.menu) {
+  /* 메뉴는 칩과 같은 부모에 둔다. 메뉴가 열린 채 칩을 누르면 다시 열리지 않고 닫힌다. */
+  .folder-pick :global(.menu) {
     right: auto;
     left: 0;
     max-height: 320px;
