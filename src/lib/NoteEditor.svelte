@@ -7,6 +7,7 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderIcon from "@lucide/svelte/icons/folder";
+  import LinkIcon from "@lucide/svelte/icons/link";
   import Network from "@lucide/svelte/icons/network";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -878,24 +879,25 @@
     </button>
   {/snippet}
 
+  <!-- 날짜 선택기와 같은 결이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
   {#snippet linkItems()}
     <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
-      <FileText size={17} />
+      <span class="link-icon"><FileText size={16} strokeWidth={2.1} /></span>
       <span class="link-label">파일 선택…</span>
-      <kbd class="pn-kbd">Ctrl+O</kbd>
+      <kbd class="link-key">Ctrl+O</kbd>
     </button>
     <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
-      <FolderIcon size={17} />
+      <span class="link-icon"><FolderIcon size={16} strokeWidth={2.1} /></span>
       <span class="link-label">폴더 선택…</span>
-      <kbd class="pn-kbd">Ctrl+Shift+O</kbd>
+      <kbd class="link-key">Ctrl+Shift+O</kbd>
     </button>
     <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
-      <Network size={17} />
+      <span class="link-icon"><Network size={16} strokeWidth={2.1} /></span>
       <span class="link-label">네트워크 경로 입력…</span>
     </button>
-    <div class="menu-separator"></div>
+    <div class="menu-separator link-separator"></div>
     <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
-      <Pencil size={17} />
+      <span class="link-icon"><Pencil size={16} strokeWidth={2.1} /></span>
       <span class="link-label">직접 경로 입력…</span>
     </button>
   {/snippet}
@@ -974,7 +976,7 @@
 
     <div class="group links">
       <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 위로 고르는 메뉴가 열린다. -->
-      <div class="link-pick">
+      <div class="link-pick pn-soft">
         <button
           type="button"
           class="pn-icon-button"
@@ -992,6 +994,7 @@
           <FolderIcon size={ICON_SIZE} />
         </button>
         <PopoverMenu bind:open={linkMenuOpen} placement="above" label="파일/폴더 링크">
+          <p class="link-head" aria-hidden="true"><LinkIcon size={13} strokeWidth={2.4} />파일/폴더 링크</p>
           {@render linkItems()}
         </PopoverMenu>
       </div>
@@ -999,7 +1002,7 @@
 
     <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
     <div class="group overflow">
-      <div class="overflow-pick">
+      <div class="overflow-pick pn-soft">
         <button
           type="button"
           class="pn-icon-button"
@@ -1240,17 +1243,95 @@
     display: none;
   }
 
-  /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다. */
+  /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다.
+     카드는 날짜 선택기와 같은 부드러운 면이다(app.css의 .pn-soft). */
   .link-pick :global(.menu) {
-    min-width: 250px;
+    min-width: 272px;
+    padding: 8px;
+    border-color: var(--pn-soft-edge);
+    border-radius: 20px;
+    background: var(--pn-soft-card);
+    box-shadow: var(--pn-soft-shadow);
+  }
+
+  .link-pick :global(.pill) {
+    border-radius: 12px;
+    background: var(--pn-soft-hover);
+  }
+
+  /* 메뉴의 머리표다. 날짜 선택기의 날짜 칩과 같은 알약이다. */
+  .link-head {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
+    height: 24px;
+    margin: 2px 4px 6px;
+    padding: 0 10px 0 9px;
+    border-radius: 999px;
+    background: var(--pn-soft-tint);
+    color: var(--pn-accent-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .link-head > :global(svg) {
+    color: var(--pn-accent-strong);
+  }
+
+  .note .link-item {
+    gap: 11px;
+    height: 40px;
+    padding: 0 8px 0 6px;
+    border-radius: 12px;
+    color: var(--pn-soft-ink, var(--pn-text));
+    font-weight: 600;
+  }
+
+  .link-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background: var(--pn-soft-tint, var(--pn-accent-soft));
+    color: var(--pn-accent-strong);
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  /* 올린 항목은 바탕이 옅은 강조색이 되므로 아이콘 칸은 카드 색으로 바꿔 구별한다. */
+  .link-item:hover .link-icon {
+    background: var(--pn-soft-card, var(--pn-surface));
+    scale: 1.06;
   }
 
   .link-label {
     flex: 1;
   }
 
-  .link-item .pn-kbd {
+  .link-key {
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--pn-soft-tint, var(--pn-accent-soft));
+    color: var(--pn-accent-text);
+    font-family: inherit;
     font-size: 11px;
+    font-weight: 700;
+    line-height: 20px;
+    white-space: nowrap;
+    transition: background-color 200ms var(--pn-ease-soft);
+  }
+
+  .link-item:hover .link-key {
+    background: var(--pn-soft-card, var(--pn-surface));
+  }
+
+  .note .link-separator {
+    margin: 5px 8px;
+    background: var(--pn-soft-divider, var(--pn-border));
   }
 
   /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */
