@@ -21,6 +21,7 @@ src-tauri/WixTools/
 
 # 로컬 데이터 (메모 DB, 백업)
 *.db
+!src-tauri/tests/fixtures/*.db
 *.db-wal
 *.db-shm
 *.sqlite
