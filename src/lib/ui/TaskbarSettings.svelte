@@ -62,7 +62,7 @@
 <!-- 시안의 작업표시줄 설정이다. 고른 방식과 아이콘 연동이 작업표시줄에서 어떻게 보이는지 미리보기로 보여 준다. -->
 <div class="block first" use:enter={{ index: 0 }}>
   <strong class="block-title" id="taskbar-mode-title">메모 창 표시 방식</strong>
-  <span class="muted">바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요.</span>
+  <span class="muted">바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요. 시작 메뉴에서 "새 메모"를 검색하면 새 메모를 바로 열 수 있어요. 메모마다 개별 표시이면 메모 단추를 작업표시줄에 고정했을 때 그 메모가 다시 열려요.</span>
   <div class="modes" role="radiogroup" aria-labelledby="taskbar-mode-title">
     {#each MODES as item (item.id)}
       {@const chosen = mode === item.id}

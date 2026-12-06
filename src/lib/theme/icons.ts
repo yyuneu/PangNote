@@ -20,6 +20,7 @@ import {
   calendarTaskbarArt,
   iconTheme,
   mainArt,
+  noteKindArt,
   noteOwnArt,
   noteTaskbarArt,
   senecaArt,
@@ -114,10 +115,11 @@ interface ShortcutArt {
   main: IconLayer[] | null;
   calendar: IconLayer[] | null;
   seneca: IconLayer[] | null;
+  note: IconLayer[] | null;
 }
 
 /**
- * 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 바꾼다. 설치한 앱은 창 단추와 고정한 단추에 창의 아이콘이 아닌
+ * 시작 메뉴와 바탕화면의 앱·위젯·새 메모 바로가기 아이콘을 바꾼다. 설치한 앱은 창 단추와 고정한 단추에 창의 아이콘이 아닌
  * 같은 앱 사용자 모델 ID를 가진 바로가기의 아이콘을 쓴다.
  */
 async function applyShortcut(art: ShortcutArt): Promise<void> {
@@ -140,6 +142,7 @@ async function applyShortcut(art: ShortcutArt): Promise<void> {
       main: await draw(art.main),
       calendar: await draw(art.calendar),
       seneca: await draw(art.seneca),
+      note: await draw(art.note),
     });
     applied.set("shortcut", key);
   } finally {
@@ -241,8 +244,8 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     if (policy) {
       await applyShortcut(
         theme.app
-          ? { main: art, calendar: calendarArt(theme), seneca: senecaArt(theme) }
-          : { main: null, calendar: null, seneca: null },
+          ? { main: art, calendar: calendarArt(theme), seneca: senecaArt(theme), note: noteKindArt(theme) }
+          : { main: null, calendar: null, seneca: null, note: null },
       ).catch(() => {});
     }
   } else if (label === CALENDAR_WINDOW) {

@@ -108,22 +108,24 @@ macro_rules! app_commands {
 pub fn run() {
     // PC를 켤 때 Windows가 실행한 경우다. 바탕화면에 띄워 둔 메모 창만 다시 연다.
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
-    // 작업 표시줄에 고정한 위젯 단추로 실행한 경우다. 메모 관리 창 대신 그 위젯을 연다.
-    let launched_widget = taskbar::widget_from_args(std::env::args());
+    // 시작 메뉴의 위젯·새 메모 바로가기나 작업 표시줄에 고정한 단추로 실행한 경우다. 메모 관리 창 대신 그 창을 연다.
+    let launch = taskbar::launch_from_args(std::env::args());
 
     let builder = tauri::Builder::default()
         // 앱은 하나만 실행한다. 두 프로세스가 같은 DB에 쓰지 않게 하기 위함이다.
         // 다른 초기화보다 먼저 등록해야 두 번째 실행이 DB를 열기 전에 끝난다.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // 이미 실행 중일 때 사용자가 앱을 다시 실행하면 메모 관리 창을 보여 준다.
-            // 고정한 위젯 단추로 실행했으면 그 위젯을 보여 준다.
-            if let Some(kind) = taskbar::widget_from_args(&args) {
-                commands::show_widget_later(app, kind);
+            // 바로가기나 고정한 단추로 실행했으면 그 창을 보여 준다.
+            if let Some(launch) = taskbar::launch_from_args(&args) {
+                commands::show_launch_later(app, launch);
             } else if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
                 let _ = commands::show_main_window(app);
             }
         }))
         .setup(move |app| {
+            // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
+            taskbar::set_process_app_id(&app.config().identifier);
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
             let opened = data_dir(app).and_then(|dir| {
                 Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())
@@ -179,8 +181,8 @@ pub fn run() {
                             && commands::open_seneca_widget_for(app.handle(), &state).is_ok()
                     });
 
-            if let Some(kind) = launched_widget {
-                commands::show_widget_later(app.handle(), kind);
+            if let Some(launch) = launch {
+                commands::show_launch_later(app.handle(), launch);
             } else if !autostarted {
                 commands::show_main_window(app.handle())?;
             } else if restored == 0 && !widget_restored && !seneca_restored {

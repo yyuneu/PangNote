@@ -167,6 +167,7 @@ export function noteOwnArt(policy: TaskbarPolicy | null, settings: ThemeSettings
  * 메모 창의 큰 아이콘이다. 작업표시줄과 창 전환 화면에 나온다.
  * 메모 관리 창과 하나로 묶여 작업표시줄에 나오면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다. 그 밖에는 메모 창 자신의 아이콘이다.
  * 메모 창끼리 묶을 때도 창마다 자기 색의 아이콘을 쓰므로, 묶음의 단추에는 그 가운데 한 메모의 색이 나온다.
+ * 설치한 앱에서는 종류별로 묶은 메모 단추가 같은 ID를 가진 시작 메뉴의 새 메모 바로가기 아이콘(`noteKindArt`)을 쓴다.
  */
 export function noteTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings, color: NoteColor): IconLayer[] {
   if (policy?.note && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
@@ -199,14 +200,16 @@ const SAMPLE_NOTES: NoteColor[] = ["butter", "rose", "sky"];
 /**
  * 설정대로 창을 띄웠을 때 작업표시줄에 나오는 단추의 목록이다.
  * 메모 관리 창, 메모 창 셋, 캘린더 위젯, 세네카 계산기를 띄운 것으로 본다. 아이콘은 실제 창이 쓰는 것과 같은 함수로 고른다.
+ * 메모 창을 종류별로 묶으면 설치한 앱의 단추처럼 새 메모 바로가기의 아이콘을 보여 준다.
  */
 export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): TaskbarButton[] {
   const buttons: TaskbarButton[] = [
     { id: "main", layers: mainArt(iconTheme(policy, settings)), main: true },
   ];
-  if (policy.note && policy.grouping !== "app") {
-    const shown = policy.grouping === "window" ? SAMPLE_NOTES : SAMPLE_NOTES.slice(0, 1);
-    for (const color of shown) {
+  if (policy.note && policy.grouping === "kind") {
+    buttons.push({ id: "note", layers: noteKindArt(iconTheme(policy, settings)), main: false });
+  } else if (policy.note && policy.grouping === "window") {
+    for (const color of SAMPLE_NOTES) {
       buttons.push({ id: `note-${color}`, layers: noteTaskbarArt(policy, settings, color), main: false });
     }
   }

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "pangnote",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "identifier": "com.pangnote.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -44,7 +44,8 @@
       "../LICENSE": "LICENSE.txt",
       "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
       "icons/widget-calendar.ico": "icons/widget-calendar.ico",
-      "icons/widget-seneca.ico": "icons/widget-seneca.ico"
+      "icons/widget-seneca.ico": "icons/widget-seneca.ico",
+      "icons/widget-note.ico": "icons/widget-note.ico"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
