@@ -760,6 +760,7 @@ pub struct ShortcutIcons {
     main: Option<Vec<tauri::image::JsImage>>,
     calendar: Option<Vec<tauri::image::JsImage>>,
     seneca: Option<Vec<tauri::image::JsImage>>,
+    note: Option<Vec<tauri::image::JsImage>>,
 }
 
 /// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
@@ -785,8 +786,8 @@ fn shortcut_images(
 }
 
 /// 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 테마 색으로 바꾼다. 그림이 없는 종류는 기본 아이콘으로
-/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯은 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창 단추와
-/// 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯과 새 메모는 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창
+/// 단추와 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
 #[tauri::command]
 pub async fn set_app_shortcut_icon(
     app: AppHandle,
@@ -800,8 +801,8 @@ pub async fn set_app_shortcut_icon(
         .resource_dir()
         .ok()
         .map(|dir| taskbar::plain_path(&dir).join("icons"));
-    let widget = |kind: &str, images| shortcut::Target {
-        arguments: format!("{}{kind}", taskbar::WIDGET_ARG_PREFIX),
+    let widget = |kind: &str, arguments: String, images| shortcut::Target {
+        arguments,
         default_icon: resource_icons
             .as_ref()
             .map(|dir| dir.join(format!("widget-{kind}.ico")))
@@ -820,11 +821,18 @@ pub async fn set_app_shortcut_icon(
             },
             widget(
                 taskbar::CALENDAR_KIND,
+                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::CALENDAR_KIND),
                 shortcut_images(&resources, icons.calendar)?,
             ),
             widget(
                 taskbar::SENECA_KIND,
+                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::SENECA_KIND),
                 shortcut_images(&resources, icons.seneca)?,
+            ),
+            widget(
+                taskbar::NOTE_KIND,
+                taskbar::NEW_NOTE_ARG.to_owned(),
+                shortcut_images(&resources, icons.note)?,
             ),
         ]
     };
