@@ -217,7 +217,7 @@ pub fn set_icon(
         || height > MAX_ICON_SIZE
         || rgba.len() as u64 != pixels
     {
-        return Err("아이콘의 크기가 올바르지 않다".into());
+        return Err("아이콘의 크기가 올바르지 않아요.".into());
     }
     replace_icon(app, window, rgba, width, height)
 }

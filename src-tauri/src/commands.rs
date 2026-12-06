@@ -881,7 +881,7 @@ pub fn resize_widget_window(
 ) -> Result<(), StorageError> {
     require_calendar_window(&window)?;
     if !width.is_finite() || !height.is_finite() {
-        return Err(StorageError::Other("창의 크기가 올바르지 않다".into()));
+        return Err(StorageError::Other("창의 크기가 올바르지 않아요.".into()));
     }
     // 일정 창을 띄우느라 키워 둔 상태였다면 되돌릴 값을 버린다. 새 크기가 원래 크기가 된다.
     room.take();
@@ -1316,7 +1316,7 @@ fn widget_kind_of(window: &WebviewWindow) -> Result<&'static str, StorageError> 
     match window.label() {
         CALENDAR_WINDOW => Ok(CALENDAR_WIDGET),
         SENECA_WINDOW => Ok(SENECA_WIDGET),
-        _ => Err(StorageError::Other("위젯 창에서만 사용할 수 있다".into())),
+        _ => Err(StorageError::Other("위젯 창에서만 쓸 수 있어요.".into())),
     }
 }
 
@@ -1326,7 +1326,7 @@ fn require_calendar_window(window: &WebviewWindow) -> Result<(), StorageError> {
         Ok(())
     } else {
         Err(StorageError::Other(
-            "캘린더 위젯 창에서만 사용할 수 있다".into(),
+            "캘린더 위젯 창에서만 쓸 수 있어요.".into(),
         ))
     }
 }
@@ -1340,7 +1340,7 @@ fn note_id_of(window: &WebviewWindow) -> Result<&str, StorageError> {
     window
         .label()
         .strip_prefix(NOTE_WINDOW_PREFIX)
-        .ok_or_else(|| StorageError::Other("독립 메모 창에서만 사용할 수 있다".into()))
+        .ok_or_else(|| StorageError::Other("독립 메모 창에서만 쓸 수 있어요.".into()))
 }
 
 fn is_on_screen(window: &WebviewWindow, geometry: WindowGeometry) -> bool {

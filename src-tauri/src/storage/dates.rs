@@ -133,7 +133,7 @@ pub fn clamped(month_index: i64, day: u32) -> Date {
 
 /// 날짜 문자열을 읽는다. 올바르지 않으면 오류다.
 pub fn require(value: &str) -> Result<Date, StorageError> {
-    Date::parse(value).ok_or_else(|| StorageError::Other("날짜가 올바르지 않다".into()))
+    Date::parse(value).ok_or_else(|| StorageError::Other("날짜가 올바르지 않아요.".into()))
 }
 
 /// `HH:MM` 형식의 시각인지 확인한다.

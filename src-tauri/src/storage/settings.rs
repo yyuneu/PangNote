@@ -15,10 +15,10 @@ pub fn validate(key: &str, value: Option<&str>) -> Result<(), StorageError> {
             b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
         });
     if !key_ok {
-        return Err(StorageError::Other("설정 키가 올바르지 않다".into()));
+        return Err(StorageError::Other("설정 이름이 올바르지 않아요.".into()));
     }
     if value.is_some_and(|value| value.len() > MAX_VALUE_LEN) {
-        return Err(StorageError::Other("설정 값이 너무 길다".into()));
+        return Err(StorageError::Other("설정 값이 너무 길어요.".into()));
     }
     Ok(())
 }

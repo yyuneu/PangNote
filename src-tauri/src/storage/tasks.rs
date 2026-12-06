@@ -168,7 +168,7 @@ pub fn apply(
         .optional()?
         .ok_or(StorageError::NotFound)?;
     let mut root: Value = serde_json::from_str(&doc)
-        .map_err(|_| StorageError::Other("메모의 문서를 읽을 수 없다".into()))?;
+        .map_err(|_| StorageError::Other("메모의 내용을 읽을 수 없어요.".into()))?;
 
     let block_id = match &change {
         TaskChange::Append { title, due } => {
@@ -203,7 +203,7 @@ pub fn apply(
     };
 
     let doc = serde_json::to_string(&root)
-        .map_err(|_| StorageError::Other("메모의 문서를 만들 수 없다".into()))?;
+        .map_err(|_| StorageError::Other("메모의 내용을 만들지 못했어요.".into()))?;
     notes::write_patched_doc(&tx, &note_id, &doc)?;
     tx.commit()?;
     Ok(TaskPatch {
@@ -232,7 +232,9 @@ fn normalize(change: TaskChange) -> Result<TaskChange, StorageError> {
                 .collect::<Vec<_>>()
                 .join(" ");
             if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS {
-                return Err(StorageError::Other("할 일의 제목이 올바르지 않다".into()));
+                return Err(StorageError::Other(
+                    "할 일의 내용이 올바르지 않아요.".into(),
+                ));
             }
             TaskChange::Append { title, due }
         }
@@ -255,7 +257,9 @@ fn normalize(change: TaskChange) -> Result<TaskChange, StorageError> {
                     .iter()
                     .any(|line| line.chars().count() > MAX_LINE_CHARS)
             {
-                return Err(StorageError::Other("메모에 더할 글이 올바르지 않다".into()));
+                return Err(StorageError::Other(
+                    "메모에 더할 글이 올바르지 않아요.".into(),
+                ));
             }
             TaskChange::Text { lines }
         }
@@ -344,7 +348,7 @@ fn append_paragraph(root: &mut Value, paragraph: Value) -> Result<(), StorageErr
         .filter(|object| object.get("type").and_then(Value::as_str) == Some("doc"))
         .map(|object| object.entry("content").or_insert_with(|| json!([])))
         .and_then(Value::as_array_mut)
-        .ok_or_else(|| StorageError::Other("메모의 문서를 읽을 수 없다".into()))?;
+        .ok_or_else(|| StorageError::Other("메모의 내용을 읽을 수 없어요.".into()))?;
     // 새 메모의 빈 문단 하나는 더하는 문단으로 바꾼다. 빈 줄 아래에 놓이지 않는다.
     let only_empty = content.len() == 1
         && content[0].get("type").and_then(Value::as_str) == Some("paragraph")

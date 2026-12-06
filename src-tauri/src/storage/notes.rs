@@ -447,7 +447,7 @@ pub fn set_color(conn: &Connection, id: &str, color: &str) -> Result<(), Storage
     } else if CUSTOM_COLORS.contains(&color) {
         "UPDATE notes SET custom_color = ?2 WHERE id = ?1 AND deleted_at IS NULL"
     } else {
-        return Err(StorageError::Other("메모 색상이 올바르지 않다".into()));
+        return Err(StorageError::Other("메모 색이 올바르지 않아요.".into()));
     };
     changed_one(conn.execute(sql, params![id, color])?)
 }
@@ -474,7 +474,7 @@ fn normalize_font(font: Option<&str>) -> Result<Option<String>, StorageError> {
         return Ok(None);
     };
     if font.chars().count() > MAX_FONT_CHARS || font.chars().any(char::is_control) {
-        return Err(StorageError::Other("글꼴 이름이 올바르지 않다".into()));
+        return Err(StorageError::Other("글꼴 이름이 올바르지 않아요.".into()));
     }
     Ok(Some(font.to_owned()))
 }
@@ -628,7 +628,7 @@ pub(super) fn renew_purge_after_restore(conn: &Connection) -> Result<(), Storage
 fn unique(ids: &[String]) -> Result<Vec<String>, StorageError> {
     if ids.is_empty() || ids.len() > MAX_BATCH {
         return Err(StorageError::Other(
-            "한 번에 처리할 수 없는 메모의 수다".into(),
+            "한 번에 처리할 수 있는 메모의 수를 넘었어요.".into(),
         ));
     }
     let mut seen = HashSet::new();
