@@ -1888,9 +1888,19 @@
     color: var(--pn-danger);
   }
 
-  /* 완료한 할 일의 마감일은 흐리게 둔다. 지났거나 오늘이어도 알리지 않는다. */
-  .body :global(.pn-block[data-checked="true"] .pn-due) {
+  /* 완료한 할 일의 알약(마감일, 링크)은 모두 흐리게 둔다. 마감일은 지났거나 오늘이어도 알리지 않는다.
+     누르면 여전히 달력이 열리고 링크가 열린다. */
+  .body :global(.pn-block[data-checked="true"] .pn-due),
+  .body :global(.pn-block[data-checked="true"] .pn-filelink) {
     background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pn-text-done) 35%, transparent);
     color: var(--pn-text-done);
+  }
+
+  /* 줄 끝을 눌러 커서를 두면 Backspace로 마감일을 지울 수 있다. 그때 알약에 링크를 골랐을 때와 같은 테를 두른다. */
+  .body :global(.pn-block.pn-due-armed .pn-due) {
+    box-shadow:
+      inset 0 0 0 1.5px var(--pn-accent),
+      0 0 0 2px var(--pn-accent-soft);
   }
 </style>
