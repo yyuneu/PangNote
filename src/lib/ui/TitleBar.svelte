@@ -39,7 +39,7 @@
 </script>
 
 <!-- 시안의 타이틀바다. 빈 곳을 끌면 창이 움직이고 두 번 누르면 최대화된다. -->
-<header class="titlebar" use:dragRegion={{ maximizeOnDoubleClick: true }}>
+<header class="titlebar" data-help-bar="main" use:dragRegion={{ maximizeOnDoubleClick: true }}>
   <span class="icon"><IconArt layers={mainArt(theme)} size={22} /></span>
   <span class="name">pangnote</span>
   <div class="controls">

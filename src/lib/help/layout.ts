@@ -47,8 +47,6 @@ export interface CoachMark {
 
 export interface CoachLayout {
   marks: CoachMark[];
-  /** 테두리, 연결선, 설명 글이 차지하는 영역이다. 다른 내용을 놓을 빈자리를 찾을 때 쓴다. */
-  obstacles: Box[];
   /** 설명 글이 화면 밖이나 비워 둘 자리로 나가거나, 위쪽 요소와 아래쪽 요소의 설명 글과 연결선이 서로 만나는지 여부다. */
   overflow: boolean;
 }
@@ -413,7 +411,7 @@ export function layoutCoachMarks(
 
   // 위쪽 요소와 아래쪽 요소의 설명이 같은 높이까지 와도 가로로 떨어져 있으면 괜찮다. 실제로 만날 때만 넘친 것으로 본다.
   const sidesMeet = sideAreas[0].some((box) => sideAreas[1].some((other) => meets(box, other, ROW_GAP)));
-  return { marks, obstacles, overflow: outside || sidesMeet };
+  return { marks, overflow: outside || sidesMeet };
 }
 
 /** 두 영역이 겹치거나 위아래로 `gap`보다 가까운지 여부다. 너비가 0인 세로 연결선도 다룬다. */
@@ -470,44 +468,5 @@ function besideLabelTop(
   return preferred;
 }
 
-/** 빈자리를 찾을 때 위치를 옮겨 보는 간격이다. */
+/** 옆 설명 글의 높이를 옮겨 보는 간격이다. */
 const SPOT_STEP = 8;
-
-/**
- * 주어진 크기의 상자를 다른 영역과 겹치지 않게 놓을 수 있는 자리를 찾는다.
- * 여러 곳에 놓을 수 있으면 화면 가운데에 가장 가까운 자리를 고른다. 자리가 없으면 `null`이다.
- */
-export function findFreeSpot(
-  obstacles: Box[],
-  size: { width: number; height: number },
-  viewport: { width: number; height: number },
-  gap = 16,
-): { left: number; top: number } | null {
-  const maxLeft = viewport.width - MARGIN - size.width;
-  const maxTop = viewport.height - MARGIN - size.height;
-  if (maxLeft < MARGIN || maxTop < MARGIN) return null;
-
-  const idealLeft = (viewport.width - size.width) / 2;
-  const idealTop = (viewport.height - size.height) / 2;
-  let best: { left: number; top: number } | null = null;
-  let bestDistance = Infinity;
-
-  for (let top = MARGIN; top <= maxTop; top += SPOT_STEP) {
-    for (let left = MARGIN; left <= maxLeft; left += SPOT_STEP) {
-      const distance = (left - idealLeft) ** 2 + (top - idealTop) ** 2;
-      if (distance >= bestDistance) continue;
-      const blocked = obstacles.some(
-        (box) =>
-          left < box.left + box.width + gap &&
-          left + size.width > box.left - gap &&
-          top < box.top + box.height + gap &&
-          top + size.height > box.top - gap,
-      );
-      if (!blocked) {
-        best = { left, top };
-        bestDistance = distance;
-      }
-    }
-  }
-  return best;
-}

@@ -1009,6 +1009,7 @@
         <button
           type="button"
           class="pn-icon-button"
+          data-help="toolbar-more"
           aria-label="숨은 도구"
           title="숨은 도구"
           aria-haspopup="menu"

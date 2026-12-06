@@ -13,7 +13,7 @@
 
   import { currentDefaultFont, onDefaultFontChange, saveDefaultFont } from "../defaultFont";
   import { cachedFonts, findFont, loadFonts } from "../fonts";
-  import { EXTRA_SHORTCUTS, HELP_ITEMS } from "../help/items";
+  import { SHORTCUT_GROUPS } from "../help/items";
   import {
     appInfo,
     createBackup,
@@ -55,11 +55,8 @@
   ] as const;
   type SectionId = (typeof SECTIONS)[number]["id"];
 
-  /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
-  const SHORTCUTS = [
-    ...HELP_ITEMS.filter((item) => item.keys).map((item) => ({ name: item.name, keys: item.keys ?? "" })),
-    ...EXTRA_SHORTCUTS,
-  ].filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index);
+  /** 단축키 목록이다. 사용법 안내의 단축키 목록과 같다. */
+  const SHORTCUTS = SHORTCUT_GROUPS.flatMap((group) => group.items);
 
   let section = $state<SectionId>("general");
   const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
