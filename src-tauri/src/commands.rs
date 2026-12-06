@@ -1,5 +1,6 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈과 창 관리 함수에 전달한다.
 
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,7 @@ use tauri::{
 };
 
 use crate::autostart;
+use crate::shortcut;
 use crate::storage::{
     BackupInfo, CALENDAR_WIDGET, CalendarItem, CustomPaper, CustomPaperInput, DeletedNotes, Event,
     EventInput, Folder, HistoryEntry, HistoryInput, KEEP_DELETED_DAYS, ListFilter, Note,
@@ -750,6 +752,47 @@ pub fn set_taskbar_icon(
     let image = icon.into_img(&resources).map_err(window_error)?;
     taskbar::set_icon(&app, &window, image.rgba(), image.width(), image.height())
         .map_err(StorageError::Other)
+}
+
+/// 시작 메뉴와 바탕화면의 앱 바로가기 아이콘을 테마 색으로 바꾼다. `icons`가 없으면 실행 파일의 아이콘으로
+/// 되돌린다. 설치한 앱의 메인 창 단추와 작업 표시줄에 고정한 앱은 이 바로가기의 아이콘을 쓴다.
+#[tauri::command]
+pub async fn set_app_shortcut_icon(
+    webview: tauri::Webview,
+    storage: State<'_, Storage>,
+    icons: Option<Vec<tauri::image::JsImage>>,
+) -> Result<(), StorageError> {
+    let images = match icons {
+        Some(icons) => {
+            let resources = webview.resources_table();
+            let mut images = Vec::with_capacity(icons.len());
+            for icon in icons {
+                let image = icon.into_img(&resources).map_err(window_error)?;
+                if image.width() != image.height() {
+                    return Err(StorageError::Other("아이콘은 정사각형이어야 해요.".into()));
+                }
+                images.push(shortcut::IconImage {
+                    size: image.width(),
+                    rgba: image.rgba().to_vec(),
+                });
+            }
+            Some(images)
+        }
+        None => None,
+    };
+    let data_dir = storage
+        .backup_dir()
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| StorageError::Other("데이터 폴더를 찾지 못했어요.".into()))?;
+    let exe = std::env::current_exe().map_err(|error| StorageError::Other(error.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        shortcut::apply(&data_dir, &exe, images.as_deref(), &shortcut::link_dirs())
+    })
+    .await
+    .map_err(|error| StorageError::Other(error.to_string()))?
+    .map(|_| ())
+    .map_err(StorageError::Other)
 }
 
 /// 메모를 독립 창으로 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
