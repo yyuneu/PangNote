@@ -1,11 +1,12 @@
 //! 시작 메뉴와 바탕화면에 있는 pangnote 바로가기의 아이콘을 앱 테마 색으로 바꾼다.
 //!
-//! 설치한 앱의 메인 창 단추는 같은 앱 사용자 모델 ID를 가진 시작 메뉴 바로가기의 아이콘을 쓰고, 창에 지정한 아이콘은
-//! 쓰지 않는다. 작업 표시줄에 고정한 앱도 그 바로가기의 아이콘이다. 그래서 테마 색으로 그린 아이콘 파일을 DB 폴더의
-//! `icons`에 만들고, 이 앱의 실행 파일을 인자 없이 가리키는 바로가기만 그 파일을 쓰게 한다. 바로가기를 고치고 셸에
-//! 알리면 실행 중인 단추도 바로 바뀐다(2026-12-06에 설치한 v0.2.0으로 확인).
+//! 설치한 앱의 창 단추는 같은 앱 사용자 모델 ID를 가진 시작 메뉴 바로가기의 아이콘을 쓰고, 창에 지정한 아이콘은
+//! 쓰지 않는다. 작업 표시줄에 고정한 단추도 그 바로가기의 아이콘이다. 그래서 테마 색으로 그린 아이콘 파일을 DB 폴더의
+//! `icons`에 만들고, 이 앱의 실행 파일을 가리키는 바로가기가 실행 인자에 맞는 파일을 쓰게 한다. 인자가 없으면 메인
+//! 앱이고 `--widget=종류`면 그 위젯이다. 바로가기를 고치고 셸에 알리면 실행 중인 단추도 바로 바뀐다(2026-12-06에
+//! 설치한 v0.2.0으로 확인).
 //!
-//! 기본 테마로 돌아가면 바로가기의 아이콘을 비워 실행 파일의 아이콘을 다시 쓰게 하고 만든 파일을 지운다.
+//! 기본 테마로 돌아가면 바로가기마다 정해 둔 기본 아이콘으로 되돌리고 만든 파일을 지운다.
 
 use std::path::{Path, PathBuf};
 
@@ -91,41 +92,64 @@ pub fn icon_file_name(ico: &[u8]) -> String {
     format!("{ICON_PREFIX}{hash:016x}{ICON_SUFFIX}")
 }
 
-/// 아이콘 파일을 만들고 바로가기에 적용한다. `images`가 `None`이면 실행 파일의 아이콘으로 되돌린다.
-/// 바꾼 바로가기의 수를 돌려준다.
+/// 아이콘을 바꿀 바로가기 한 종류다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// 바로가기의 실행 인자다. 메인 앱은 빈 문자열이다.
+    pub arguments: String,
+    /// 테마 아이콘을 쓰지 않을 때의 아이콘 파일이다. 빈 문자열이면 실행 파일의 아이콘이다.
+    pub default_icon: String,
+    /// 테마 색으로 그린 그림이다. `None`이면 `default_icon`을 쓴다.
+    pub images: Option<Vec<IconImage>>,
+}
+
+/// 아이콘 파일을 만들고 바로가기에 적용한다. 바꾼 바로가기의 수를 돌려준다.
 ///
 /// `data_dir`은 DB 폴더, `exe`는 이 앱의 실행 파일, `link_dirs`는 바로가기를 찾을 폴더다. 폴더 안의 `.lnk`만 보고
-/// 하위 폴더는 보지 않는다.
+/// 하위 폴더는 보지 않는다. 실행 인자가 `targets`의 어느 것과도 같지 않은 바로가기는 건드리지 않는다.
 pub fn apply(
     data_dir: &Path,
     exe: &Path,
-    images: Option<&[IconImage]>,
+    targets: &[Target],
     link_dirs: &[PathBuf],
 ) -> Result<usize, String> {
     let icon_dir = data_dir.join(ICON_DIR);
-    let icon = match images {
-        Some(images) => {
-            if images.is_empty() || !images.iter().all(IconImage::is_valid) {
-                return Err("아이콘의 크기가 올바르지 않아요.".into());
+    let mut wanted = Vec::with_capacity(targets.len());
+    let mut keep = Vec::new();
+    for target in targets {
+        let icon = match &target.images {
+            Some(images) => {
+                let path = write_icon(&icon_dir, images)?;
+                let icon = path.to_string_lossy().into_owned();
+                keep.push(path);
+                icon
             }
-            let ico = encode_ico(images);
-            let path = icon_dir.join(icon_file_name(&ico));
-            if !path.is_file() {
-                std::fs::create_dir_all(&icon_dir).map_err(|error| error.to_string())?;
-                let temp = path.with_extension("ico.tmp");
-                std::fs::write(&temp, &ico).map_err(|error| error.to_string())?;
-                std::fs::rename(&temp, &path).map_err(|error| error.to_string())?;
-            }
-            Some(path)
-        }
-        None => None,
-    };
-    let updated = platform::update_links(link_dirs, exe, icon.as_deref());
+            None => target.default_icon.clone(),
+        };
+        wanted.push((target.arguments.trim().to_owned(), icon));
+    }
+    let updated = platform::update_links(link_dirs, exe, &wanted);
     // 바꾸지 못한 바로가기가 이전 아이콘 파일을 가리키고 있을 수 있으므로 그때는 지우지 않는다. 다음에 지운다.
     if !updated.failed {
-        remove_old_icons(&icon_dir, icon.as_deref());
+        remove_old_icons(&icon_dir, &keep);
     }
     Ok(updated.changed)
+}
+
+/// 그림을 아이콘 파일로 쓴다. 같은 내용의 파일이 이미 있으면 그대로 쓴다.
+fn write_icon(icon_dir: &Path, images: &[IconImage]) -> Result<PathBuf, String> {
+    if images.is_empty() || !images.iter().all(IconImage::is_valid) {
+        return Err("아이콘의 크기가 올바르지 않아요.".into());
+    }
+    let ico = encode_ico(images);
+    let path = icon_dir.join(icon_file_name(&ico));
+    if !path.is_file() {
+        std::fs::create_dir_all(icon_dir).map_err(|error| error.to_string())?;
+        let temp = path.with_extension("ico.tmp");
+        std::fs::write(&temp, &ico).map_err(|error| error.to_string())?;
+        std::fs::rename(&temp, &path).map_err(|error| error.to_string())?;
+    }
+    Ok(path)
 }
 
 /// 바로가기를 고친 결과다.
@@ -138,7 +162,7 @@ struct Updated {
 }
 
 /// 지금 쓰는 것 말고 이 모듈이 만든 아이콘 파일을 지운다. 지우지 못한 파일은 건너뛴다.
-fn remove_old_icons(icon_dir: &Path, keep: Option<&Path>) {
+fn remove_old_icons(icon_dir: &Path, keep: &[PathBuf]) {
     let Ok(entries) = std::fs::read_dir(icon_dir) else {
         return;
     };
@@ -151,7 +175,7 @@ fn remove_old_icons(icon_dir: &Path, keep: Option<&Path>) {
                 name.starts_with(ICON_PREFIX)
                     && (name.ends_with(ICON_SUFFIX) || name.ends_with(".ico.tmp"))
             });
-        if ours && Some(path.as_path()) != keep {
+        if ours && !keep.contains(&path) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -225,10 +249,10 @@ mod platform {
         }
     }
 
-    pub fn update_links(dirs: &[PathBuf], exe: &Path, icon: Option<&Path>) -> Updated {
+    /// `wanted`는 실행 인자와 그 바로가기가 쓸 아이콘 파일의 짝이다.
+    pub fn update_links(dirs: &[PathBuf], exe: &Path, wanted: &[(String, String)]) -> Updated {
         let _com = Com::init();
         let exe = normalize(&exe.to_string_lossy());
-        let icon = icon.map(|path| path.to_string_lossy().into_owned());
         let mut updated = Updated::default();
         for dir in dirs {
             let Ok(entries) = std::fs::read_dir(dir) else {
@@ -243,7 +267,7 @@ mod platform {
                     continue;
                 }
                 // 읽거나 저장하지 못한 바로가기는 건드리지 않고, 이전 아이콘 파일을 가리킬 수 있으므로 알려 둔다.
-                match update_link(&path, &exe, icon.as_deref()) {
+                match update_link(&path, &exe, wanted) {
                     Ok(true) => {
                         notify_item(&path);
                         updated.changed += 1;
@@ -260,8 +284,12 @@ mod platform {
         updated
     }
 
-    /// 바로가기가 이 앱의 실행 파일을 인자 없이 가리키면 아이콘을 바꾼다. 바꿨으면 참이다.
-    fn update_link(path: &Path, exe: &str, icon: Option<&str>) -> windows::core::Result<bool> {
+    /// 바로가기가 이 앱의 실행 파일을 `wanted`에 있는 인자로 가리키면 그 아이콘으로 바꾼다. 바꿨으면 참이다.
+    fn update_link(
+        path: &Path,
+        exe: &str,
+        wanted: &[(String, String)],
+    ) -> windows::core::Result<bool> {
         // SAFETY: 이 함수 안에서 만든 COM 객체만 쓰고, 버퍼는 각 호출이 끝날 때까지 유효하다.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -276,18 +304,21 @@ mod platform {
             }
             let mut arguments = [0u16; MAX_TEXT];
             link.GetArguments(&mut arguments)?;
-            if !text(&arguments).trim().is_empty() {
+            let arguments = text(&arguments);
+            let Some((_, icon)) = wanted
+                .iter()
+                .find(|(wanted, _)| wanted.as_str() == arguments.trim())
+            else {
                 return Ok(false);
-            }
+            };
 
             let mut current = [0u16; MAX_TEXT];
             let mut index = 0;
             link.GetIconLocation(&mut current, &mut index)?;
-            let wanted = icon.unwrap_or("");
-            if text(&current) == wanted && index == 0 {
+            if normalize(&text(&current)) == normalize(icon) && index == 0 {
                 return Ok(false);
             }
-            link.SetIconLocation(&HSTRING::from(wanted), 0)?;
+            link.SetIconLocation(&HSTRING::from(icon.as_str()), 0)?;
             file.Save(PCWSTR::null(), true)?;
             Ok(true)
         }
@@ -388,7 +419,11 @@ mod platform {
         Vec::new()
     }
 
-    pub fn update_links(_dirs: &[PathBuf], _exe: &Path, _icon: Option<&Path>) -> super::Updated {
+    pub fn update_links(
+        _dirs: &[PathBuf],
+        _exe: &Path,
+        _wanted: &[(String, String)],
+    ) -> super::Updated {
         super::Updated::default()
     }
 }
@@ -445,13 +480,18 @@ mod tests {
             size: 16,
             rgba: vec![0; 10],
         };
-        assert!(apply(dir.path(), Path::new("a.exe"), Some(&[broken]), &[]).is_err());
-        assert!(apply(dir.path(), Path::new("a.exe"), Some(&[]), &[]).is_err());
+        let target = |images| Target {
+            arguments: String::new(),
+            default_icon: String::new(),
+            images: Some(images),
+        };
+        assert!(apply(dir.path(), Path::new("a.exe"), &[target(vec![broken])], &[]).is_err());
+        assert!(apply(dir.path(), Path::new("a.exe"), &[target(Vec::new())], &[]).is_err());
     }
 
     #[cfg(windows)]
     #[test]
-    fn 이_앱을_인자_없이_가리키는_바로가기만_아이콘을_바꾸고_되돌린다() {
+    fn 이_앱을_가리키는_바로가기만_실행_인자에_맞는_아이콘으로_바꾸고_되돌린다() {
         use super::platform::testing;
 
         let data = tempfile::tempdir().unwrap();
@@ -459,26 +499,48 @@ mod tests {
         let exe = links.path().join("pangnote.exe");
         let other = links.path().join("다른 앱.exe");
         let main = links.path().join("pangnote.lnk");
-        let widget = links.path().join("pangnote 세네카 계산기.lnk");
+        let seneca = links.path().join("pangnote 세네카 계산기.lnk");
+        let unknown = links.path().join("pangnote 다른 인자.lnk");
         let foreign = links.path().join("다른 앱.lnk");
         testing::create(&main, &exe, "", "com.pangnote.desktop");
         testing::create(
-            &widget,
+            &seneca,
             &exe,
             "--widget=seneca",
             "com.pangnote.desktop.seneca",
         );
+        testing::create(&unknown, &exe, "--other", "com.pangnote.desktop");
         testing::create(&foreign, &other, "", "다른.앱");
         // 지우면 안 되는 파일이다
         std::fs::create_dir_all(data.path().join("icons")).unwrap();
         std::fs::write(data.path().join("icons").join("다른 파일.ico"), b"").unwrap();
         let dirs = [links.path().to_path_buf()];
+        let seneca_default = links
+            .path()
+            .join("widget-seneca.ico")
+            .to_string_lossy()
+            .into_owned();
+        let targets = |main_images: Option<Vec<IconImage>>, seneca_images| {
+            [
+                Target {
+                    arguments: String::new(),
+                    default_icon: String::new(),
+                    images: main_images,
+                },
+                Target {
+                    arguments: "--widget=seneca".into(),
+                    default_icon: seneca_default.clone(),
+                    images: seneca_images,
+                },
+            ]
+        };
 
-        let first = [
+        let first = vec![
             image(16, [155, 126, 219, 255]),
             image(32, [155, 126, 219, 255]),
         ];
-        assert_eq!(apply(data.path(), &exe, Some(&first), &dirs).unwrap(), 1);
+        let apply_with = |targets: &[Target]| apply(data.path(), &exe, targets, &dirs).unwrap();
+        assert_eq!(apply_with(&targets(Some(first.clone()), None)), 2);
         let (icon, index, app_id) = testing::read(&main);
         assert!(Path::new(&icon).starts_with(data.path().join("icons")));
         assert!(Path::new(&icon).is_file());
@@ -488,23 +550,32 @@ mod tests {
             Some("com.pangnote.desktop"),
             "앱 사용자 모델 ID가 남는다"
         );
-        assert_eq!(testing::read(&widget).0, "");
+        let (seneca_icon, _, seneca_id) = testing::read(&seneca);
+        assert_eq!(seneca_icon, seneca_default, "위젯은 기본 아이콘을 쓴다");
+        assert_eq!(seneca_id.as_deref(), Some("com.pangnote.desktop.seneca"));
+        assert_eq!(testing::read(&unknown).0, "");
         assert_eq!(testing::read(&foreign).0, "");
 
         // 같은 그림이면 다시 쓰지 않는다
-        assert_eq!(apply(data.path(), &exe, Some(&first), &dirs).unwrap(), 0);
+        assert_eq!(apply_with(&targets(Some(first.clone()), None)), 0);
 
-        // 다른 그림이면 새 파일을 쓰고 이전 파일을 지운다
-        let second = [image(16, [208, 110, 140, 255])];
-        assert_eq!(apply(data.path(), &exe, Some(&second), &dirs).unwrap(), 1);
+        // 다른 그림이면 새 파일을 쓰고 이전 파일을 지운다. 바로가기마다 다른 파일을 쓴다.
+        let second = vec![image(16, [208, 110, 140, 255])];
+        let seneca_art = vec![image(16, [120, 180, 150, 255])];
+        assert_eq!(apply_with(&targets(Some(second), Some(seneca_art))), 2);
         let (next_icon, _, _) = testing::read(&main);
+        let (next_seneca, _, _) = testing::read(&seneca);
         assert_ne!(next_icon, icon);
+        assert_ne!(next_icon, next_seneca);
         assert!(!Path::new(&icon).exists());
+        assert!(Path::new(&next_icon).is_file() && Path::new(&next_seneca).is_file());
 
-        // 기본 테마로 돌아가면 실행 파일의 아이콘을 쓰고 만든 파일을 지운다
-        assert_eq!(apply(data.path(), &exe, None, &dirs).unwrap(), 1);
+        // 기본 테마로 돌아가면 기본 아이콘을 쓰고 만든 파일을 지운다
+        assert_eq!(apply_with(&targets(None, None)), 2);
         assert_eq!(testing::read(&main).0, "");
-        assert!(!Path::new(&next_icon).exists());
+        assert_eq!(testing::read(&seneca).0, seneca_default);
+        assert!(!Path::new(&next_icon).exists() && !Path::new(&next_seneca).exists());
         assert!(data.path().join("icons").join("다른 파일.ico").is_file());
+        assert_eq!(testing::read(&unknown).0, "");
     }
 }

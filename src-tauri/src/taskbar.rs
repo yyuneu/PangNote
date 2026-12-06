@@ -105,6 +105,9 @@ impl TaskbarPolicy {
 ///
 /// 앱 식별자를 앞에 붙이므로 측정용 빌드와 배포용 빌드의 창이 서로 묶이지 않는다.
 /// 길이 제한을 넘으면 종류까지만 쓴다.
+///
+/// 위젯은 종류마다 창이 하나라서 창마다 묶어도 종류까지만 쓴다. 설치 파일이 만드는 시작 메뉴의 위젯 바로가기가
+/// `식별자.종류`를 쓰므로 같아야 고정한 단추와 실행 중인 창이 한 단추가 된다.
 pub fn app_user_model_id(
     identifier: &str,
     grouping: Grouping,
@@ -115,6 +118,7 @@ pub fn app_user_model_id(
     match grouping {
         Grouping::App => None,
         Grouping::Kind => Some(by_kind),
+        Grouping::Window if matches!(kind, CALENDAR_KIND | SENECA_KIND) => Some(by_kind),
         Grouping::Window => {
             let by_window = format!("{by_kind}.{id}");
             let fits = by_window.chars().count() <= MAX_APP_ID_CHARS
@@ -587,6 +591,13 @@ mod tests {
             app_user_model_id(APP, Grouping::Window, NOTE_KIND, NOTE).as_deref(),
             Some("com.pangnote.desktop.note.0197a1b2-c3d4-7e5f-8a6b-9c0d1e2f3a4b")
         );
+        // 위젯은 시작 메뉴 바로가기와 같은 값을 쓴다.
+        for kind in [CALENDAR_KIND, SENECA_KIND] {
+            assert_eq!(
+                app_user_model_id(APP, Grouping::Window, kind, "widget"),
+                Some(format!("{APP}.{kind}"))
+            );
+        }
         // 측정용 빌드는 식별자가 달라 배포용 빌드의 창과 묶이지 않는다.
         assert_ne!(
             app_user_model_id(
