@@ -1011,7 +1011,7 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
 }
 
 #[test]
-fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지_않는다() {
+fn 덮어쓰기_전의_내용을_버전으로_남기고_짧은_간격의_저장은_남기지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
     let note = block_on(storage.create_note(None)).unwrap();
@@ -1019,9 +1019,34 @@ fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지
     let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
     save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
 
+    // 막 만든 빈 메모는 남기지 않고, 첫 내용을 덮어쓸 때 그 내용을 남긴다
     let versions = storage.list_note_versions(&note.id).unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].preview, "첫 내용");
+    storage.shutdown();
+}
+
+#[test]
+fn 오래_지나_고치면_고치기_전의_내용을_버전으로_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "어제 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "어제 마지막 내용");
+    // 마지막 버전을 오래전에 남긴 것으로 바꾼다
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE note_versions SET created_at = '2000-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+
+    save_text(&storage, &note.id, r2, "제목", "실수로 덮어쓴 내용");
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].preview, "어제 마지막 내용");
+    assert_eq!(versions[0].revision, r2);
     storage.shutdown();
 }
 
@@ -1106,6 +1131,139 @@ fn 백업은_정해진_개수만_남긴다() {
         .filter(|b| b.kind == BackupKind::Regular)
         .count();
     assert_eq!(regular, KEEP_BACKUPS);
+    storage.shutdown();
+}
+
+/// 지금으로부터 `modifier`(SQLite 날짜 수정자)만큼 떨어진 시각을 백업 이름의 시각 형식(UTC)으로 만든다.
+fn backup_stamp(modifier: &str) -> String {
+    rusqlite::Connection::open_in_memory()
+        .unwrap()
+        .query_row(
+            "SELECT strftime('%Y%m%d-%H%M%S-000', 'now', ?1)",
+            [modifier],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// 이미 있는 백업 파일을 다른 이름으로 복사해 백업 폴더에 둔다. 앞선 날이나 미래에 만든 백업을 흉내 낸다.
+fn plant_backup(storage: &Storage, source: &str, name: &str) {
+    let dir = storage.backup_dir();
+    std::fs::copy(dir.join(source), dir.join(name)).unwrap();
+}
+
+fn backup_names(storage: &Storage, kind: BackupKind) -> Vec<String> {
+    storage
+        .list_backups()
+        .unwrap()
+        .into_iter()
+        .filter(|b| b.kind == kind)
+        .map(|b| b.file_name)
+        .collect()
+}
+
+#[test]
+fn 지금_백업을_여러_번_해도_앞선_날의_백업은_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_backup()).unwrap().file_name;
+    let earlier: Vec<String> = ["-1 days", "-2 days", "-3 days"]
+        .iter()
+        .map(|days| format!("pangnote-{}.db", backup_stamp(days)))
+        .collect();
+    let too_old = format!("pangnote-{}.db", backup_stamp("-10 days"));
+    for name in earlier.iter().chain([&too_old]) {
+        plant_backup(&storage, &first, name);
+    }
+
+    for _ in 0..=KEEP_BACKUPS {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        block_on(storage.create_backup()).unwrap();
+    }
+
+    let names = backup_names(&storage, BackupKind::Regular);
+    // 오늘의 최근 7개와 앞선 세 날의 백업이 남고, 7일보다 오래된 백업과 오늘의 오래된 백업은 지운다
+    assert_eq!(names.len(), KEEP_BACKUPS + earlier.len());
+    for name in &earlier {
+        assert!(names.contains(name), "{name}이 남아 있어야 한다");
+    }
+    assert!(!names.contains(&too_old));
+    assert!(!names.contains(&first));
+    storage.shutdown();
+}
+
+#[test]
+fn 여러_번_이어서_되돌려도_처음_되돌리기_직전의_내용이_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &note.id, 0, "원래", "원래 내용");
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        block_on(storage.restore_backup(made.clone())).unwrap();
+    }
+    assert_eq!(backup_names(&storage, BackupKind::BeforeRestore).len(), 4);
+
+    // 오래되어 정리 대상인 복원 직전 백업으로 되돌린다. 되돌리는 동안 그 파일을 지우려다 실패하지 않는다
+    let old = format!("before-restore-{}.db", backup_stamp("-10 days"));
+    plant_backup(&storage, &made, &old);
+    block_on(storage.restore_backup(old.clone())).unwrap();
+    assert!(storage.backup_dir().join(&old).is_file());
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "원래");
+    storage.shutdown();
+}
+
+#[test]
+fn 미래_시각의_백업은_마지막_백업으로_보지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    let future = format!("pangnote-{}.db", backup_stamp("+1 years"));
+    plant_backup(&storage, &made, &future);
+    std::fs::remove_file(storage.backup_dir().join(&made)).unwrap();
+
+    assert_eq!(storage.since_last_backup().unwrap(), None);
+    block_on(storage.create_backup()).unwrap();
+    let elapsed = storage.since_last_backup().unwrap().unwrap();
+    assert!(elapsed < std::time::Duration::from_secs(60));
+    storage.shutdown();
+}
+
+#[test]
+fn 백업할_때_남은_임시_파일만_지운다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    let leftover = dir.join("pangnote-20200101-000000-000.db.tmp");
+    let other = dir.join("메모.txt");
+    std::fs::write(&leftover, b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+
+    block_on(storage.create_backup()).unwrap();
+    assert!(!leftover.exists());
+    assert!(other.exists());
+    storage.shutdown();
+}
+
+#[test]
+fn 되돌린_뒤에는_휴지통의_메모를_바로_완전히_지우지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    // 백업 안의 지운 메모는 보관 기간이 이미 지났다
+    rusqlite::Connection::open(storage.backup_dir().join(&made))
+        .unwrap()
+        .execute("UPDATE notes SET purge_at = '2000-01-01T00:00:00.000Z'", [])
+        .unwrap();
+
+    block_on(storage.restore_backup(made)).unwrap();
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
     storage.shutdown();
 }
 

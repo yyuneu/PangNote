@@ -54,6 +54,10 @@ const NOTE_TASK_PATCHED: &str = "note-task-patched";
 /// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막는다.
 const NOTE_WINDOW_OPENED: &str = "note-window-opened";
 
+/// WebView의 브라우저 단축키(F5·Ctrl+R 새로 고침, Ctrl+P 인쇄, Ctrl+F 찾기, F12 개발자 도구 등)를 켤지다.
+/// 배포판에서는 끈다. 창을 새로 고치면 아직 저장하지 못한 입력과 조합 중인 한글이 사라진다.
+/// 복사, 붙여넣기, 실행 취소 같은 편집 키는 이 설정과 상관없이 동작한다.
+const BROWSER_KEYS: bool = cfg!(debug_assertions);
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
@@ -285,10 +289,15 @@ pub async fn restore_backup(
     storage.restore_backup(file_name).await?;
     // 되돌린 DB에는 백업할 때의 위젯 상태가 들어 있다. 지금 열려 있는 위젯은 다음 실행에도 열리게 다시 기록한다.
     // 항상 위 여부는 되돌린 값을 창에 다시 적용한다. 위젯은 화면을 다시 불러오며 그 값을 읽는다.
-    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW) {
-        let _ = storage.set_widget_window_open(CALENDAR_WIDGET, true).await;
-        if let Ok(state) = storage.get_widget_window(CALENDAR_WIDGET) {
-            let _ = window.set_always_on_top(state.pinned);
+    for (label, kind) in [
+        (CALENDAR_WINDOW, CALENDAR_WIDGET),
+        (SENECA_WINDOW, SENECA_WIDGET),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = storage.set_widget_window_open(kind, true).await;
+            if let Ok(state) = storage.get_widget_window(kind) {
+                let _ = window.set_always_on_top(state.pinned);
+            }
         }
     }
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
@@ -1077,7 +1086,9 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
         return Err(tauri::Error::WindowNotFound);
     };
     // 설정에서 숨긴 채 만든다. 화면이 첫 내용을 그린 뒤 보이게 한다.
-    let window = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    let mut config = config.clone();
+    config.browser_accelerator_keys = BROWSER_KEYS;
+    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
     reveal_later(window);
     Ok(())
 }
@@ -1110,6 +1121,7 @@ pub fn open_note_window_for(
         .always_on_top(state.is_some_and(|state| state.pinned))
         .visible(false)
         .background_color(note_background(color))
+        .browser_accelerator_keys(BROWSER_KEYS)
         .build()?;
     // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
     taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
@@ -1174,6 +1186,7 @@ pub fn open_calendar_widget_for(
         .skip_taskbar(!policy.calendar)
         .always_on_top(state.pinned)
         .visible(false)
+        .browser_accelerator_keys(BROWSER_KEYS)
         .build()?;
     taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
     match start {
@@ -1215,6 +1228,7 @@ pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tau
         .skip_taskbar(!policy.seneca)
         .always_on_top(state.pinned)
         .visible(false)
+        .browser_accelerator_keys(BROWSER_KEYS)
         .build()?;
     taskbar::assign(&window, policy, taskbar::SENECA_KIND, SENECA_WINDOW_ID);
     place(&window, state.geometry)?;

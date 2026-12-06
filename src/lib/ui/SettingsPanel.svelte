@@ -440,7 +440,7 @@
               <div class="label">
                 <strong>자동 백업</strong>
                 <span>
-                  하루에 한 번 자동으로 만들고 최근 7개를 남겨요.
+                  하루에 한 번 자동으로 만들고 최근 7일치를 남겨요.
                   {#if backups !== null}
                     {lastBackup ? `마지막 백업: ${formatDateTime(new Date(lastBackup.createdMs))}` : "아직 백업이 없어요."}
                   {/if}
