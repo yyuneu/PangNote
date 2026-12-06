@@ -794,19 +794,19 @@ pub async fn set_app_shortcut_icon(
     storage: State<'_, Storage>,
     icons: ShortcutIcons,
 ) -> Result<(), StorageError> {
-    let resource_icons = app.path().resource_dir().ok().map(|dir| dir.join("icons"));
+    // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
+    let resource_icons = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| taskbar::plain_path(&dir).join("icons"));
     let widget = |kind: &str, images| shortcut::Target {
         arguments: format!("{}{kind}", taskbar::WIDGET_ARG_PREFIX),
         default_icon: resource_icons
             .as_ref()
             .map(|dir| dir.join(format!("widget-{kind}.ico")))
             .filter(|path| path.is_file())
-            // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
-            .map(|path| {
-                path.to_string_lossy()
-                    .trim_start_matches(r"\\?\")
-                    .to_owned()
-            })
+            .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default(),
         images,
     };

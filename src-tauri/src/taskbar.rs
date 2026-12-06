@@ -11,7 +11,7 @@
 //! 단추가 `pangnote.exe --widget=종류`로 그 위젯을 연다. 이 정보는 창에 앱 사용자 모델 ID가 따로 있을 때만 쓰인다.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -177,8 +177,18 @@ fn relaunch_for(window: &WebviewWindow, kind: &str) -> Option<Relaunch> {
         .path()
         .resource_dir()
         .ok()
-        .map(|dir| dir.join("icons"));
+        .map(|dir| plain_path(&dir).join("icons"));
     relaunch(kind, &exe, icon_dir.as_deref())
+}
+
+/// 긴 경로 접두어(`\\?\`)를 뗀다. Tauri가 알려 주는 설치 폴더에는 붙어 있지만, 셸에 넘기는 아이콘 경로와 설치 파일이
+/// 만든 바로가기에는 붙지 않는다. 네트워크 경로(`\\?\UNC\`)는 그대로 둔다.
+pub fn plain_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// 창에 묶는 값과 고정 실행 정보를 지정한다. 묶는 값이 없으면 고정 실행 정보도 지운다. Windows가 쓰지 않기 때문이다.
@@ -720,6 +730,22 @@ mod tests {
         assert_eq!(
             relaunch(SENECA_KIND, exe, Some(dir.path())).unwrap().icon,
             None
+        );
+    }
+
+    #[test]
+    fn 긴_경로_접두어를_뗀다() {
+        assert_eq!(
+            plain_path(Path::new(r"\\?\C:\앱\pangnote")),
+            PathBuf::from(r"C:\앱\pangnote")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"C:\앱\pangnote")),
+            PathBuf::from(r"C:\앱\pangnote")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\서버\공유")),
+            PathBuf::from(r"\\?\UNC\서버\공유")
         );
     }
 

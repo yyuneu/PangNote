@@ -157,7 +157,7 @@ fn write_icon(icon_dir: &Path, images: &[IconImage]) -> Result<PathBuf, String> 
 struct Updated {
     /// 아이콘을 바꾼 바로가기의 수다.
     changed: usize,
-    /// 읽거나 저장하지 못한 바로가기가 있었는지다.
+    /// 이 앱의 바로가기 가운데 고치지 못한 것이 있었는지다.
     failed: bool,
 }
 
@@ -202,14 +202,14 @@ mod platform {
     use super::Updated;
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READWRITE,
+        CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ,
     };
     use windows::Win32::UI::Shell::{
         FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED,
         SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
         SHGetKnownFolderPath, ShellLink,
     };
-    use windows::core::{GUID, HSTRING, Interface, PCWSTR};
+    use windows::core::{GUID, HSTRING, Interface};
 
     const MAX_TEXT: usize = 1024;
 
@@ -266,7 +266,7 @@ mod platform {
                 if !is_link {
                     continue;
                 }
-                // 읽거나 저장하지 못한 바로가기는 건드리지 않고, 이전 아이콘 파일을 가리킬 수 있으므로 알려 둔다.
+                // 이 앱의 바로가기를 저장하지 못하면 이전 아이콘 파일을 가리킬 수 있으므로 알려 둔다.
                 match update_link(&path, &exe, wanted) {
                     Ok(true) => {
                         notify_item(&path);
@@ -294,12 +294,15 @@ mod platform {
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             let file: IPersistFile = link.cast()?;
-            file.Load(&HSTRING::from(path.as_os_str()), STGM_READWRITE)?;
-
+            let wide_path = HSTRING::from(path.as_os_str());
+            // 읽지 못하는 바로가기는 이 앱의 것인지 알 수 없으므로 건드리지 않는다. 실패로 세지 않아야 다른 앱의
+            // 깨진 바로가기 때문에 이전 아이콘 파일의 정리가 멈추지 않는다.
             let mut target = [0u16; MAX_TEXT];
             let mut find = WIN32_FIND_DATAW::default();
-            link.GetPath(&mut target, &mut find, 0)?;
-            if normalize(&text(&target)) != exe {
+            if file.Load(&wide_path, STGM_READ).is_err()
+                || link.GetPath(&mut target, &mut find, 0).is_err()
+                || normalize(&text(&target)) != exe
+            {
                 return Ok(false);
             }
             let mut arguments = [0u16; MAX_TEXT];
@@ -319,7 +322,7 @@ mod platform {
                 return Ok(false);
             }
             link.SetIconLocation(&HSTRING::from(icon.as_str()), 0)?;
-            file.Save(PCWSTR::null(), true)?;
+            file.Save(&wide_path, true)?;
             Ok(true)
         }
     }
@@ -514,6 +517,8 @@ mod tests {
         // 지우면 안 되는 파일이다
         std::fs::create_dir_all(data.path().join("icons")).unwrap();
         std::fs::write(data.path().join("icons").join("다른 파일.ico"), b"").unwrap();
+        // 읽지 못하는 다른 앱의 바로가기가 있어도 정리를 멈추지 않는다
+        std::fs::write(links.path().join("깨진 바로가기.lnk"), b"not a link").unwrap();
         let dirs = [links.path().to_path_buf()];
         let seneca_default = links
             .path()
