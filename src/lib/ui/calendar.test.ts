@@ -5,6 +5,8 @@ import {
   addMonths,
   dateAfterKey,
   dayLabel,
+  dayMarks,
+  fitScale,
   fullDayLabel,
   monthGrid,
   monthLabel,
@@ -162,6 +164,45 @@ describe("짧은 날짜 표기", () => {
   it("월과 일, 요일을 쓴다", () => {
     expect(shortDayLabel("2026-12-18")).toBe("12.18 금");
     expect(shortDayLabel("2027-03-07")).toBe("3.7 일");
+  });
+});
+
+describe("dayMarks", () => {
+  it("날짜별로 묶고 항목의 차례를 지킨다", () => {
+    const marks = dayMarks([
+      { date: "2026-12-18", color: "rose", done: false },
+      { date: "2026-12-20", color: "sky", done: null },
+      { date: "2026-12-18", color: "sage", done: true },
+    ]);
+    expect(marks.get("2026-12-18")).toEqual([
+      { color: "rose", done: false },
+      { color: "sage", done: true },
+    ]);
+    // 일정은 끝냄 여부가 없으므로 흐리게 찍지 않는다
+    expect(marks.get("2026-12-20")).toEqual([{ color: "sky", done: false }]);
+    expect(marks.has("2026-12-19")).toBe(false);
+  });
+
+  it("한 날짜의 점은 정한 수까지만 찍는다", () => {
+    const items = Array.from({ length: 5 }, () => ({ date: "2026-12-18", color: "butter" as const, done: false }));
+    expect(dayMarks(items).get("2026-12-18")).toHaveLength(3);
+    expect(dayMarks(items, 1).get("2026-12-18")).toHaveLength(1);
+  });
+});
+
+describe("fitScale", () => {
+  it("자리가 넉넉하면 줄이지 않는다", () => {
+    expect(fitScale(370, 410, 800, 600)).toBe(1);
+  });
+
+  it("좁은 쪽에 맞춰 같은 비율로 줄인다", () => {
+    expect(fitScale(370, 410, 185, 600)).toBe(0.5);
+    expect(fitScale(370, 400, 800, 300)).toBe(0.75);
+  });
+
+  it("크기를 모르면 1, 자리가 없어도 0.1보다 작게 줄이지 않는다", () => {
+    expect(fitScale(0, 0, 100, 100)).toBe(1);
+    expect(fitScale(370, 410, 0, 0)).toBe(0.1);
   });
 });
 

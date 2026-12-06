@@ -3,8 +3,9 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
 
   import type { DateString } from "../editor/dday";
+  import { listCalendar } from "../ipc/calendar";
   import { popIn, popOut } from "../motion/transitions";
-  import { fullDayLabel } from "../ui/calendar";
+  import { fitScale, fullDayLabel } from "../ui/calendar";
   import DatePicker from "../ui/DatePicker.svelte";
 
   let {
@@ -36,9 +37,12 @@
 
   /**
    * 달력을 버튼의 아래에 둔다. 아래가 좁으면 위에 두고, 창 밖으로 나가지 않게 맞춘다.
-   * 스크롤되는 대화 상자 안에서도 잘리지 않도록 창을 기준으로 놓는다.
+   * 스크롤되는 대화 상자 안에서도 잘리지 않도록 창을 기준으로 놓는다. 창이 달력보다 작으면 줄인다.
    */
   function place(node: HTMLElement): void {
+    node.style.setProperty("--picker-zoom", "1");
+    const scale = fitScale(node.offsetWidth, node.offsetHeight, window.innerWidth - EDGE * 2, window.innerHeight - EDGE * 2);
+    node.style.setProperty("--picker-zoom", String(scale));
     const anchor = trigger.getBoundingClientRect();
     const width = node.offsetWidth;
     const height = node.offsetHeight;
@@ -91,6 +95,7 @@
           if (date !== value) onchange(date);
         }}
         oncancel={close}
+        listItems={listCalendar}
       />
     </div>
   {/if}
@@ -157,15 +162,9 @@
     rotate: 180deg;
   }
 
+  /* 카드의 모양은 날짜 선택기가 가진다. 여기서는 자리만 잡는다. */
   .popover {
     position: fixed;
     z-index: 120;
-    max-height: calc(100vh - 16px);
-    padding: 12px;
-    overflow: auto;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-md);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-md);
   }
 </style>

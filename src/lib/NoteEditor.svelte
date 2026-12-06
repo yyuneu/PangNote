@@ -26,7 +26,7 @@
   import { defaultLinkName } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { applyTaskPatch } from "./editor/taskPatch";
-  import { NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
+  import { listCalendar, NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
   import {
     describeError,
     getNote,
@@ -38,6 +38,7 @@
     type Note,
   } from "./ipc/notes";
   import { pressPop } from "./motion/pressPop";
+  import { fitScale } from "./ui/calendar";
   import DatePicker from "./ui/DatePicker.svelte";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
@@ -92,7 +93,9 @@
   const LONG_SAVE_FALLBACK_MS = 50;
 
   /** 달력의 대략적인 높이다. 아래에 이만큼 자리가 없으면 위로 연다. */
-  const DUE_POPOVER_HEIGHT = 330;
+  const DUE_POPOVER_HEIGHT = 410;
+  /** 달력과 메모 가장자리 사이의 여백이다. */
+  const DUE_POPOVER_MARGIN = 8;
 
   interface DueAnchor {
     left: number;
@@ -276,16 +279,28 @@
     };
   }
 
-  /** 달력을 화면 안에 맞춰 놓는다. 열린 뒤 실제 크기로 한 번 더 맞춘다. */
+  /**
+   * 달력을 메모 안에 맞춰 놓는다. 열린 뒤 실제 크기로 맞춘다.
+   * 창이 달력보다 작으면 모양을 그대로 둔 채 줄여서 잘리지 않게 한다.
+   */
   function placeDuePopover(node: HTMLElement, anchor: DueAnchor | null): void {
+    const margin = DUE_POPOVER_MARGIN;
+    node.style.setProperty("--picker-zoom", "1");
+    const scale = fitScale(
+      node.offsetWidth,
+      node.offsetHeight,
+      noteElement.clientWidth - margin * 2,
+      noteElement.clientHeight - margin * 2,
+    );
+    node.style.setProperty("--picker-zoom", String(scale));
     if (!anchor) return;
     const width = node.offsetWidth;
     const height = node.offsetHeight;
-    const maxLeft = noteElement.clientWidth - width - 12;
-    const left = Math.min(Math.max(anchor.left - 8, 12), Math.max(12, maxLeft));
+    const maxLeft = noteElement.clientWidth - width - margin;
+    const left = Math.min(Math.max(anchor.left - 8, margin), Math.max(margin, maxLeft));
     const top = anchor.below ? anchor.top : anchor.top - height;
     node.style.left = `${left}px`;
-    node.style.top = `${Math.max(8, Math.min(top, noteElement.clientHeight - height - 8))}px`;
+    node.style.top = `${Math.max(margin, Math.min(top, noteElement.clientHeight - height - margin))}px`;
     node.style.bottom = "auto";
   }
 
@@ -419,6 +434,24 @@
   function closeDueInput(): void {
     dueTargetId = null;
     editor?.commands.focus();
+  }
+
+  /** 도구 모음의 마감일 단추는 달력을 열고 닫는다. */
+  function toggleDueInput(): void {
+    if (dueTargetId !== null) closeDueInput();
+    else requestDueDateAtCursor();
+  }
+
+  /**
+   * 달력 밖을 누르면 고르던 날짜를 버리고 닫는다. 누른 곳으로 포커스가 가야 하므로 편집기로 돌리지 않는다.
+   * 마감일 단추와 마감일 알약은 스스로 달력을 다루므로 여기서 닫지 않는다.
+   */
+  function onDueOutsidePointer(event: PointerEvent): void {
+    if (dueTargetId === null) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest(".due-popover, [data-due-toggle], .pn-due")) return;
+    dueTargetId = null;
   }
 
   function applyDueDate(value: string | null): void {
@@ -615,6 +648,8 @@
   });
 </script>
 
+<svelte:window onpointerdowncapture={onDueOutsidePointer} />
+
 <section class="note" class:sticky bind:this={noteElement}>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
@@ -726,23 +761,25 @@
   {/if}
 
   {#if dueTargetId !== null}
-    <!-- 대상 문단이 바뀌면 달력을 다시 만들어 그 문단의 마감일에 포커스를 둔다. -->
+    <!-- 대상 문단이 바뀌면 달력을 다시 만들어 그 문단의 마감일에 포커스를 둔다.
+         전환은 global이어야 바깥의 if가 바뀔 때(열고 닫을 때)도 움직인다. -->
     {#key dueTargetId}
       <div
         class="due-popover"
         role="dialog"
         aria-label="마감일"
         use:placeDuePopover={dueAnchor}
-        in:popIn={{ y: dueAnchor?.below ? -8 : 8, scale: 0.92, origin: dueAnchor?.below ? "top left" : "bottom left" }}
-        out:popOut={{ y: dueAnchor?.below ? -6 : 6, scale: 0.95, origin: dueAnchor?.below ? "top left" : "bottom left" }}
+        in:popIn|global={{ y: dueAnchor?.below ? -10 : 10, scale: 0.9, duration: 340, origin: dueAnchor?.below ? "top left" : "bottom left" }}
+        out:popOut|global={{ y: dueAnchor?.below ? -8 : 8, scale: 0.94, duration: 180, origin: dueAnchor?.below ? "top left" : "bottom left" }}
       >
-        <!-- 날짜를 누르면 바로 정해진다. 키보드는 방향키로 옮기고 Enter로 고른다. -->
+        <!-- 날짜를 누르면 고르고 "적용"으로 정한다. 두 번 누르거나 고른 날짜에서 Enter를 누르면 바로 정한다. -->
         <DatePicker
           value={isValidDateString(dueValue) ? dueValue : null}
           today={todayLocal()}
           onpick={(date) => applyDueDate(date)}
           onclear={() => applyDueDate(null)}
           oncancel={closeDueInput}
+          listItems={listCalendar}
         />
       </div>
     {/key}
@@ -904,9 +941,11 @@
         type="button"
         class="pn-icon-button"
         data-help="due"
+        data-due-toggle
         aria-label="마감일"
+        aria-expanded={dueTargetId !== null}
         disabled={!editable}
-        onclick={requestDueDateAtCursor}
+        onclick={toggleDueInput}
       >
         <Calendar size={ICON_SIZE} />
       </button>
@@ -1097,16 +1136,12 @@
     left: 10px;
   }
 
+  /* 카드의 모양은 날짜 선택기가 가진다. 여기서는 자리만 잡는다. */
   .due-popover {
     position: absolute;
     bottom: 64px;
     left: 16px;
     z-index: 20;
-    padding: 12px 12px 8px;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-lg);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-md);
   }
 
   .toolbar {
