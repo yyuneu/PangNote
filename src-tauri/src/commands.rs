@@ -58,6 +58,16 @@ const NOTE_WINDOW_OPENED: &str = "note-window-opened";
 /// 배포판에서는 끈다. 창을 새로 고치면 아직 저장하지 못한 입력과 조합 중인 한글이 사라진다.
 /// 복사, 붙여넣기, 실행 취소 같은 편집 키는 이 설정과 상관없이 동작한다.
 const BROWSER_KEYS: bool = cfg!(debug_assertions);
+/// 모든 창의 WebView에 넘기는 브라우저 인자다. 처음 두 기능 끄기는 Tauri(wry)의 기본값이고 그대로 둔다.
+///
+/// `--process-per-site`는 같은 앱 주소의 창들이 화면 프로세스(renderer) 하나를 함께 쓰게 한다. 창마다 프로세스를
+/// 따로 띄우면 창 하나에 약 30 MB가 더 든다. 2026-12-06 측정에서 메모 관리 창과 메모 창 다섯 개가 543 MB에서
+/// 399 MB로 줄었다. 대신 한 창의 무거운 작업이 다른 창의 그리기를 잠깐 늦출 수 있고, 화면 프로세스가 죽으면
+/// 모든 창의 화면이 함께 멈춘다. 저장은 Rust 쪽에서 하므로 이미 보낸 저장은 잃지 않는다.
+///
+/// WebView2는 같은 데이터 폴더의 창이 모두 같은 인자를 써야 만들어진다. 창을 더하면 이 값을 그대로 쓴다.
+const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
@@ -1089,6 +1099,7 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     // 설정에서 숨긴 채 만든다. 화면이 첫 내용을 그린 뒤 보이게 한다.
     let mut config = config.clone();
     config.browser_accelerator_keys = BROWSER_KEYS;
+    config.additional_browser_args = Some(BROWSER_ARGS.to_string());
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
     reveal_later(window);
     Ok(())
@@ -1123,6 +1134,7 @@ pub fn open_note_window_for(
         .visible(false)
         .background_color(note_background(color))
         .browser_accelerator_keys(BROWSER_KEYS)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
     taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
@@ -1188,6 +1200,7 @@ pub fn open_calendar_widget_for(
         .always_on_top(state.pinned)
         .visible(false)
         .browser_accelerator_keys(BROWSER_KEYS)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
     match start {
@@ -1230,6 +1243,7 @@ pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tau
         .always_on_top(state.pinned)
         .visible(false)
         .browser_accelerator_keys(BROWSER_KEYS)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     taskbar::assign(&window, policy, taskbar::SENECA_KIND, SENECA_WINDOW_ID);
     place(&window, state.geometry)?;
