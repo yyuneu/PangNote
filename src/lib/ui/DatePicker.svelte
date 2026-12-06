@@ -165,9 +165,10 @@
   });
 </script>
 
-<!-- 키보드 조작은 달력 안의 날짜 버튼이 받는다. 여기서는 Esc만 처리한다. -->
+<!-- 키보드 조작은 달력 안의 날짜 버튼이 받는다. 여기서는 Esc만 처리한다.
+     빈 곳을 눌러도 포커스가 선택기 밖으로 나가지 않게 포커스를 받을 수 있게 둔다. 그래야 이어서 Esc가 듣는다. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="picker pn-soft" onkeydown={onKeydown}>
+<div class="picker pn-soft" tabindex="-1" onkeydown={onKeydown}>
   <div class="mascot" aria-hidden="true"><DatePickerMascot /></div>
 
   <!-- 고른 날짜와 오늘부터 남은 날이다. 날짜를 고를 때마다 바뀐다. -->
@@ -286,6 +287,7 @@
     border-radius: 24px;
     background: var(--pn-soft-card);
     box-shadow: var(--pn-soft-shadow);
+    outline: none;
     color: var(--pn-text);
     font-family: var(--pn-font);
     zoom: var(--picker-zoom, 1);
