@@ -655,8 +655,10 @@
   });
 </script>
 
+<!-- 창 안을 누르면 활성 상태다. 창의 focus 이벤트를 놓쳐도 누르는 순간 도구 모음이 올라온다. -->
 <svelte:window
   onpointerdowncapture={onDueOutsidePointer}
+  onpointerdown={() => (windowActive = true)}
   onfocus={() => (windowActive = true)}
   onblur={() => (windowActive = false)}
 />
