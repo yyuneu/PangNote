@@ -291,12 +291,15 @@
     zoom: var(--picker-zoom, 1);
   }
 
+  /* 고양이 그림은 열린 뒤 잠깐 움직인다. SVG 안의 움직임은 매 프레임 다시 그려야 하므로 그림을 따로 그려
+     큰 그림자가 있는 카드 전체를 다시 그리지 않게 한다. */
   .mascot {
     position: absolute;
     top: 20px;
     right: 6px;
     width: 118px;
     pointer-events: none;
+    will-change: transform;
   }
 
   .chip {

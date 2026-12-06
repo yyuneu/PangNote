@@ -1,12 +1,14 @@
 <script lang="ts">
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import { onMount } from "svelte";
 
   import type { DateString } from "../editor/dday";
   import { listCalendar } from "../ipc/calendar";
   import { popIn, popOut } from "../motion/transitions";
   import { fitScale, fullDayLabel } from "../ui/calendar";
   import DatePicker from "../ui/DatePicker.svelte";
+  import { warmDatePicker } from "../ui/warmDatePicker";
 
   let {
     value,
@@ -52,6 +54,9 @@
     node.style.top = `${top}px`;
     node.style.left = `${left}px`;
   }
+
+  // 달력을 처음 열 때 끊기지 않도록 글꼴 조각을 미리 불러 둔다.
+  onMount(warmDatePicker);
 
   function onWindowPointerDown(event: PointerEvent): void {
     if (open && !field.contains(event.target as Node)) open = false;
