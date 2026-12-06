@@ -118,8 +118,16 @@ pub fn run() {
         }))
         .setup(move |app| {
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
-            let data_dir = data_dir(app)?;
-            let storage = Storage::open(&data_dir.join(DB_FILE_NAME))?;
+            let opened = data_dir(app).and_then(|dir| {
+                Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())
+            });
+            let storage = match opened {
+                Ok(storage) => storage,
+                Err(error) => {
+                    show_startup_error(&error.to_string());
+                    return Err(error);
+                }
+            };
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
@@ -211,6 +219,31 @@ pub fn run() {
         _ => {}
     });
 }
+
+/// 메모 저장소를 열지 못해 시작하지 못했음을 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
+/// 오류 문구에는 메모 내용이 들어가지 않는다.
+#[cfg(windows)]
+fn show_startup_error(detail: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+
+    let text = HSTRING::from(format!(
+        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{detail}"
+    ));
+    // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
+    unsafe {
+        MessageBoxW(
+            None,
+            &text,
+            &HSTRING::from("pangnote"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error(_detail: &str) {}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
