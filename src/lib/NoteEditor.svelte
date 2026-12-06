@@ -187,6 +187,13 @@
 
   /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
   const editable = $derived(loaded && saveState !== "conflict" && !readonly);
+  /** 창이 활성 상태인지 여부다. 독립 메모 창은 활성일 때만 도구 모음을 보인다. */
+  let windowActive = $state(typeof document === "undefined" || document.hasFocus());
+  /**
+   * 독립 메모 창을 띄워 두기만 할 때는 도구 모음을 아래로 숨긴다. 창을 눌러 고치기 시작하면 올라온다.
+   * 저장에 실패했거나 충돌한 상태는 알아야 하므로 숨기지 않는다.
+   */
+  const toolbarTucked = $derived(sticky && !windowActive && saveState !== "error" && saveState !== "conflict");
 
   /**
    * 보류 중인 변경을 저장한다. 모든 변경이 저장되었으면 `true`를 반환한다.
@@ -648,9 +655,13 @@
   });
 </script>
 
-<svelte:window onpointerdowncapture={onDueOutsidePointer} />
+<svelte:window
+  onpointerdowncapture={onDueOutsidePointer}
+  onfocus={() => (windowActive = true)}
+  onblur={() => (windowActive = false)}
+/>
 
-<section class="note" class:sticky bind:this={noteElement}>
+<section class="note" class:sticky class:tucked={toolbarTucked} bind:this={noteElement}>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
@@ -887,7 +898,7 @@
     </button>
   {/snippet}
 
-  <footer class="toolbar">
+  <footer class="toolbar" inert={toolbarTucked}>
     <div class="group">
       <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
       <div class="style-pick">
@@ -1102,18 +1113,36 @@
     font-size: 20px;
   }
 
+  /* 도구 모음은 본문 위에 겹쳐 아래에 붙는다. 본문의 끝에는 늘 그 높이만큼 자리를 둔다.
+     자리를 바꾸지 않으므로 도구 모음이 오르내려도 글자는 움직이지 않고, 끝까지 내려도 마지막 줄이 가려지지 않는다. */
   .note.sticky .body {
-    padding: 6px 20px 12px;
+    padding: 6px 20px 58px;
   }
 
   .note.sticky .toolbar {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
     margin: 0;
     padding: 6px 10px;
     border-width: 1px 0 0;
     border-color: var(--note-line);
     border-radius: 0;
-    background: transparent;
+    background: var(--note-body);
     box-shadow: none;
+    transition:
+      translate 380ms var(--pn-ease-soft),
+      opacity 240ms var(--pn-ease-soft),
+      border-color 200ms var(--pn-ease-soft);
+  }
+
+  /* 창이 비활성이면 도구 모음이 아래로 내려가 사라진다. 다시 활성이 되면 올라온다. */
+  .note.sticky.tucked .toolbar {
+    translate: 0 100%;
+    opacity: 0;
+    pointer-events: none;
   }
 
   /* 메모 색 바탕에 바로 놓인 단추는 올리거나 켰을 때 메모 색을 진하게 한 색으로 표시한다.
