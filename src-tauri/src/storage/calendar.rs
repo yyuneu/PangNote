@@ -52,7 +52,7 @@ pub fn list(conn: &Connection, from: &str, to: &str) -> Result<Vec<CalendarItem>
     let (from_date, to_date) = (dates::require(from)?, dates::require(to)?);
     let days = to_date.to_days() - from_date.to_days();
     if !(0..MAX_RANGE_DAYS).contains(&days) {
-        return Err(StorageError::Other("조회 기간이 올바르지 않다".into()));
+        return Err(StorageError::Other("조회 기간이 올바르지 않아요.".into()));
     }
 
     let mut items: Vec<CalendarItem> = events::list_range(conn, from_date, to_date)?

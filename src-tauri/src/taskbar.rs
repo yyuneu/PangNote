@@ -217,7 +217,7 @@ pub fn set_icon(
         || height > MAX_ICON_SIZE
         || rgba.len() as u64 != pixels
     {
-        return Err("아이콘의 크기가 올바르지 않다".into());
+        return Err("아이콘의 크기가 올바르지 않아요.".into());
     }
     replace_icon(app, window, rgba, width, height)
 }
@@ -279,7 +279,7 @@ pub fn forget_icon(app: &AppHandle, label: &str) {
 mod platform {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
     use windows::Win32::System::Variant::VT_LPWSTR;
     use windows::Win32::UI::Shell::PropertiesSystem::{
         IPropertyStore, SHGetPropertyStoreForWindow,
@@ -298,13 +298,16 @@ mod platform {
             // 기본값은 빈 값(VT_EMPTY)이다. 빈 값을 지정하면 속성이 지워진다.
             let mut value = PROPVARIANT::default();
             if let Some(app_id) = app_id {
-                // 이 속성은 문자열 포인터(VT_LPWSTR)로 지정한다. 문자열은 값이 해제될 때 함께 해제된다.
+                // 이 속성은 문자열 포인터(VT_LPWSTR)로 지정한다. 문자열은 아래의 PropVariantClear가 해제한다.
                 let text = SHStrDupW(&HSTRING::from(app_id))?;
                 let inner = &mut *value.Anonymous.Anonymous;
                 inner.vt = VT_LPWSTR;
                 inner.Anonymous.pwszVal = text;
             }
-            store.SetValue(&PKEY_AppUserModel_ID, &value)?;
+            let result = store.SetValue(&PKEY_AppUserModel_ID, &value);
+            // 저장소가 값을 복사해 갔다. PROPVARIANT는 스스로 해제하지 않으므로 만든 문자열을 직접 해제한다.
+            let _ = PropVariantClear(&mut value);
+            result?;
             store.Commit()
         }
     }

@@ -502,8 +502,8 @@ impl Storage {
     }
 
     fn lock_reader(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
-        self.reader
-            .lock()
-            .map_err(|_| StorageError::Other("읽기 연결을 사용할 수 없다".into()))
+        self.reader.lock().map_err(|_| {
+            StorageError::Other("메모를 읽지 못했어요. 앱을 다시 시작해 주세요.".into())
+        })
     }
 }

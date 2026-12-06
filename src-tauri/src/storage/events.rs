@@ -189,10 +189,10 @@ fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
     input.title = input.title.trim().to_owned();
     input.description = input.description.trim().to_owned();
     if input.title.is_empty() || input.title.chars().count() > MAX_TITLE_CHARS {
-        return invalid("일정의 제목이 올바르지 않다");
+        return invalid("일정의 제목을 적어 주세요. 200자까지 쓸 수 있어요.");
     }
     if input.description.chars().count() > MAX_DESCRIPTION_CHARS {
-        return invalid("일정의 설명이 너무 길다");
+        return invalid("일정의 설명이 너무 길어요. 2000자까지 쓸 수 있어요.");
     }
     dates::require(&input.date)?;
     input.start_time = input.start_time.filter(|time| !time.is_empty());
@@ -203,17 +203,17 @@ fn normalize(mut input: EventInput) -> Result<EventInput, StorageError> {
         .flatten()
         .any(|time| !dates::is_time(time))
     {
-        return invalid("일정의 시각이 올바르지 않다");
+        return invalid("일정의 시각이 올바르지 않아요.");
     }
     match (&input.start_time, &input.end_time) {
-        (None, Some(_)) => return invalid("끝 시각만 정할 수 없다"),
+        (None, Some(_)) => return invalid("시작 시각 없이 끝 시각만 정할 수는 없어요."),
         (Some(start), Some(end)) if end < start => {
-            return invalid("끝 시각이 시작 시각보다 이르다");
+            return invalid("끝 시각이 시작 시각보다 빨라요.");
         }
         _ => {}
     }
     if !PRESET_COLORS.contains(&input.color.as_str()) {
-        return invalid("일정의 색상이 올바르지 않다");
+        return invalid("일정의 색이 올바르지 않아요.");
     }
     Ok(input)
 }
@@ -236,8 +236,8 @@ fn normalize_repeat(input: &mut EventInput) -> Result<(), StorageError> {
         if repeat.weekdays == 1 << date.weekday() {
             repeat.weekdays = 0;
         }
-        let rule =
-            to_rule(repeat).ok_or_else(|| StorageError::Other("종료일이 올바르지 않다".into()))?;
+        let rule = to_rule(repeat)
+            .ok_or_else(|| StorageError::Other("종료일이 올바르지 않아요.".into()))?;
         rule.validate(date)?;
     }
     Ok(())

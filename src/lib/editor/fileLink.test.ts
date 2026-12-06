@@ -35,6 +35,9 @@ describe("checkLinkPath", () => {
       'C:\\a"b',
       "C:\\a|calc",
       "C:\\a\nb",
+      "D:\\설치\\setup.exe\\.",
+      "D:\\설치\\setup.exe\\. ",
+      "D:\\문서\\..\\setup.exe",
     ]) {
       expect(checkLinkPath(path).ok, path).toBe(false);
     }
@@ -132,6 +135,21 @@ describe("파일 링크 노드", () => {
     editor.commands.setContent(html);
     expect(editor.getJSON().content?.[0].content?.[0]).toEqual({ type: "fileLink", attrs: link });
     expect(editor.getText()).toBe("프로젝트 폴더");
+  });
+
+  it("붙여넣은 HTML의 링크 경로가 올바르지 않으면 글자로 둔다", () => {
+    setup([{ type: "paragraph" }]);
+    const pill = (path: string) =>
+      `<span data-file-link="" data-path="${path}" data-name="회의록.pdf" data-kind="file">회의록.pdf</span>`;
+    // jsdom에는 ClipboardEvent가 없어 일반 이벤트를 넘긴다
+    const event = new Event("paste") as ClipboardEvent;
+    editor.view.pasteHTML(`<p>${pill("shell:startup")} ${pill("D:\\자료\\회의록.pdf")}</p>`, event);
+    const content = editor.getJSON().content?.[0].content ?? [];
+    expect(content[0]).toEqual({ type: "text", text: "회의록.pdf " });
+    expect(content[1]).toEqual({
+      type: "fileLink",
+      attrs: { path: "D:\\자료\\회의록.pdf", name: "회의록.pdf", kind: "file" },
+    });
   });
 
   it("Ctrl+O, Ctrl+Shift+O로 파일과 폴더를 고른다", () => {

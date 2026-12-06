@@ -61,22 +61,22 @@ impl Rule {
     pub fn validate(&self, start: Date) -> Result<(), StorageError> {
         let invalid = |message: &str| Err(StorageError::Other(message.into()));
         if !(1..=MAX_INTERVAL).contains(&self.interval) {
-            return invalid("반복 간격이 올바르지 않다");
+            return invalid("반복 간격은 1에서 999 사이로 정해 주세요.");
         }
         if self.weekdays > 0b111_1111 {
-            return invalid("반복 요일이 올바르지 않다");
+            return invalid("반복 요일이 올바르지 않아요.");
         }
         if self.until.is_some() && self.count.is_some() {
-            return invalid("종료일과 반복 횟수는 하나만 정할 수 있다");
+            return invalid("종료일과 반복 횟수는 하나만 정할 수 있어요.");
         }
         if self.until.is_some_and(|until| until < start) {
-            return invalid("종료일이 시작일보다 이르다");
+            return invalid("종료일이 시작일보다 빨라요.");
         }
         if self
             .count
             .is_some_and(|count| !(1..=MAX_COUNT).contains(&count))
         {
-            return invalid("반복 횟수가 올바르지 않다");
+            return invalid("반복 횟수는 1에서 999 사이로 정해 주세요.");
         }
         Ok(())
     }

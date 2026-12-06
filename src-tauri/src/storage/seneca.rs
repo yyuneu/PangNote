@@ -122,7 +122,7 @@ fn clean_name(name: &str, allow_empty: bool) -> Result<String, StorageError> {
         || length > MAX_NAME_CHARS
         || name.chars().any(char::is_control)
     {
-        return Err(invalid("이름이 올바르지 않다"));
+        return Err(invalid("이름이 올바르지 않아요."));
     }
     Ok(name.to_owned())
 }
@@ -153,20 +153,20 @@ fn check_paper_ref(target: &PaperRef) -> Result<(), StorageError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':'));
     if !paper_ok {
-        return Err(invalid("용지가 올바르지 않다"));
+        return Err(invalid("용지가 올바르지 않아요."));
     }
-    check_from_zero(target.gsm, MAX_GSM, "평량이 올바르지 않다")
+    check_from_zero(target.gsm, MAX_GSM, "평량이 올바르지 않아요.")
 }
 
 fn check_paper(input: &CustomPaperInput) -> Result<(String, String), StorageError> {
     let name = clean_name(&input.name, false)?;
     let maker = clean_name(&input.maker, true)?;
-    check_above(input.gsm, 0.0, MAX_GSM, "평량이 올바르지 않다")?;
+    check_above(input.gsm, 0.0, MAX_GSM, "평량이 올바르지 않아요.")?;
     check_above(
         input.thickness_um,
         0.0,
         MAX_THICKNESS_UM,
-        "두께가 올바르지 않다",
+        "두께가 올바르지 않아요.",
     )?;
     Ok((name, maker))
 }
@@ -176,9 +176,9 @@ fn check_preset(input: &PrinterPresetInput) -> Result<String, StorageError> {
     check_from_zero(
         input.allowance_mm,
         MAX_ALLOWANCE_MM,
-        "제본 보정값이 올바르지 않다",
+        "제본 보정값이 올바르지 않아요.",
     )?;
-    check_from_zero(input.bleed_mm, MAX_ALLOWANCE_MM, "도련이 올바르지 않다")?;
+    check_from_zero(input.bleed_mm, MAX_ALLOWANCE_MM, "도련이 올바르지 않아요.")?;
     Ok(name)
 }
 
@@ -273,7 +273,7 @@ pub fn save_paper(
         }
         None => {
             if count(&tx, "seneca_papers")? >= MAX_ROWS {
-                return Err(invalid("사용자 용지를 더 만들 수 없다"));
+                return Err(invalid("사용자 용지를 더 만들 수 없어요."));
             }
             let id = uuid::Uuid::now_v7().to_string();
             tx.execute(
@@ -325,7 +325,7 @@ pub fn save_preset(
         }
         None => {
             if count(conn, "seneca_presets")? >= MAX_ROWS {
-                return Err(invalid("프리셋을 더 만들 수 없다"));
+                return Err(invalid("프리셋을 더 만들 수 없어요."));
             }
             let id = uuid::Uuid::now_v7().to_string();
             conn.execute(
@@ -358,7 +358,7 @@ pub fn set_favorite(
     check_paper_ref(target)?;
     if favorite {
         if count(conn, "seneca_favorites")? >= MAX_ROWS {
-            return Err(invalid("즐겨찾기를 더 넣을 수 없다"));
+            return Err(invalid("즐겨찾기를 더 넣을 수 없어요."));
         }
         conn.execute(
             "INSERT INTO seneca_favorites (paper, gsm, created_at)
@@ -404,15 +404,15 @@ pub fn add_history(
     input: &HistoryInput,
 ) -> Result<HistoryEntry, StorageError> {
     let title = clean_name(&input.title, false)?;
-    check_from_zero(input.spine_mm, MAX_SPINE_MM, "책등 두께가 올바르지 않다")?;
+    check_from_zero(input.spine_mm, MAX_SPINE_MM, "책등 두께가 올바르지 않아요.")?;
     if input.snapshot.len() > MAX_SNAPSHOT_LEN {
-        return Err(invalid("계산 기록이 너무 길다"));
+        return Err(invalid("계산 기록이 너무 길어요."));
     }
     // 화면이 다시 읽을 수 있는 JSON 객체만 받는다.
-    let parsed: serde_json::Value =
-        serde_json::from_str(&input.snapshot).map_err(|_| invalid("계산 기록을 읽을 수 없다"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&input.snapshot)
+        .map_err(|_| invalid("계산 기록을 읽을 수 없어요."))?;
     if !parsed.is_object() {
-        return Err(invalid("계산 기록을 읽을 수 없다"));
+        return Err(invalid("계산 기록을 읽을 수 없어요."));
     }
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

@@ -27,7 +27,7 @@ fn require_kind(kind: &str) -> Result<(), StorageError> {
     if kind == CALENDAR || kind == SENECA {
         Ok(())
     } else {
-        Err(StorageError::Other("위젯의 종류가 올바르지 않다".into()))
+        Err(StorageError::Other("위젯의 종류가 올바르지 않아요.".into()))
     }
 }
 

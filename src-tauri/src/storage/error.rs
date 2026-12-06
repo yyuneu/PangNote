@@ -32,12 +32,16 @@ impl StorageError {
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StorageError::NotFound => write!(f, "메모를 찾을 수 없다"),
+            StorageError::NotFound => write!(f, "찾을 수 없어요. 이미 지웠을 수 있어요."),
             StorageError::RevisionConflict { current } => {
-                write!(f, "기준 리비전이 저장된 리비전({current})과 다르다")
+                write!(f, "다른 창에서 이 메모를 먼저 고쳤어요. (리비전 {current})")
             }
-            StorageError::StorageFull => write!(f, "디스크 용량이 부족하다"),
-            StorageError::WriterStopped => write!(f, "저장 스레드가 종료되었다"),
+            StorageError::StorageFull => {
+                write!(f, "디스크 공간이 부족해요. 공간을 비운 뒤 다시 해 주세요.")
+            }
+            StorageError::WriterStopped => {
+                write!(f, "저장 기능이 멈췄어요. 앱을 다시 시작해 주세요.")
+            }
             StorageError::Other(message) => write!(f, "{message}"),
         }
     }

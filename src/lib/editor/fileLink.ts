@@ -1,7 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { springPop } from "../motion/transitions";
-import type { LinkKind } from "./linkPath";
+import { checkLinkPath, type LinkKind } from "./linkPath";
 
 /** 메모 안의 파일·폴더·네트워크 경로 링크다. 파일을 복사하지 않고 경로만 기억한다. */
 export interface FileLinkAttrs {
@@ -81,7 +81,13 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
   },
 
   parseHTML() {
-    return [{ tag: "span[data-file-link]" }];
+    // 다른 곳에서 붙여넣은 HTML에도 이 모양이 있을 수 있다. 링크로 쓸 수 없는 경로면 링크로 만들지 않고 글자로 둔다.
+    return [
+      {
+        tag: "span[data-file-link]",
+        getAttrs: (element) => (checkLinkPath(element.getAttribute("data-path") ?? "").ok ? null : false),
+      },
+    ];
   },
 
   renderHTML({ node, HTMLAttributes }) {

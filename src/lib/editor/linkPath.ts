@@ -13,7 +13,7 @@ export type PathCheck = { ok: true; path: string } | { ok: false; message: strin
  * 실제로 열 때는 Rust가 다시 검사한다.
  *
  * 드라이브로 시작하는 절대 경로(`D:\…`)와 네트워크 경로(`\\서버\공유…`)만 받는다. URL, 상대 경로, 장치 경로,
- * 제어 문자와 Windows 경로에 쓸 수 없는 문자는 받지 않는다.
+ * 제어 문자와 Windows 경로에 쓸 수 없는 문자, 점과 공백만으로 된 이름(`.`, `..`)은 받지 않는다.
  */
 export function checkLinkPath(raw: string): PathCheck {
   const path = raw.trim().replaceAll("/", "\\");
@@ -31,13 +31,22 @@ export function checkLinkPath(raw: string): PathCheck {
     if (!(driveLetter && at === 1)) return { ok: false, message: "경로에 쓸 수 없는 문자가 있어요." };
   }
   if (driveLetter) {
-    return path[2] === "\\" ? { ok: true, path } : { ok: false, message: NOT_ABSOLUTE };
+    return path[2] === "\\" ? withoutDotNames(path) : { ok: false, message: NOT_ABSOLUTE };
   }
   if (path.startsWith("\\\\")) {
     const [server = "", share = ""] = path.slice(2).split("\\");
-    if (server !== "" && share !== "" && server !== ".") return { ok: true, path };
+    if (server !== "" && share !== "" && server !== ".") return withoutDotNames(path);
   }
   return { ok: false, message: NOT_ABSOLUTE };
+}
+
+/**
+ * 점과 공백만으로 된 이름이 있으면 받지 않는다. Windows는 이름 끝의 점과 공백을 지우고 `..`을 위 폴더로 바꾸므로,
+ * `a.exe\.`처럼 적어 실행 파일 검사를 피할 수 있다.
+ */
+function withoutDotNames(path: string): PathCheck {
+  const dotName = path.split("\\").some((name) => name !== "" && name.replace(/[ .]+$/, "") === "");
+  return dotName ? { ok: false, message: "점(.)으로만 된 이름은 경로에 쓸 수 없어요." } : { ok: true, path };
 }
 
 const NOT_ABSOLUTE = "D:\\폴더\\파일.pdf나 \\\\NAS\\공유 폴더처럼 드라이브나 네트워크 위치부터 적어 주세요.";
