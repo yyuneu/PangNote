@@ -42,7 +42,9 @@
     "shortDescription": "Windows용 로컬 메모와 할 일",
     "resources": {
       "../LICENSE": "LICENSE.txt",
-      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "icons/widget-calendar.ico": "icons/widget-calendar.ico",
+      "icons/widget-seneca.ico": "icons/widget-seneca.ico"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
