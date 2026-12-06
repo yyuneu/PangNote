@@ -58,6 +58,67 @@ export const HELP_ITEMS: HelpItem[] = [
     side: true,
   },
   {
+    // 캘린더 화면과 캘린더 위젯의 버튼이다. 위젯의 오늘 중심형에서는 목록 아래의 글자 버튼이다.
+    target: "cal-add",
+    name: "일정 추가",
+    description: "고른 날에 Todo나 일정을 더해요",
+  },
+  {
+    target: "cal-nav",
+    name: "넘기기",
+    description: "달력을 앞뒤로 넘겨요",
+    group: true,
+  },
+  {
+    target: "cal-views",
+    name: "캘린더 보기",
+    description: "월, 주, 일, 목록으로 바꿔요",
+    group: true,
+  },
+  {
+    target: "cal-quick",
+    name: "바로 더하기",
+    description: "종류를 고르고 제목을 쳐요",
+    keys: "Enter",
+    group: true,
+  },
+  {
+    target: "cal-widget",
+    name: "캘린더 위젯",
+    description: "바탕화면에 캘린더를 띄워요",
+  },
+  {
+    target: "widget-more",
+    name: "위젯 모양",
+    description: "종류, 투명도, 색을 바꿔요",
+  },
+  {
+    // 세네카 계산기의 첫째 내지의 용지 버튼이다.
+    target: "seneca-paper",
+    name: "용지 선택",
+    description: "용지와 평량을 고르면 두께가 채워져요",
+  },
+  {
+    target: "seneca-basis",
+    name: "기준 인쇄소",
+    description: "맡길 인쇄소의 두께와 보정을 먼저 써요",
+  },
+  {
+    target: "seneca-mixed",
+    name: "혼합 내지",
+    description: "용지가 다른 내지를 함께 계산해요",
+  },
+  {
+    target: "seneca-method",
+    name: "계산 방법",
+    description: "계산식과 용지 두께의 출처를 봐요",
+  },
+  {
+    target: "seneca-more",
+    name: "더보기",
+    description: "계산 기록, 용지 관리, 프리셋, 색상",
+  },
+  {
     target: "search",
     name: "검색",
     description: "제목과 본문에서 찾아요",
@@ -155,45 +216,51 @@ export const HELP_ITEMS: HelpItem[] = [
   },
 ];
 
-/** 사용법 안내를 띄우는 창의 종류다. */
-export type HelpWindow = "main" | "sticky";
+/** 사용법 안내를 띄우는 창의 종류다. 메모 관리 창, 독립 메모 창, 캘린더 위젯, 세네카 계산기다. */
+export type HelpWindow = "main" | "sticky" | "calendar" | "seneca";
+
+/** 편집기가 있는 두 창이다. 메모의 단축키는 이 창들에서만 쓴다. */
+const MEMO_WINDOWS: readonly HelpWindow[] = ["main", "sticky"];
 
 export interface ShortcutItem {
   name: string;
   keys: string;
-  /** 이 창에서만 쓰는 단축키다. 없으면 두 창 모두에서 쓴다. */
-  only?: HelpWindow;
+  /** 묶음의 창 가운데 이 창들에서만 쓰는 단축키다. 없으면 묶음의 창 모두에서 쓴다. */
+  only?: readonly HelpWindow[];
 }
 
 export interface ShortcutGroup {
   title: string;
+  /** 이 묶음을 쓰는 창이다. */
+  windows: readonly HelpWindow[];
   items: ShortcutItem[];
 }
 
 /**
  * 앱의 단축키 전체다. 사용법 안내의 단축키 목록과 설정의 단축키 화면이 함께 쓴다.
- * 단축키를 더하거나 바꾸면 여기도 고친다.
+ * 단축키를 더하거나 바꾸면 여기도 고친다. 설정 화면이 이름으로 구분하므로 이름은 모두 달라야 한다.
  */
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
-    title: "메모와 창",
+    title: "메모",
+    windows: MEMO_WINDOWS,
     items: [
       { name: "새 메모", keys: "Ctrl+N" },
-      { name: "검색", keys: "Ctrl+K", only: "main" },
+      { name: "검색", keys: "Ctrl+K", only: ["main"] },
       { name: "바로 저장", keys: "Ctrl+S" },
-      { name: "메모 창 닫기", keys: "Ctrl+W", only: "sticky" },
-      { name: "사용법", keys: "F1" },
     ],
   },
   {
     title: "메모 목록",
+    windows: ["main"],
     items: [
-      { name: "고른 메모 지우기", keys: "Delete", only: "main" },
-      { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭", only: "main" },
+      { name: "고른 메모 지우기", keys: "Delete" },
+      { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭" },
     ],
   },
   {
     title: "글쓰기",
+    windows: MEMO_WINDOWS,
     items: [
       { name: "글자 크기", keys: "Ctrl+Alt+0~3" },
       { name: "굵게 · 기울임 · 밑줄", keys: "Ctrl+B / I / U" },
@@ -205,6 +272,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
   {
     title: "할 일과 링크",
+    windows: MEMO_WINDOWS,
     items: [
       { name: "체크박스", keys: "Ctrl+Shift+C" },
       { name: "할 일 완료 / 해제", keys: "Ctrl+Enter" },
@@ -216,18 +284,51 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     // 메모 안 요소는 Backspace가 커서 왼쪽, Delete가 커서 오른쪽을 지운다(D-90).
     title: "지우기",
+    windows: MEMO_WINDOWS,
     items: [
       { name: "줄 맨 앞에서 체크박스 해제", keys: "Backspace" },
       { name: "줄 끝에서 마감일 지우기", keys: "Delete" },
       { name: "아래 줄 맨 앞에서 구분선 지우기", keys: "Backspace" },
     ],
   },
+  {
+    // 달력의 날짜에 포커스가 있을 때 쓴다. 날짜를 한 번 누르면 포커스가 간다.
+    title: "캘린더",
+    windows: ["main", "calendar"],
+    items: [
+      { name: "하루 · 한 주 옮기기", keys: "← → / ↑ ↓" },
+      { name: "주의 처음 · 끝", keys: "Home / End" },
+      { name: "이전 · 다음 달", keys: "PageUp / PageDown" },
+      { name: "이전 · 다음 해", keys: "Shift+PageUp / PageDown" },
+      { name: "고른 날에 더하기", keys: "Enter" },
+    ],
+  },
+  {
+    title: "세네카 계산기",
+    windows: ["seneca"],
+    items: [
+      { name: "계산 기록 저장", keys: "Ctrl+S" },
+      { name: "수 칸의 값 올리기 · 내리기", keys: "↑ / ↓" },
+      { name: "열 배씩 올리기 · 내리기", keys: "Shift+↑ / ↓" },
+    ],
+  },
+  {
+    title: "창",
+    windows: ["main", "sticky", "calendar", "seneca"],
+    items: [
+      // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
+      { name: "메모 창 · 위젯 닫기", keys: "Ctrl+W", only: ["sticky", "calendar", "seneca"] },
+      { name: "사용법", keys: "F1" },
+    ],
+  },
 ];
 
 /** 창에서 쓰는 단축키만 남긴다. 남는 단축키가 없는 묶음은 뺀다. */
 export function shortcutGroupsFor(window: HelpWindow): ShortcutGroup[] {
-  return SHORTCUT_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => !item.only || item.only === window),
-  })).filter((group) => group.items.length > 0);
+  return SHORTCUT_GROUPS.filter((group) => group.windows.includes(window))
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.only || item.only.includes(window)),
+    }))
+    .filter((group) => group.items.length > 0);
 }
