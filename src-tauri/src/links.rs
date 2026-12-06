@@ -2,8 +2,10 @@
 //!
 //! 원본을 복사하지 않고 경로만 참조한다. 경로는 셸 명령 문자열에 넣지 않고 Windows 셸 API
 //! (`ShellExecuteW`, `SHOpenFolderAndSelectItems`)에 하나의 인자로 넘긴다. 실행 파일은 열지 않고
-//! 파일 탐색기에서 위치만 보여 준다. 네트워크가 느려도 앱이 멈추지 않게 모든 파일 시스템 접근은
-//! 별도 스레드에서 하고, 존재 확인은 정해진 시간까지만 기다린다. 경로를 주기적으로 확인하지 않는다.
+//! 파일 탐색기에서 위치만 보여 준다. 실행 파일인지는 짧은 이름(8.3)과 심볼릭 링크를 푼 실제 경로로도 확인하고,
+//! 목록에 없는 형식은 Windows가 위험하다고 보는지(`AssocIsDangerous`)로 다시 확인한다.
+//! 네트워크가 느려도 앱이 멈추지 않게 모든 파일 시스템 접근은 별도 스레드에서 하고, 존재 확인은 정해진
+//! 시간까지만 기다린다. 경로를 주기적으로 확인하지 않는다.
 
 use std::time::Duration;
 
@@ -51,6 +53,38 @@ const EXECUTABLE_EXTENSIONS: &[&str] = &[
     "appx",
     "msix",
     "appinstaller",
+    "chm",
+    "hlp",
+    "sct",
+    "wsc",
+    "shb",
+    "shs",
+    "vb",
+    "xll",
+    "xbap",
+    "diagcab",
+    "ps1xml",
+    "ps2",
+    "ps2xml",
+    "psc1",
+    "psc2",
+    "psd1",
+    "msh",
+    "msh1",
+    "msh2",
+    "mshxml",
+    "msh1xml",
+    "msh2xml",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "rdp",
+    "theme",
+    "themepack",
+    "search-ms",
+    "searchconnector-ms",
+    "website",
 ];
 
 /// 경로 검사에서 거절한 이유다.
@@ -62,6 +96,8 @@ pub enum PathError {
     NotAbsolute,
     /// `https:`, `shell:`처럼 다른 프로그램이 처리하는 주소다.
     Url,
+    /// `.`, `..`처럼 점과 공백만으로 된 이름이 들어 있다.
+    DotName,
 }
 
 impl PathError {
@@ -76,6 +112,7 @@ impl PathError {
             PathError::NotAbsolute => {
                 "D:\\폴더\\파일.pdf나 \\\\NAS\\공유 폴더처럼 드라이브나 네트워크 위치부터 적어 주세요."
             }
+            PathError::DotName => "점(.)으로만 된 이름은 경로에 쓸 수 없어요.",
         }
     }
 }
@@ -118,27 +155,38 @@ pub fn validate(raw: &str) -> Result<String, PathError> {
     {
         return Err(PathError::InvalidChar);
     }
-    if drive_letter {
+    let absolute = if drive_letter {
         // D:파일처럼 드라이브의 현재 폴더를 기준으로 하는 경로는 받지 않는다.
-        return if bytes.get(2) == Some(&b'\\') {
-            Ok(path)
-        } else {
-            Err(PathError::NotAbsolute)
-        };
-    }
-    if let Some(rest) = path.strip_prefix("\\\\") {
+        bytes.get(2) == Some(&b'\\')
+    } else if let Some(rest) = path.strip_prefix("\\\\") {
         let mut parts = rest.split('\\');
         let server = parts.next().unwrap_or("");
         let share = parts.next().unwrap_or("");
-        if !server.is_empty() && !share.is_empty() && server != "." {
-            return Ok(path);
-        }
+        !server.is_empty() && !share.is_empty() && server != "."
+    } else {
+        false
+    };
+    if !absolute {
+        return Err(PathError::NotAbsolute);
     }
-    Err(PathError::NotAbsolute)
+    // Windows는 이름 끝의 점과 공백을 지우고, `.`과 `..`은 지금 폴더와 위 폴더로 바꾼다. `a.exe\.`처럼
+    // 실행 파일 검사를 피해 다른 파일을 열 수 있으므로 점과 공백만으로 된 이름은 받지 않는다.
+    if path
+        .split('\\')
+        .any(|name| !name.is_empty() && name.trim_end_matches([' ', '.']).is_empty())
+    {
+        return Err(PathError::DotName);
+    }
+    Ok(path)
 }
 
 /// 열면 실행되는 형식의 파일인지 확인한다.
 pub fn is_executable(path: &str) -> bool {
+    extension(path).is_some_and(|ext| EXECUTABLE_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// 경로의 마지막 이름의 확장자다. 소문자로 돌려준다.
+fn extension(path: &str) -> Option<String> {
     // Windows는 이름 끝의 점과 공백을 지우고 연다. "a.exe. "도 a.exe로 실행되므로 먼저 지운 뒤 확장자를 본다.
     let name = path
         .rsplit('\\')
@@ -147,7 +195,21 @@ pub fn is_executable(path: &str) -> bool {
         .trim_end_matches([' ', '.']);
     name.rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
-        .is_some_and(|ext| EXECUTABLE_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// 열지 않고 위치만 보여 줄 파일인지 확인한다. 적은 경로와 실제 경로를 모두 본다.
+fn should_reveal(path: &str, real: Option<&str>) -> bool {
+    [Some(path), real].into_iter().flatten().any(|candidate| {
+        is_executable(candidate)
+            || extension(candidate).is_some_and(|ext| shell::is_dangerous(&ext))
+    })
+}
+
+/// 있는 경로의 정보다.
+struct Target {
+    is_dir: bool,
+    /// 짧은 이름과 심볼릭 링크를 푼 실제 경로다. 구하지 못하면 `None`이다.
+    real: Option<String>,
 }
 
 /// 링크를 연 결과다.
@@ -181,19 +243,25 @@ fn os_error_message(code: i32) -> String {
     }
 }
 
-/// 경로가 있는지 확인한다. 응답이 없는 네트워크 경로를 오래 기다리지 않도록 별도 스레드에서 확인하고
-/// 정해진 시간이 지나면 기다리지 않는다. 확인하던 스레드는 응답이 오면 스스로 끝난다.
-fn check_exists(path: &str) -> Result<bool, String> {
+/// 경로가 있는지 확인하고 실제 경로를 구한다. 응답이 없는 네트워크 경로를 오래 기다리지 않도록 별도
+/// 스레드에서 확인하고 정해진 시간이 지나면 기다리지 않는다. 확인하던 스레드는 응답이 오면 스스로 끝난다.
+fn inspect(path: &str) -> Result<Target, String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let target = path.to_owned();
     std::thread::Builder::new()
         .name("pangnote-link-check".into())
         .spawn(move || {
-            let _ = sender.send(std::fs::metadata(&target).map(|meta| meta.is_dir()));
+            let result = std::fs::metadata(&target).map(|meta| Target {
+                is_dir: meta.is_dir(),
+                real: std::fs::canonicalize(&target)
+                    .ok()
+                    .map(|real| real.to_string_lossy().into_owned()),
+            });
+            let _ = sender.send(result);
         })
         .map_err(|error| error.to_string())?;
     match receiver.recv_timeout(CHECK_TIMEOUT) {
-        Ok(Ok(is_dir)) => Ok(is_dir),
+        Ok(Ok(target)) => Ok(target),
         Ok(Err(error)) => Err(match error.kind() {
             std::io::ErrorKind::NotFound => NOT_FOUND.into(),
             std::io::ErrorKind::PermissionDenied => NO_ACCESS.into(),
@@ -210,8 +278,8 @@ fn check_exists(path: &str) -> Result<bool, String> {
 /// 실행 파일은 실행하지 않고 파일 탐색기에서 위치만 보여 준다. 시간이 걸릴 수 있으므로 화면 스레드에서 부르지 않는다.
 pub fn open(raw: &str) -> Result<OpenOutcome, String> {
     let path = validate(raw).map_err(|error| error.message().to_owned())?;
-    let is_dir = check_exists(&path)?;
-    if !is_dir && is_executable(&path) {
+    let target = inspect(&path)?;
+    if !target.is_dir && should_reveal(&path, target.real.as_deref()) {
         shell::reveal(&path)?;
         return Ok(OpenOutcome::Revealed);
     }
@@ -233,9 +301,9 @@ mod shell {
         CoInitializeEx, CoTaskMemFree, CoUninitialize,
     };
     use windows::Win32::UI::Shell::{
-        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
-        FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, ILCreateFromPathW, ILFree,
-        SHOpenFolderAndSelectItems, SIGDN_FILESYSPATH, ShellExecuteW,
+        AssocIsDangerous, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+        FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, ILCreateFromPathW,
+        ILFree, SHOpenFolderAndSelectItems, SIGDN_FILESYSPATH, ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HRESULT, HSTRING, PCWSTR, w};
@@ -305,6 +373,12 @@ mod shell {
         })
     }
 
+    /// Windows가 이 확장자를 열면 위험한 형식으로 보는지 확인한다. `ext`는 점 없는 확장자다.
+    pub fn is_dangerous(ext: &str) -> bool {
+        let assoc = HSTRING::from(format!(".{ext}"));
+        unsafe { AssocIsDangerous(&assoc) }.as_bool()
+    }
+
     /// 파일 탐색기에서 그 파일이 든 폴더를 열고 파일을 선택해 둔다.
     pub fn reveal(path: &str) -> Result<(), String> {
         let target = HSTRING::from(path);
@@ -359,6 +433,10 @@ mod shell {
 
 #[cfg(not(windows))]
 mod shell {
+    pub fn is_dangerous(_ext: &str) -> bool {
+        false
+    }
+
     pub fn open(_path: &str) -> Result<(), String> {
         Err("Windows에서만 열 수 있어요.".into())
     }
@@ -416,6 +494,10 @@ mod tests {
             ("C:\\a|calc", PathError::InvalidChar),
             ("C:\\a\nb", PathError::InvalidChar),
             ("C:\\a*", PathError::InvalidChar),
+            (r"D:\설치\setup.exe\.", PathError::DotName),
+            (r"D:\설치\setup.exe\. ", PathError::DotName),
+            (r"D:\문서\..\setup.exe", PathError::DotName),
+            (r"\\NAS\공유\...\a.pdf", PathError::DotName),
         ] {
             assert_eq!(validate(path), Err(error), "{path:?}");
         }
@@ -434,6 +516,25 @@ mod tests {
         assert!(!is_executable(r"D:\문서\보고서.pdf"));
         assert!(!is_executable(r"D:\폴더.exe\보고서.pdf"));
         assert!(!is_executable(r"D:\Projects"));
+        assert!(is_executable(r"D:\도움말\설명.chm"));
+        assert!(is_executable(r"D:\이미지\설치.iso"));
+    }
+
+    #[test]
+    fn 실제_경로나_윈도가_위험하다고_보는_형식은_위치만_보여_준다() {
+        assert!(should_reveal(
+            r"D:\설치\SETUP~1.APP",
+            Some(r"\\?\D:\설치\setup.appref-ms")
+        ));
+        assert!(should_reveal(
+            r"D:\문서\보고서.pdf",
+            Some(r"\\?\D:\설치\run.exe")
+        ));
+        assert!(!should_reveal(
+            r"D:\문서\보고서.pdf",
+            Some(r"\\?\D:\문서\보고서.pdf")
+        ));
+        assert!(!should_reveal(r"D:\문서\보고서.pdf", None));
     }
 
     #[test]
