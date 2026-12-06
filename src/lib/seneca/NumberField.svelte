@@ -29,17 +29,26 @@
 
   /** 입력란 하나에 받는 글자 수다. 한도보다 큰 수는 계산이 거른다. */
   const MAX_CHARS = 12;
+  /** 방향키로 바꾼 값에 남기는 소수 자리의 한도다. 저장해 둔 수를 입력란에 넣을 때(`formatInput`)와 같다. */
+  const MAX_DIGITS = 4;
 
-  /** 방향키로 값을 올리고 내린다. 수로 읽을 수 없는 글자가 있으면 그대로 둔다. 0 아래로는 내려가지 않는다. */
+  function decimalsOf(text: string): number {
+    return text.trim().split(".")[1]?.length ?? 0;
+  }
+
+  /**
+   * 방향키로 값을 올리고 내린다. 수로 읽을 수 없는 글자가 있으면 그대로 둔다. 0 아래로는 내려가지 않는다.
+   * 넣어 둔 값의 소수 자리를 지킨다. 120.5에서 올리면 121.5이며 122로 반올림하지 않는다.
+   */
   function onKeydown(event: KeyboardEvent): void {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     const parsed = parseNumber(value);
     if (parsed === "invalid") return;
     event.preventDefault();
     const amount = step * (event.shiftKey ? 10 : 1) * (event.key === "ArrowUp" ? 1 : -1);
-    const digits = Number.isInteger(step) ? 0 : 2;
+    const digits = Math.min(MAX_DIGITS, Math.max(decimalsOf(String(step)), decimalsOf(value)));
     const next = Math.max(0, roundTo((parsed === "empty" ? 0 : parsed) + amount, digits));
-    oninput(digits === 0 ? String(next) : String(roundTo(next, digits)));
+    oninput(String(next));
   }
 </script>
 

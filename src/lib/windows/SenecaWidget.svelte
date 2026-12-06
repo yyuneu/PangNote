@@ -762,7 +762,7 @@
           class="pn-button copy"
           disabled={result === null}
           title="책등 두께의 숫자만 복사해요"
-          onclick={() => result && void copy(formatMm(result.spineMm), `${formatMm(result.spineMm)}을 복사했어요.`, "spine")}
+          onclick={() => result && void copy(formatMm(result.spineMm), `책등 두께(${formatMm(result.spineMm)})를 복사했어요.`, "spine")}
         >
           {#if copied === "spine"}
             <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
