@@ -80,6 +80,23 @@ describe("구분선", () => {
     expect(editor.state.selection.$from.parentOffset).toBe(0);
   });
 
+  it("구분선 앞 줄의 맨 끝에서 Delete를 누르면 구분선만 지운다", () => {
+    setup(["위 글"]);
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "위 글" }] },
+        { type: "horizontalRule" },
+        { type: "paragraph", content: [{ type: "text", text: "아래 글" }] },
+      ],
+    });
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize - 1);
+    editor.commands.keyboardShortcut("Delete");
+    expect(blocks()).toEqual(["위 글", "아래 글"]);
+    expect(editor.state.selection.$from.parent.textContent).toBe("위 글");
+    expect(editor.state.selection.$from.parentOffset).toBe(3);
+  });
+
   it("구분선이 아닌 곳의 Backspace는 그대로다", () => {
     setup(["가나", "다라"]);
     editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 1);

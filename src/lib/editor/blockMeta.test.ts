@@ -68,6 +68,12 @@ function press(key: string): void {
   editor.commands.keyboardShortcut(key);
 }
 
+/** 편집기의 키 처리기가 키를 처리했는지 돌려준다. 처리하지 않으면 브라우저 기본 동작에 넘어간다. */
+function handles(key: string): boolean {
+  const event = new KeyboardEvent("keydown", { key, cancelable: true });
+  return editor.view.someProp("handleKeyDown", (handler) => handler(editor.view, event)) === true;
+}
+
 function ids(): (string | null)[] {
   return paragraphs().map((p) => p.id);
 }
@@ -328,6 +334,54 @@ describe("Backspace", () => {
 
     expect(paragraphs()).toEqual([before[0], { ...before[1], checked: null }]);
   });
+
+  it("줄 끝에 커서를 옮긴 뒤 누르면 본문은 두고 마감일만 지운다", () => {
+    setup([paragraph("할 일", { checked: false, due: "2026-12-06" })]);
+    placeCursor(0, 3);
+    press("Backspace");
+
+    expect(paragraphs()[0]).toMatchObject({ text: "할 일", checked: false, due: null });
+  });
+
+  // 글자 지우기는 브라우저 기본 동작이다. 단축키가 키를 넘기는지(false)와 마감일이 남는지를 본다.
+  it("줄 끝에서 글자를 친 뒤에 누르면 마감일은 두고 글자 지우기를 기본 동작에 넘긴다", () => {
+    setup([paragraph("할 일", { due: "2026-12-06" })]);
+    placeCursor(0, 3);
+    editor.commands.insertContent("요");
+
+    expect(handles("Backspace")).toBe(false);
+    expect(paragraphs()[0]).toMatchObject({ text: "할 일요", due: "2026-12-06" });
+  });
+
+  it("줄 끝이 아니면 마감일을 지우지 않는다", () => {
+    setup([paragraph("할 일", { due: "2026-12-06" })]);
+    placeCursor(0, 2);
+
+    expect(handles("Backspace")).toBe(false);
+    expect(paragraphs()[0].due).toBe("2026-12-06");
+  });
+});
+
+describe("Delete", () => {
+  it("마감일이 있는 줄의 끝에서 누르면 다음 줄과 합치기 전에 마감일을 지운다", () => {
+    setup([paragraph("할 일", { due: "2026-12-06" }), paragraph("다음")]);
+    placeCursor(0, 3);
+    editor.commands.insertContent("요");
+    press("Delete");
+
+    expect(paragraphs().map((p) => [p.text, p.due])).toEqual([
+      ["할 일요", null],
+      ["다음", null],
+    ]);
+  });
+
+  it("마감일이 없는 줄에서는 기본 동작대로 다음 줄과 합친다", () => {
+    setup([paragraph("할 일"), paragraph("다음")]);
+    placeCursor(0, 3);
+    press("Delete");
+
+    expect(paragraphs().map((p) => p.text)).toEqual(["할 일다음"]);
+  });
 });
 
 describe("마감일", () => {
@@ -421,6 +475,35 @@ describe("화면 표시", () => {
     block(0).querySelector<HTMLButtonElement>(".pn-due")?.click();
 
     expect(dueRequests).toEqual([0]);
+  });
+
+  it("마감일 표시를 오른쪽 클릭해도 마감일 입력을 요청한다", () => {
+    setup([paragraph("할 일", { due: "2026-12-06" })]);
+
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    block(0).querySelector<HTMLButtonElement>(".pn-due")?.dispatchEvent(event);
+
+    expect(dueRequests).toEqual([0]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("줄 끝에 커서가 있어 Backspace로 마감일을 지울 수 있을 때만 그 문단에 표시를 붙인다", () => {
+    setup([paragraph("할 일", { due: "2026-12-06" }), paragraph("다음", { due: "2026-12-07" })]);
+    const armed = (): number => editor.view.dom.querySelectorAll(".pn-due-armed").length;
+
+    placeCursor(0, 3);
+    expect(armed()).toBe(1);
+    expect(block(0).classList.contains("pn-due-armed")).toBe(true);
+
+    placeCursor(0, 1);
+    expect(armed()).toBe(0);
+
+    placeCursor(1, 2);
+    expect(armed()).toBe(1);
+    expect(block(1).classList.contains("pn-due-armed")).toBe(true);
+
+    editor.commands.insertContent("요");
+    expect(armed()).toBe(0);
   });
 
   it("날짜가 바뀐 뒤 다시 계산하면 문서를 변경하지 않고 표시만 갱신한다", () => {

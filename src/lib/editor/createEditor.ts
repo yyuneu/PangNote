@@ -36,6 +36,20 @@ const ExtraShortcuts = Extension.create({
           return true;
         });
       },
+      // 구분선 바로 앞 줄의 맨 끝에서 Delete를 누르면 구분선을 지운다. 뒤 줄의 맨 앞에서 Backspace를 누르는 것과 짝이다.
+      Delete: ({ editor }) => {
+        const { selection, doc } = editor.state;
+        if (!(selection instanceof TextSelection) || !selection.empty) return false;
+        const { $from } = selection;
+        if (!$from.parent.isTextblock || $from.parentOffset !== $from.parent.content.size) return false;
+        const after = $from.after();
+        const next = doc.resolve(after).nodeAfter;
+        if (next?.type.name !== "horizontalRule") return false;
+        return editor.commands.command(({ tr }) => {
+          tr.delete(after, after + next.nodeSize);
+          return true;
+        });
+      },
     };
   },
 });
