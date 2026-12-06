@@ -1,4 +1,5 @@
 import type { DateString } from "../editor/dday";
+import type { NoteColor } from "../ipc/notes";
 
 /** 달력 한 칸이다. */
 export interface CalendarDay {
@@ -171,4 +172,39 @@ export function dateAfterKey(key: string, shift: boolean, date: DateString, week
     default:
       return null;
   }
+}
+
+/** 날짜 선택기의 날짜 칸 아래에 찍는 점 하나다. 그날의 할 일이나 일정 하나다. */
+export interface DayMark {
+  color: NoteColor;
+  /** 끝낸 할 일이면 점을 흐리게 찍는다. */
+  done: boolean;
+}
+
+/** 한 칸에 찍는 점의 최대 수다. 칸의 너비에 넘치지 않는 수다. */
+export const DAY_MARK_LIMIT = 3;
+
+/** 캘린더의 항목을 날짜별 점으로 묶는다. 한 날짜에 점은 `limit`개까지이고 항목의 차례를 지킨다. */
+export function dayMarks(
+  items: readonly { date: DateString; color: NoteColor; done: boolean | null }[],
+  limit: number = DAY_MARK_LIMIT,
+): Map<DateString, DayMark[]> {
+  const marks = new Map<DateString, DayMark[]>();
+  for (const item of items) {
+    const list = marks.get(item.date) ?? [];
+    if (list.length >= limit) continue;
+    list.push({ color: item.color, done: item.done === true });
+    marks.set(item.date, list);
+  }
+  return marks;
+}
+
+/**
+ * 창이 좁아 날짜 선택기가 다 들어가지 않을 때 줄이는 비율이다. 들어가면 1이다.
+ * 모양을 그대로 두고 크기만 줄여서 시안의 배치가 흐트러지지 않게 한다.
+ */
+export function fitScale(width: number, height: number, availableWidth: number, availableHeight: number): number {
+  if (width <= 0 || height <= 0) return 1;
+  const scale = Math.min(1, availableWidth / width, availableHeight / height);
+  return Math.max(0.1, Math.floor(scale * 1000) / 1000);
 }
