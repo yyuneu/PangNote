@@ -4,6 +4,7 @@
 //! 새 메모와 캘린더 위젯과 세네카 계산기를 띄우고, 앱을 끝낼 수 있게 한다. 창을 모두 닫으면 앱은 지금처럼 끝나며 아이콘도 사라진다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -17,6 +18,8 @@ const MENU_NEW_NOTE: &str = "new-note";
 const MENU_CALENDAR: &str = "calendar";
 const MENU_SENECA: &str = "seneca";
 const MENU_QUIT: &str = "quit";
+/// "종료"를 누른 뒤 창들이 저장하고 닫히기를 기다리는 시간이다. 이 시간이 지나도 앱이 남아 있으면 끝내지 못한 것이다.
+const QUIT_GRACE: Duration = Duration::from_secs(5);
 
 /// 알림 영역의 "종료"로 앱을 끝내는 중인지 여부다.
 ///
@@ -121,4 +124,13 @@ fn quit(app: &AppHandle) {
     for window in windows {
         let _ = window.close();
     }
+    // 저장하지 못해 닫히지 않은 창이 있으면 앱이 끝나지 않는다. 그 뒤에 사용자가 닫는 창은 "닫음"으로
+    // 기록해야 하므로 잠시 뒤 끝내는 중 표시를 지운다. 앱이 끝나면 이 스레드도 함께 끝난다.
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("pangnote-quit".into())
+        .spawn(move || {
+            std::thread::sleep(QUIT_GRACE);
+            app.state::<Quitting>().0.store(false, Ordering::SeqCst);
+        });
 }
