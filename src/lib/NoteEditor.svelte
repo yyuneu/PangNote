@@ -390,6 +390,11 @@
     linkDialog = null;
     if (!editor || target === null) return;
     if (target.editPos !== null) {
+      if (!isLinkAt(target.editPos, target.path)) {
+        showNotice(LINK_MOVED, true);
+        editor.commands.focus();
+        return;
+      }
       editor.chain().focus().updateFileLink(target.editPos, attrs).run();
       return;
     }
@@ -403,6 +408,14 @@
   function cancelLink(): void {
     linkDialog = null;
     editor?.commands.focus();
+  }
+
+  const LINK_MOVED = "링크가 바뀌었거나 지워져서 고치지 못했어요.";
+
+  /** `pos`에 아직 같은 경로의 링크가 있는지 확인한다. 메뉴나 창을 연 사이에 문서가 바뀌었으면 다른 노드를 고치지 않는다. */
+  function isLinkAt(pos: number, path: string): boolean {
+    const node = editor?.state.doc.nodeAt(pos);
+    return node?.type.name === "fileLink" && node.attrs.path === path;
   }
 
   function openChipMenu(pos: number, attrs: FileLinkAttrs, x: number, y: number): void {
@@ -431,6 +444,10 @@
 
   function removeChip(): void {
     if (!chipMenu || !editor || !editable) return;
+    if (!isLinkAt(chipMenu.pos, chipMenu.attrs.path)) {
+      showNotice(LINK_MOVED, true);
+      return;
+    }
     editor.chain().focus().removeFileLink(chipMenu.pos).run();
   }
 
