@@ -925,26 +925,24 @@
                   <span class="chip-name muted">폴더 없음</span>
                 {/if}
               </button>
-              <div class="folder-menu">
-                <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
-                  <div class="menu-label">폴더로 옮기기</div>
-                  <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
-                    <span class="chip-swatch empty" aria-hidden="true"></span>
-                    <span class="menu-name">폴더 없음</span>
-                    {#if current.folderId === null}<Check size={15} />{/if}
+              <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
+                <div class="menu-label">폴더로 옮기기</div>
+                <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
+                  <span class="chip-swatch empty" aria-hidden="true"></span>
+                  <span class="menu-name">폴더 없음</span>
+                  {#if current.folderId === null}<Check size={15} />{/if}
+                </button>
+                {#each folders as folder (folder.id)}
+                  <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
+                    <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
+                    <span class="menu-name">{folder.name}</span>
+                    {#if current.folderId === folder.id}<Check size={15} />{/if}
                   </button>
-                  {#each folders as folder (folder.id)}
-                    <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(folder.id)}>
-                      <span class="chip-swatch" data-note-color={folder.color} aria-hidden="true"></span>
-                      <span class="menu-name">{folder.name}</span>
-                      {#if current.folderId === folder.id}<Check size={15} />{/if}
-                    </button>
-                  {/each}
-                  {#if folders.length === 0}
-                    <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
-                  {/if}
-                </PopoverMenu>
-              </div>
+                {/each}
+                {#if folders.length === 0}
+                  <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
+                {/if}
+              </PopoverMenu>
             </div>
             <div class="head-actions">
               <button
@@ -1223,7 +1221,8 @@
   }
 
   /* 폴더 메뉴는 버튼의 왼쪽에 맞춰 연다. */
-  .folder-menu :global(.menu) {
+  /* 메뉴는 칩과 같은 부모에 둔다. 메뉴가 열린 채 칩을 누르면 다시 열리지 않고 닫힌다. */
+  .folder-pick :global(.menu) {
     right: auto;
     left: 0;
     max-height: 320px;
