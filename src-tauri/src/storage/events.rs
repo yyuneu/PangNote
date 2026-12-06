@@ -111,12 +111,14 @@ struct Row {
     color: String,
     note_id: Option<String>,
     repeat: Option<Repeat>,
+    /// 매월·매년 반복의 기준 일이다. `None`이면 첫 일정의 날짜의 일이다.
+    anchor_day: Option<u32>,
 }
 
 // 연결된 메모는 지우지 않은 메모일 때만 돌려준다.
 const SELECT: &str =
     "SELECT e.id, e.title, e.description, e.date, e.start_time, e.end_time, e.color,
-        n.id, e.freq, e.interval, e.weekdays, e.until_date, e.count
+        n.id, e.freq, e.interval, e.weekdays, e.until_date, e.count, e.anchor_day
      FROM events e
      LEFT JOIN notes n ON n.id = e.note_id AND n.deleted_at IS NULL";
 
@@ -142,6 +144,7 @@ fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         color: row.get(6)?,
         note_id: row.get(7)?,
         repeat,
+        anchor_day: row.get(13)?,
     })
 }
 
@@ -149,7 +152,11 @@ impl Row {
     fn rule(&self) -> Option<(Rule, Date)> {
         let repeat = self.repeat.as_ref()?;
         let start = Date::parse(&self.date)?;
-        Some((to_rule(repeat)?, start))
+        let rule = Rule {
+            anchor_day: self.anchor_day,
+            ..to_rule(repeat)?
+        };
+        Some((rule, start))
     }
 
     fn into_event(self) -> Event {
@@ -179,6 +186,7 @@ fn to_rule(repeat: &Repeat) -> Option<Rule> {
         weekdays: repeat.weekdays,
         until,
         count: repeat.count,
+        anchor_day: None,
     })
 }
 
@@ -277,12 +285,18 @@ fn require_note(tx: &Transaction<'_>, note_id: Option<&str>) -> Result<(), Stora
     }
 }
 
-fn insert(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), StorageError> {
+fn insert(
+    tx: &Transaction<'_>,
+    id: &str,
+    input: &EventInput,
+    anchor_day: Option<u32>,
+) -> Result<(), StorageError> {
     let repeat = input.repeat.as_ref();
     tx.execute(
         "INSERT INTO events (id, title, description, date, start_time, end_time, color, note_id,
-                             freq, interval, weekdays, until_date, count, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                             freq, interval, weekdays, until_date, count, anchor_day,
+                             created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         params![
             id,
@@ -298,18 +312,24 @@ fn insert(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), Stor
             repeat.map_or(0, |repeat| repeat.weekdays),
             repeat.and_then(|repeat| repeat.until.as_deref()),
             repeat.and_then(|repeat| repeat.count),
+            anchor_day,
         ],
     )?;
     Ok(())
 }
 
-fn update_row(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), StorageError> {
+fn update_row(
+    tx: &Transaction<'_>,
+    id: &str,
+    input: &EventInput,
+    anchor_day: Option<u32>,
+) -> Result<(), StorageError> {
     let repeat = input.repeat.as_ref();
     changed_one(tx.execute(
         "UPDATE events
          SET title = ?2, description = ?3, date = ?4, start_time = ?5, end_time = ?6, color = ?7,
              note_id = ?8, freq = ?9, interval = ?10, weekdays = ?11, until_date = ?12, count = ?13,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             anchor_day = ?14, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ?1",
         params![
             id,
@@ -325,6 +345,7 @@ fn update_row(tx: &Transaction<'_>, id: &str, input: &EventInput) -> Result<(), 
             repeat.map_or(0, |repeat| repeat.weekdays),
             repeat.and_then(|repeat| repeat.until.as_deref()),
             repeat.and_then(|repeat| repeat.count),
+            anchor_day,
         ],
     )?)
 }
@@ -341,7 +362,7 @@ pub fn create(conn: &mut Connection, input: EventInput) -> Result<Event, Storage
     let id = uuid::Uuid::now_v7().to_string();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_note(&tx, input.note_id.as_deref())?;
-    insert(&tx, &id, &input)?;
+    insert(&tx, &id, &input, None)?;
     let event = find(&tx, &id)?.into_event();
     tx.commit()?;
     Ok(event)
@@ -446,9 +467,13 @@ pub fn update(
             // 새 반복은 규칙이 정한 날짜에서 화면에서 옮긴 만큼 옮긴 날에 시작한다.
             // 반복을 없애면 화면에 보인 날짜의 일정 하나가 된다.
             let shown = input.date.clone();
+            let mut anchor_day = None;
             if input.repeat.is_some() {
                 let moved = moved_days(&tx, id, occurrence, &input.date)?;
                 input.date = occurrence.add_days(moved).to_string();
+                if moved == 0 {
+                    anchor_day = carried_anchor(&row, occurrence, input.repeat.as_ref());
+                }
             }
             normalize_repeat(&mut input)?;
             // 횟수로 끝나는 반복에서 횟수를 그대로 두었으면, 앞에서 이미 지나간 횟수를 뺀다.
@@ -461,8 +486,9 @@ pub fn update(
                     .map(|count| count.saturating_sub(index as u32).max(1));
             }
             end_before(&tx, id, occurrence)?;
+            remove_if_all_deleted(&tx, id)?;
             let new_id = uuid::Uuid::now_v7().to_string();
-            insert(&tx, &new_id, &input)?;
+            insert(&tx, &new_id, &input, anchor_day)?;
             // 이 일정만 다른 날로 옮겨 두었으면 새 반복의 첫 일정도 그 날에 보이게 한다.
             if shown != input.date {
                 tx.execute(
@@ -487,10 +513,16 @@ pub fn update(
                 align_start(&mut input)?;
             }
             normalize_repeat(&mut input)?;
-            let same_schedule = input.date == row.date && input.repeat == row.repeat;
-            update_row(&tx, id, &input)?;
-            if !same_schedule {
+            // 첫 일정의 날짜와 반복의 모양이 그대로면 매월·매년 반복의 기준 일도 그대로 둔다.
+            let same_dates = input.date == row.date && same_pattern(&input.repeat, &row.repeat);
+            let anchor_day = row.anchor_day.filter(|_| same_dates);
+            update_row(&tx, id, &input, anchor_day)?;
+            if !same_dates {
+                // 반복의 날짜가 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않는다.
                 tx.execute("DELETE FROM event_exceptions WHERE event_id = ?1", [id])?;
+            } else if input.repeat != row.repeat {
+                // 끝나는 조건만 바뀌었으면 날짜는 그대로이므로 예외를 남긴다. 새 끝보다 뒤의 예외만 지운다.
+                remove_exceptions_after_end(&tx, id)?;
             }
         }
     }
@@ -528,6 +560,7 @@ pub fn delete(
         }
         (Some((occurrence, index)), Scope::Following) if index > 0 => {
             end_before(&tx, id, occurrence)?;
+            remove_if_all_deleted(&tx, id)?;
         }
         _ => {
             changed_one(tx.execute("DELETE FROM events WHERE id = ?1", [id])?)?;
@@ -578,6 +611,60 @@ fn all_deleted(tx: &Transaction<'_>, row: &Row) -> Result<bool, StorageError> {
         |row| row.get(0),
     )?;
     Ok(u64::try_from(deleted).is_ok_and(|deleted| deleted >= total))
+}
+
+/// 앞쪽 일정을 하나씩 모두 지운 반복 일정을 지운다. 어디에도 보이지 않는 행을 남기지 않는다.
+fn remove_if_all_deleted(tx: &Transaction<'_>, id: &str) -> Result<(), StorageError> {
+    let row = find(tx, id)?;
+    if all_deleted(tx, &row)? {
+        changed_one(tx.execute("DELETE FROM events WHERE id = ?1", [id])?)?;
+    }
+    Ok(())
+}
+
+/// 반복의 날짜를 정하는 모양(주기, 간격, 요일)이 같은지 확인한다. 끝나는 조건은 보지 않는다.
+fn same_pattern(a: &Option<Repeat>, b: &Option<Repeat>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.freq == b.freq && a.interval == b.interval && a.weekdays == b.weekdays
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// 반복의 마지막 일정보다 뒤의 예외를 지운다. 끝이 없는 반복은 그대로 둔다.
+fn remove_exceptions_after_end(tx: &Transaction<'_>, id: &str) -> Result<(), StorageError> {
+    let row = find(tx, id)?;
+    let Some((rule, start)) = row.rule() else {
+        return Ok(());
+    };
+    let last = match (rule.count, rule.until) {
+        (Some(count), _) => rule.nth(start, u64::from(count.max(1) - 1)),
+        (None, Some(until)) => until,
+        (None, None) => return Ok(()),
+    };
+    tx.execute(
+        "DELETE FROM event_exceptions WHERE event_id = ?1 AND occurrence_date > ?2",
+        params![id, last.to_string()],
+    )?;
+    Ok(())
+}
+
+/// "이 일정과 이후"로 나눈 새 반복이 이어받을 기준 일이다.
+///
+/// 31일의 매월 반복을 2월 28일에서 나누면 새 반복은 28일에 시작하지만 3월부터는 다시 31일이어야 한다.
+/// 날짜를 옮기지 않았고 주기가 같은 매월·매년 반복일 때, 나눈 날이 원래의 일보다 이르면 원래의 일을 남긴다.
+fn carried_anchor(row: &Row, occurrence: Date, repeat: Option<&Repeat>) -> Option<u32> {
+    let old = row.repeat.as_ref()?;
+    let new = repeat?;
+    if !matches!(new.freq, Freq::Monthly | Freq::Yearly) || new.freq != old.freq {
+        return None;
+    }
+    let day = row
+        .anchor_day
+        .or_else(|| Date::parse(&row.date).map(|start| start.day))?;
+    (day > occurrence.day).then_some(day)
 }
 
 /// 날짜가 이 반복 일정의 날짜인지 확인하고 몇 번째인지 돌려준다.

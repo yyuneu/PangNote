@@ -50,6 +50,9 @@ pub struct Rule {
     pub until: Option<Date>,
     /// 이 횟수만큼 반복한다. 시작일의 일정도 한 번으로 센다.
     pub count: Option<u32>,
+    /// 매월과 매년 반복에서 날짜를 정하는 기준 일이다. `None`이면 시작일의 일이다.
+    /// 짧은 달의 마지막 날에서 나눈 반복이 다음 달부터 원래의 일로 돌아가게 한다.
+    pub anchor_day: Option<u32>,
 }
 
 pub const MAX_INTERVAL: u32 = 999;
@@ -94,10 +97,11 @@ impl Rule {
     /// `index`번째 반복의 날짜다. 0번째가 첫 일정이다.
     ///
     /// 매월과 매년 반복에서 그 달에 없는 날은 그 달의 마지막 날로 한다. 31일은 2월에 28일(윤년은 29일)이 되고,
-    /// 2월 29일의 매년 반복은 평년에 2월 28일이 된다.
+    /// 2월 29일의 매년 반복은 평년에 2월 28일이 된다. 기준 일(`anchor_day`)이 있으면 시작일의 일 대신 쓴다.
     pub fn nth(&self, start: Date, index: u64) -> Date {
         let interval = i64::from(self.interval);
         let index = index as i64;
+        let day = self.anchor_day.unwrap_or(start.day);
         match self.freq {
             Freq::Daily => start.add_days(index * interval),
             Freq::Weekly => {
@@ -110,8 +114,8 @@ impl Rule {
                 let day = days[(position % per_week) as usize];
                 week_start.add_days((position / per_week) * interval * 7 + i64::from(day))
             }
-            Freq::Monthly => clamped(start.month_index() + index * interval, start.day),
-            Freq::Yearly => clamped(start.month_index() + index * interval * 12, start.day),
+            Freq::Monthly => clamped(start.month_index() + index * interval, day),
+            Freq::Yearly => clamped(start.month_index() + index * interval * 12, day),
         }
     }
 
@@ -183,6 +187,7 @@ mod tests {
             weekdays: 0,
             until: None,
             count: None,
+            anchor_day: None,
         }
     }
 
@@ -306,6 +311,26 @@ mod tests {
                 "2031-02-28",
                 "2032-02-29"
             ]
+        );
+    }
+
+    #[test]
+    fn 기준_일이_있으면_짧은_달_다음에_원래의_일로_돌아간다() {
+        let monthly = Rule {
+            anchor_day: Some(31),
+            ..rule(Freq::Monthly)
+        };
+        assert_eq!(
+            dates(&monthly, "2027-02-28", "2027-02-01", "2027-05-31"),
+            ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]
+        );
+        let yearly = Rule {
+            anchor_day: Some(29),
+            ..rule(Freq::Yearly)
+        };
+        assert_eq!(
+            dates(&yearly, "2027-02-28", "2027-01-01", "2028-12-31"),
+            ["2027-02-28", "2028-02-29"]
         );
     }
 
