@@ -616,6 +616,20 @@ pub fn purge_expired(conn: &Connection) -> Result<usize, StorageError> {
     )?)
 }
 
+/// 백업으로 되돌린 뒤 휴지통의 메모를 되돌린 때부터 다시 보관 기간만큼 둔다.
+///
+/// 백업에 들어 있던 지운 메모는 그 사이에 보관 기간이 지났을 수 있다. 되돌린 직후의 정리에서 바로
+/// 완전히 지워지지 않게 한다. 남은 보관 기간을 줄이지는 않는다.
+pub(super) fn renew_purge_after_restore(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute(
+        "UPDATE notes
+         SET purge_at = max(purge_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1))
+         WHERE deleted_at IS NOT NULL AND purge_at IS NOT NULL",
+        [format!("+{KEEP_DELETED_DAYS} days")],
+    )?;
+    Ok(())
+}
+
 /// 식별자의 중복을 없앤다. 비어 있거나 너무 많으면 거부한다.
 fn unique(ids: &[String]) -> Result<Vec<String>, StorageError> {
     if ids.is_empty() || ids.len() > MAX_BATCH {

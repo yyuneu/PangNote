@@ -285,10 +285,15 @@ pub async fn restore_backup(
     storage.restore_backup(file_name).await?;
     // 되돌린 DB에는 백업할 때의 위젯 상태가 들어 있다. 지금 열려 있는 위젯은 다음 실행에도 열리게 다시 기록한다.
     // 항상 위 여부는 되돌린 값을 창에 다시 적용한다. 위젯은 화면을 다시 불러오며 그 값을 읽는다.
-    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW) {
-        let _ = storage.set_widget_window_open(CALENDAR_WIDGET, true).await;
-        if let Ok(state) = storage.get_widget_window(CALENDAR_WIDGET) {
-            let _ = window.set_always_on_top(state.pinned);
+    for (label, kind) in [
+        (CALENDAR_WINDOW, CALENDAR_WIDGET),
+        (SENECA_WINDOW, SENECA_WIDGET),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = storage.set_widget_window_open(kind, true).await;
+            if let Ok(state) = storage.get_widget_window(kind) {
+                let _ = window.set_always_on_top(state.pinned);
+            }
         }
     }
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
