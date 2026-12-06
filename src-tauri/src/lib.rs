@@ -124,6 +124,8 @@ pub fn run() {
             }
         }))
         .setup(move |app| {
+            // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
+            taskbar::set_process_app_id(&app.config().identifier);
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
             let opened = data_dir(app).and_then(|dir| {
                 Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())

@@ -197,6 +197,22 @@ fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str) {
     set_app_id(window, app_id, relaunch.as_ref());
 }
 
+/// 프로세스의 앱 사용자 모델 ID를 앱 식별자로 정한다. 창을 만들기 전에 부른다.
+///
+/// 바로가기로 실행하면 셸이 실행 정보에 그 바로가기를 넘기고(`STARTF_TITLEISLINKNAME`), Windows는 따로 ID가 없는 창을
+/// 그 바로가기의 ID로 묶는다. 시작 메뉴의 위젯 바로가기나 고정한 위젯 단추로 실행하면 메인 창까지 위젯 묶음에 들어갔다.
+/// 프로세스에 ID를 직접 정하면 어떤 바로가기로 실행해도 메인 창과 함께 묶는 창은 메인 앱의 묶음에 들어간다.
+/// 값은 설치 파일이 메인 앱 바로가기에 적는 ID(앱 식별자)와 같다.
+pub fn set_process_app_id(identifier: &str) {
+    #[cfg(windows)]
+    {
+        // 정하지 못해도 앱은 그대로 쓴다. 실행한 바로가기에 따라 묶일 뿐이다.
+        let _ = platform::set_process_app_id(identifier);
+    }
+    #[cfg(not(windows))]
+    let _ = identifier;
+}
+
 /// 새로 만든 위젯 창에 묶는 방식을 지정한다. 창이 보이기 전에 불러야 작업 표시줄 단추가 처음부터 맞게 생긴다.
 pub fn assign(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &str) {
     let app_id = app_user_model_id(&window.config().identifier, policy.grouping, kind, id);
@@ -367,13 +383,33 @@ mod platform {
     use windows::Win32::UI::Shell::PropertiesSystem::{
         IPropertyStore, SHGetPropertyStoreForWindow,
     };
-    use windows::Win32::UI::Shell::SHStrDupW;
+    use windows::Win32::UI::Shell::{SHStrDupW, SetCurrentProcessExplicitAppUserModelID};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateIcon, DestroyIcon, HICON, ICON_BIG, SendMessageW, WM_SETICON,
     };
     use windows::core::HSTRING;
 
     use super::Relaunch;
+
+    /// 이 프로세스의 앱 사용자 모델 ID를 정한다.
+    pub fn set_process_app_id(app_id: &str) -> windows::core::Result<()> {
+        // SAFETY: 문자열은 호출이 끝날 때까지 유효하고 Windows가 복사해 간다.
+        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(app_id)) }
+    }
+
+    /// 이 프로세스에 정한 앱 사용자 모델 ID를 읽는다.
+    #[cfg(test)]
+    pub fn process_app_id() -> windows::core::Result<String> {
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
+        // SAFETY: 받은 문자열은 읽은 뒤 CoTaskMemFree로 해제한다.
+        unsafe {
+            let text = GetCurrentProcessExplicitAppUserModelID()?;
+            let value = text.to_string();
+            CoTaskMemFree(Some(text.0 as *const _));
+            value.map_err(|_| windows::core::Error::from_hresult(windows::core::HRESULT(-1)))
+        }
+    }
 
     /// 창의 앱 사용자 모델 ID와 고정 실행 정보를 지정한다. `None`이면 지운다.
     ///
@@ -822,6 +858,15 @@ mod tests {
 
             platform::set_app_id(window.0, None, None).unwrap();
             assert_eq!(platform::app_id(window.0).unwrap(), None);
+        }
+
+        #[test]
+        fn 프로세스의_앱_사용자_모델_id를_정한다() {
+            super::super::set_process_app_id("com.pangnote.desktop.test");
+            assert_eq!(
+                platform::process_app_id().unwrap(),
+                "com.pangnote.desktop.test"
+            );
         }
 
         #[test]
