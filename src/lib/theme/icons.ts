@@ -12,7 +12,7 @@ import { Image } from "@tauri-apps/api/image";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
+import { setAppShortcutIcon, setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
 import {
   ART_SIZE,
   artKey,
@@ -106,6 +106,34 @@ async function applyWindow(
   await apply("small", smallArt, smallSize, (image) => window_.setIcon(image));
 }
 
+/** 바로가기 아이콘 파일에 넣는 크기다. Windows가 배율과 보기 방식에 맞는 크기를 골라 쓴다. */
+const SHORTCUT_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
+
+/**
+ * 시작 메뉴와 바탕화면의 앱 바로가기 아이콘을 바꾼다. 설치한 앱은 메인 창 단추와 고정한 앱에 창의 아이콘이 아닌 이
+ * 바로가기의 아이콘을 쓴다. `art`가 `null`이면 실행 파일의 아이콘으로 되돌린다.
+ */
+async function applyShortcut(art: IconLayer[] | null): Promise<void> {
+  const key = art ? artKey(art, 0) : "default";
+  if (applied.get("shortcut") === key) return;
+  if (!art) {
+    await setAppShortcutIcon(null);
+    applied.set("shortcut", key);
+    return;
+  }
+  const images: Image[] = [];
+  try {
+    for (const size of SHORTCUT_SIZES) {
+      const data = drawArt(art, size);
+      images.push(await Image.new(new Uint8Array(data.data.buffer), data.width, data.height));
+    }
+    await setAppShortcutIcon(images.map((image) => image.rid));
+    applied.set("shortcut", key);
+  } finally {
+    await Promise.all(images.map((image) => image.close().catch(() => {})));
+  }
+}
+
 /** 메모 창의 색이다. 메모 창이 정하고, 테마가 바뀌면 그 색으로 다시 그린다. */
 let stickyColor: NoteColor | null = null;
 /** 캘린더 위젯 창의 라벨이다. */
@@ -195,6 +223,8 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     const tray = await TrayIcon.getById("main");
     const trayColor = theme.app ? appTokens(theme.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
+    // 설정을 읽기 전에는 연동 여부를 모르므로 바로가기를 건드리지 않는다.
+    if (policy) await applyShortcut(theme.app ? art : null).catch(() => {});
   } else if (label === CALENDAR_WINDOW) {
     await applyWindow(calendarArt(theme), small, calendarTaskbarArt(policy, settings), big);
   } else if (label === SENECA_WINDOW) {

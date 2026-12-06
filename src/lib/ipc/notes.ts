@@ -363,6 +363,14 @@ export function setTaskbarIcon(rid: number): Promise<void> {
   return invoke<void>("set_taskbar_icon", { icon: rid });
 }
 
+/**
+ * 시작 메뉴와 바탕화면의 앱 바로가기 아이콘을 바꾼다. 설치한 앱의 메인 창 단추와 고정한 앱이 이 아이콘을 쓴다.
+ * `rids`는 `Image.new`로 만든 크기별 정사각형 그림의 식별자다. `null`이면 실행 파일의 아이콘으로 되돌린다.
+ */
+export function setAppShortcutIcon(rids: number[] | null): Promise<void> {
+  return invoke<void>("set_app_shortcut_icon", { icons: rids });
+}
+
 /** 독립 창으로 열려 있는 메모의 식별자를 조회한다. */
 export function listNoteWindows(): Promise<string[]> {
   return invoke<string[]>("list_note_windows");
