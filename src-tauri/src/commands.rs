@@ -754,31 +754,79 @@ pub fn set_taskbar_icon(
         .map_err(StorageError::Other)
 }
 
-/// 시작 메뉴와 바탕화면의 앱 바로가기 아이콘을 테마 색으로 바꾼다. `icons`가 없으면 실행 파일의 아이콘으로
-/// 되돌린다. 설치한 앱의 메인 창 단추와 작업 표시줄에 고정한 앱은 이 바로가기의 아이콘을 쓴다.
+/// 바로가기 종류마다 테마 색으로 그린 크기별 아이콘이다. 없으면 기본 아이콘을 쓴다.
+#[derive(serde::Deserialize)]
+pub struct ShortcutIcons {
+    main: Option<Vec<tauri::image::JsImage>>,
+    calendar: Option<Vec<tauri::image::JsImage>>,
+    seneca: Option<Vec<tauri::image::JsImage>>,
+}
+
+/// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
+fn shortcut_images(
+    resources: &tauri::ResourceTable,
+    icons: Option<Vec<tauri::image::JsImage>>,
+) -> Result<Option<Vec<shortcut::IconImage>>, StorageError> {
+    let Some(icons) = icons else {
+        return Ok(None);
+    };
+    let mut images = Vec::with_capacity(icons.len());
+    for icon in icons {
+        let image = icon.into_img(resources).map_err(window_error)?;
+        if image.width() != image.height() {
+            return Err(StorageError::Other("아이콘은 정사각형이어야 해요.".into()));
+        }
+        images.push(shortcut::IconImage {
+            size: image.width(),
+            rgba: image.rgba().to_vec(),
+        });
+    }
+    Ok(Some(images))
+}
+
+/// 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 테마 색으로 바꾼다. 그림이 없는 종류는 기본 아이콘으로
+/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯은 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창 단추와
+/// 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
 #[tauri::command]
 pub async fn set_app_shortcut_icon(
+    app: AppHandle,
     webview: tauri::Webview,
     storage: State<'_, Storage>,
-    icons: Option<Vec<tauri::image::JsImage>>,
+    icons: ShortcutIcons,
 ) -> Result<(), StorageError> {
-    let images = match icons {
-        Some(icons) => {
-            let resources = webview.resources_table();
-            let mut images = Vec::with_capacity(icons.len());
-            for icon in icons {
-                let image = icon.into_img(&resources).map_err(window_error)?;
-                if image.width() != image.height() {
-                    return Err(StorageError::Other("아이콘은 정사각형이어야 해요.".into()));
-                }
-                images.push(shortcut::IconImage {
-                    size: image.width(),
-                    rgba: image.rgba().to_vec(),
-                });
-            }
-            Some(images)
-        }
-        None => None,
+    let resource_icons = app.path().resource_dir().ok().map(|dir| dir.join("icons"));
+    let widget = |kind: &str, images| shortcut::Target {
+        arguments: format!("{}{kind}", taskbar::WIDGET_ARG_PREFIX),
+        default_icon: resource_icons
+            .as_ref()
+            .map(|dir| dir.join(format!("widget-{kind}.ico")))
+            .filter(|path| path.is_file())
+            // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
+            .map(|path| {
+                path.to_string_lossy()
+                    .trim_start_matches(r"\\?\")
+                    .to_owned()
+            })
+            .unwrap_or_default(),
+        images,
+    };
+    let targets = {
+        let resources = webview.resources_table();
+        [
+            shortcut::Target {
+                arguments: String::new(),
+                default_icon: String::new(),
+                images: shortcut_images(&resources, icons.main)?,
+            },
+            widget(
+                taskbar::CALENDAR_KIND,
+                shortcut_images(&resources, icons.calendar)?,
+            ),
+            widget(
+                taskbar::SENECA_KIND,
+                shortcut_images(&resources, icons.seneca)?,
+            ),
+        ]
     };
     let data_dir = storage
         .backup_dir()
@@ -787,7 +835,7 @@ pub async fn set_app_shortcut_icon(
         .ok_or_else(|| StorageError::Other("데이터 폴더를 찾지 못했어요.".into()))?;
     let exe = std::env::current_exe().map_err(|error| StorageError::Other(error.to_string()))?;
     tauri::async_runtime::spawn_blocking(move || {
-        shortcut::apply(&data_dir, &exe, images.as_deref(), &shortcut::link_dirs())
+        shortcut::apply(&data_dir, &exe, &targets, &shortcut::link_dirs())
     })
     .await
     .map_err(|error| StorageError::Other(error.to_string()))?
