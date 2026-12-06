@@ -179,7 +179,7 @@ export const HELP_ITEMS: HelpItem[] = [
     target: "help",
     name: "사용법",
     description: "언제든 다시 볼 수 있어요",
-    keys: "F1",
+    keys: "F1 / Ctrl+/",
   },
   {
     target: "lists",
@@ -255,7 +255,10 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     windows: ["main"],
     items: [
       { name: "고른 메모 지우기", keys: "Delete" },
+      { name: "방금 지운 메모 되돌리기", keys: "Ctrl+Z" },
       { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭" },
+      { name: "모든 메모 고르기", keys: "Ctrl+A" },
+      { name: "고르기 끝내기", keys: "Esc" },
     ],
   },
   {
@@ -267,7 +270,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "취소선", keys: "Ctrl+Shift+X" },
       { name: "같은 문단 안에서 줄바꿈", keys: "Shift+Enter" },
       { name: "빈 줄에 쳐서 구분선 넣기", keys: "---" },
-      { name: "실행 취소 / 다시 실행", keys: "Ctrl+Z / Ctrl+Y" },
+      { name: "실행 취소", keys: "Ctrl+Z" },
+      { name: "다시 실행", keys: "Ctrl+Y / Ctrl+Shift+Z" },
     ],
   },
   {
@@ -289,6 +293,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "줄 맨 앞에서 체크박스 해제", keys: "Backspace" },
       { name: "줄 끝에서 마감일 지우기", keys: "Delete" },
       { name: "아래 줄 맨 앞에서 구분선 지우기", keys: "Backspace" },
+      { name: "위 줄 끝에서 구분선 지우기", keys: "Delete" },
     ],
   },
   {
@@ -318,7 +323,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
       { name: "메모 창 · 위젯 닫기", keys: "Ctrl+W", only: ["sticky", "calendar", "seneca"] },
-      { name: "사용법", keys: "F1" },
+      { name: "사용법", keys: "F1 / Ctrl+/" },
     ],
   },
 ];

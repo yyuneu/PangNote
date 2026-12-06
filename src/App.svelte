@@ -16,16 +16,31 @@
 
   let helpOpen = $state(false);
   let content = $state<MainWindow | StickyWindow | null>(null);
+  /**
+   * 안내를 열기 전에 포커스가 있던 곳이다. 열면 뒤의 화면이 inert가 되어 포커스가 빠지므로 열기 전에 기억한다.
+   * 안내 안에서 기억하면 이미 포커스가 빠진 뒤라 돌아갈 곳을 잃는다.
+   */
+  let helpReturn: HTMLElement | null = null;
 
   function openHelp(): void {
+    const active = document.activeElement;
+    helpReturn = active instanceof HTMLElement && active !== document.body ? active : null;
     helpOpen = true;
   }
 
   async function closeHelp(): Promise<void> {
     helpOpen = false;
     await tick();
-    // 안내를 열기 전에 포커스가 있던 곳이 사라졌으면 편집기로 돌려놓는다.
-    if (document.activeElement === document.body) content?.focusEditor();
+    const target = helpReturn;
+    helpReturn = null;
+    if (target?.isConnected) target.focus({ preventScroll: true });
+    // 돌아갈 곳이 사라졌으면(메뉴의 항목에서 열었을 때) 편집기로 돌려놓는다.
+    if (document.activeElement !== target) content?.focusEditor();
+  }
+
+  /** 대화 상자나 메뉴가 열려 있는지다. 그 위에 안내를 띄우면 가려진 버튼을 가리키게 된다. */
+  function busyWithPopup(): boolean {
+    return document.querySelector('main [aria-modal="true"], main [role="menu"]') !== null;
   }
 
   // 사용법 안내는 모든 창에서 같은 단축키로 여닫는다. 그 밖의 단축키는 각 창이 처리한다.
@@ -34,7 +49,7 @@
     event.preventDefault();
     if (event.repeat) return;
     if (helpOpen) void closeHelp();
-    else openHelp();
+    else if (!busyWithPopup()) openHelp();
   }
 
   onMount(() => {

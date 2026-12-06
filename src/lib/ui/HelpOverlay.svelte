@@ -296,16 +296,17 @@
       }
     } else if (event.key === "Tab") {
       // 포커스는 안내 안에서만 돈다. 뒤의 화면은 inert라 포커스를 받지 않는다.
+      // 단축키 목록은 길면 안에서 굴러가므로 방향키로 굴릴 수 있게 포커스를 받는다.
       event.preventDefault();
-      const focusable = [...root.querySelectorAll<HTMLElement>("button")];
+      const focusable = [...root.querySelectorAll<HTMLElement>("button, .sheet")];
       const index = focusable.indexOf(document.activeElement as HTMLElement);
       const step = event.shiftKey ? -1 : 1;
       focusable[(index + step + focusable.length) % focusable.length]?.focus();
     }
   }
 
+  // 닫은 뒤 포커스를 돌려놓는 일은 안내를 여닫는 쪽(App)이 한다.
   onMount(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     window.addEventListener("keydown", onKeydown, true);
     // 단추 줄은 처음부터 제자리에 있으므로 바로 포커스를 준다.
     closeButton.focus();
@@ -344,7 +345,6 @@
       document.removeEventListener("transitionend", schedule, true);
       document.removeEventListener("animationend", schedule, true);
       window.removeEventListener("keydown", onKeydown, true);
-      previousFocus?.focus();
     };
   });
 </script>
@@ -463,11 +463,14 @@
   </div>
 
   {#if sheetOpen}
-    <!-- 앱의 단축키 전체다. 설정의 단축키 화면과 같은 목록이다. 길면 안에서 굴린다. -->
+    <!-- 앱의 단축키 전체다. 설정의 단축키 화면과 같은 목록이다. 길면 안에서 굴린다.
+         마우스 없이도 굴릴 수 있게 목록이 포커스를 받는다. 굴러가는 영역은 포커스를 받아야 방향키가 듣는다. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <section
       class="sheet"
       id="help-shortcuts"
       aria-label="단축키"
+      tabindex="0"
       in:popIn={{ origin: "top center", y: -6, scale: 0.96 }}
       out:popOut={{ origin: "top center", y: -4 }}
     >
@@ -722,6 +725,12 @@
     background: var(--pn-soft-card);
     box-shadow: var(--coach-shadow);
     translate: -50% 0;
+  }
+
+  /* 키보드로 들어오면 방향키로 굴릴 수 있다는 것을 테로 알린다. */
+  .sheet:focus-visible {
+    outline: 2px solid var(--pn-accent);
+    outline-offset: -2px;
   }
 
   .groups {
