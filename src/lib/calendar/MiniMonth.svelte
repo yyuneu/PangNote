@@ -86,7 +86,7 @@
 </script>
 
 <div class="mini" class:spread={heading === "month"} class:tabbed={heading === "tab"}>
-  <header class="head">
+  <header class="head" data-help="cal-nav">
     <button type="button" class="step" aria-label="이전 달" onclick={() => select(shiftMonths(selected, -1))}>
       <ChevronLeft size={16} />
     </button>

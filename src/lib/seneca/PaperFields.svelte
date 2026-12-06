@@ -138,7 +138,8 @@
 -->
 <div class="paper">
   <div class="pick">
-    <button type="button" class="paper-button" aria-haspopup="dialog" onclick={onpick}>
+    <!-- 혼합 내지면 여럿이다. 사용법 안내는 화면에서 처음 나오는 내지 1의 버튼을 가리킨다. -->
+    <button type="button" class="paper-button" data-help="seneca-paper" aria-haspopup="dialog" onclick={onpick}>
       <Layers size={17} />
       <span class="paper-name" class:placeholder={group.name === ""}>{group.name === "" ? "용지 선택" : group.name}</span>
       <ChevronDown size={16} />

@@ -56,7 +56,6 @@
   type SectionId = (typeof SECTIONS)[number]["id"];
 
   /** 단축키 목록이다. 사용법 안내의 단축키 목록과 같다. */
-  const SHORTCUTS = SHORTCUT_GROUPS.flatMap((group) => group.items);
 
   let section = $state<SectionId>("general");
   const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
@@ -422,14 +421,20 @@
           {:else if section === "taskbar"}
             <TaskbarSettings policy={taskbar} onchange={(next) => void changeTaskbar(next)} />
           {:else if section === "shortcuts"}
-            <ul class="keys">
-              {#each SHORTCUTS as item, index (item.name)}
-                <li use:enter={{ index: Math.min(index, 8) }}>
-                  <span>{item.name}</span>
-                  <kbd class="pn-kbd">{item.keys}</kbd>
-                </li>
-              {/each}
-            </ul>
+            <!-- 사용법 안내의 단축키 목록과 같은 묶음이다. 위젯에서만 쓰는 단축키도 함께 보인다. -->
+            {#each SHORTCUT_GROUPS as group, index (group.title)}
+              <section class="key-group" use:enter={{ index: Math.min(index, 8) }}>
+                <strong class="block-title">{group.title}</strong>
+                <ul class="keys">
+                  {#each group.items as item (item.name)}
+                    <li>
+                      <span>{item.name}</span>
+                      <kbd class="pn-kbd">{item.keys}</kbd>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {/each}
           {:else if section === "backup"}
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
@@ -881,8 +886,12 @@
     overflow-wrap: anywhere;
   }
 
+  .key-group + .key-group {
+    margin-top: 18px;
+  }
+
   .keys {
-    margin: 0;
+    margin: 2px 0 0;
     padding: 0;
     list-style: none;
   }

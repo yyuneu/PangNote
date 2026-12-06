@@ -31,6 +31,35 @@
   const FALLBACK_BAR = 44;
   /** 단추 줄과 설명 글 사이에 비워 두는 간격이다. */
   const DOCK_GAP = 8;
+  /** 단추 줄과 창의 왼쪽, 오른쪽 끝 사이에 남기는 간격이다. */
+  const DOCK_MARGIN = 8;
+  /** 요소가 창이나 스크롤 영역의 가장자리를 이만큼 넘어도 보이는 것으로 본다. 소수점 아래의 어긋남을 무시한다. */
+  const VISIBLE_SLACK = 2;
+  /**
+   * 안내가 제목 줄에서 옮겨 받는 색 변수다. 테마가 메모 색과 위젯 색으로 바꾸는 변수 가운데 안내가 쓰는 것이다.
+   * `.pn-soft`의 변수는 이 값들로 다시 계산된다.
+   */
+  const COLOR_TOKENS = [
+    "--pn-accent",
+    "--pn-accent-line",
+    "--pn-accent-soft",
+    "--pn-accent-strong",
+    "--pn-accent-text",
+    "--pn-border",
+    "--pn-hover",
+    "--pn-on-accent",
+    "--pn-surface",
+    "--pn-text",
+  ];
+
+  interface Bar {
+    bottom: number;
+    kind: HelpWindow;
+    /** 제목 줄에 적용된 색 변수를 `이름:값` 꼴로 이은 것이다. */
+    tokens: string;
+    /** 위젯의 둥근 틀 밖을 자르는 `clip-path`다. 틀이 없는 창이면 `null`이다. */
+    clip: string | null;
+  }
 
   let root: HTMLElement;
   let dock: HTMLElement;
@@ -47,14 +76,12 @@
   /** 요소마다 테두리에 적용할 둥글기다. */
   let radii = $state<Record<string, number>>({});
   /**
-   * 안내의 단추 줄을 두는 창의 제목 줄이다. 아래 끝의 높이, 창의 종류, 메모 색이다.
-   * 단추 줄은 늘 제목 줄의 가운데에 있다. 설명 글이 단추 줄을 피해 놓이므로 창 크기와 관계없이 자리가 같다.
+   * 안내의 단추 줄을 두는 창의 제목 줄이다. 아래 끝의 높이, 창의 종류, 제목 줄에 적용된 색 변수다.
+   * 단추 줄은 제목 줄의 가운데에 있다. 설명 글이 단추 줄을 피해 놓이므로 창 크기와 관계없이 자리가 같다.
    */
-  let bar = $state<{ bottom: number; kind: HelpWindow; color: string | null }>({
-    bottom: FALLBACK_BAR,
-    kind: "main",
-    color: null,
-  });
+  let bar = $state<Bar>({ bottom: FALLBACK_BAR, kind: "main", tokens: "", clip: null });
+  /** 단추 줄의 가로 가운데다. 재기 전에는 창의 가운데다. */
+  let dockCenter = $state<number | null>(null);
   /** 단축키 목록을 펼쳤는지 여부다. 펼치면 버튼 설명은 잠시 감춘다. */
   let sheetOpen = $state(false);
   /** 위치 계산에 사용한 값이다. 달라졌을 때만 화면을 갱신한다. */
@@ -63,15 +90,81 @@
   const marksById = $derived(new Map(layout.marks.map((mark) => [mark.id, mark])));
   const groups = $derived(shortcutGroupsFor(bar.kind));
 
-  /** 제목 줄을 읽는다. 독립 메모 창이면 메모 색을 함께 읽어 안내가 같은 색을 따르게 한다. */
-  function readBar(): { bottom: number; kind: HelpWindow; color: string | null } {
+  /**
+   * 제목 줄을 읽는다. 제목 줄에 적용된 색 변수를 함께 읽어 안내가 그 창의 색을 따르게 한다.
+   * 메모 창은 메모 색, 위젯은 위젯 색, 메모 관리 창은 앱 색이다. 안내는 창의 화면 밖에 놓이므로 직접 옮겨 준다.
+   */
+  function readBar(): Bar {
     const element = document.querySelector<HTMLElement>("[data-help-bar]");
     const rect = element?.getBoundingClientRect();
+    const kind = element?.dataset.helpBar;
+    const style = element ? getComputedStyle(element) : null;
+    // 위젯은 둥근 틀 밖이 투명하다. 막이 틀 밖까지 덮으면 바탕화면에 네모난 어두운 모서리가 보이므로 틀 모양으로 자른다.
+    const frame = element?.closest<HTMLElement>("[data-help-frame]");
+    let clip: string | null = null;
+    if (frame) {
+      const box = frame.getBoundingClientRect();
+      const radius = parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0;
+      clip =
+        `inset(${Math.round(box.top)}px ${Math.round(window.innerWidth - box.right)}px ` +
+        `${Math.round(window.innerHeight - box.bottom)}px ${Math.round(box.left)}px round ${radius}px)`;
+    }
     return {
       bottom: rect && rect.height > 0 ? Math.round(rect.bottom) : FALLBACK_BAR,
-      kind: element?.dataset.helpBar === "sticky" ? "sticky" : "main",
-      color: element?.closest("[data-note-color]")?.getAttribute("data-note-color") ?? null,
+      kind: kind === "sticky" || kind === "calendar" || kind === "seneca" ? kind : "main",
+      tokens: style
+        ? COLOR_TOKENS.map((name) => [name, style.getPropertyValue(name).trim()])
+            .filter(([, value]) => value !== "")
+            .map(([name, value]) => `${name}:${value}`)
+            .join(";")
+        : "",
+      clip,
     };
+  }
+
+  /** 요소를 잘라 내는 조상(넘친 부분을 숨기거나 스크롤하는 요소)이다. 조상의 스타일은 거의 바뀌지 않으므로 요소마다 한 번만 찾는다. */
+  const clippers = new WeakMap<Element, Element[]>();
+
+  function clippersOf(element: Element): Element[] {
+    let list = clippers.get(element);
+    if (!list) {
+      list = [];
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.overflowX !== "visible" || style.overflowY !== "visible") list.push(parent);
+      }
+      clippers.set(element, list);
+    }
+    return list;
+  }
+
+  /** 요소가 창과 자르는 조상 안에 모두 보이는지 여부다. 스크롤에 가려 일부만 보이는 요소는 가리키지 않는다. */
+  function fullyVisible(element: Element, rect: DOMRect, size: { width: number; height: number }): boolean {
+    const inside = (box: { left: number; top: number; right: number; bottom: number }) =>
+      rect.left >= box.left - VISIBLE_SLACK &&
+      rect.top >= box.top - VISIBLE_SLACK &&
+      rect.right <= box.right + VISIBLE_SLACK &&
+      rect.bottom <= box.bottom + VISIBLE_SLACK;
+    return (
+      inside({ left: 0, top: 0, right: size.width, bottom: size.height }) &&
+      clippersOf(element).every((clipper) => inside(clipper.getBoundingClientRect()))
+    );
+  }
+
+  /**
+   * 단추 줄의 가로 가운데를 정한다. 창의 가운데에 두고, 제목 줄 안의 안내 대상과 겹치면 그 대상의 바깥으로 비켜 둔다.
+   * 위젯처럼 제목 줄의 가운데 가까이까지 버튼이 있는 좁은 창에서만 비켜 나므로 같은 창에서는 늘 같은 자리다.
+   */
+  function dockCenterFor(width: number, dockWidth: number, blockers: { left: number; right: number }[]): number {
+    const half = dockWidth / 2 + DOCK_GAP;
+    let center = width / 2;
+    for (let pass = 0; pass <= blockers.length; pass++) {
+      const hit = blockers.find((box) => center - half < box.right && center + half > box.left);
+      if (!hit) break;
+      center = (hit.left + hit.right) / 2 >= center ? hit.left - half : hit.right + half;
+    }
+    const min = DOCK_MARGIN + dockWidth / 2;
+    return Math.min(Math.max(center, min), Math.max(min, width - DOCK_MARGIN - dockWidth / 2));
   }
 
   /**
@@ -94,14 +187,18 @@
       rowHeight: number;
     }[] = [];
     const nextRadii: Record<string, number> = {};
+    const barElement = document.querySelector("[data-help-bar]");
+    /** 제목 줄 안에 있는 안내 대상의 테두리가 차지하는 가로 범위다. */
+    const barBoxes: { left: number; right: number }[] = [];
 
     for (const item of HELP_ITEMS) {
       const element = document.querySelector<HTMLElement>(`[data-help="${item.target}"]`);
       if (!element) continue;
       const rect = element.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.width === 0 || rect.height === 0 || !fullyVisible(element, rect, size)) continue;
       found.push(item);
       const padding = item.group ? GROUP_PADDING : 0;
+      if (barElement?.contains(element)) barBoxes.push({ left: rect.left - padding, right: rect.right + padding });
       const ownRadius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
       nextRadii[item.target] = (ownRadius || DEFAULT_RADIUS) + padding;
 
@@ -124,9 +221,10 @@
       });
     }
 
-    // 단추 줄은 가로 가운데에 있다. offset 값은 등장 애니메이션의 변형과 가운데 맞춤의 translate를 빼고 잰다.
+    // offset 값은 등장 애니메이션의 변형과 가운데 맞춤의 translate를 빼고 잰다.
+    const nextDockCenter = dockCenterFor(size.width, dock.offsetWidth, barBoxes);
     const dockBox = {
-      left: (size.width - dock.offsetWidth) / 2 - DOCK_GAP,
+      left: nextDockCenter - dock.offsetWidth / 2 - DOCK_GAP,
       top: dock.offsetTop - DOCK_GAP,
       width: dock.offsetWidth + DOCK_GAP * 2,
       height: dock.offsetHeight + DOCK_GAP * 2,
@@ -137,6 +235,7 @@
 
     viewport = size;
     bar = nextBar;
+    dockCenter = nextDockCenter;
     visibleItems = found;
     radii = nextRadii;
     // 설명 글의 크기를 모두 잰 뒤에 배치한다. 일부만 놓으면 나중에 자리가 바뀐다.
@@ -250,11 +349,12 @@
   });
 </script>
 
-<!-- 색은 모두 테마의 변수에서 만든다. 독립 메모 창에서는 메모 색을, 메모 관리 창에서는 앱 색을 따른다. -->
+<!-- 색은 모두 테마의 변수에서 만든다. 메모 창은 메모 색, 위젯은 위젯 색, 메모 관리 창은 앱 색을 따른다. -->
 <div
   class="overlay pn-soft"
   class:sheet-open={sheetOpen}
-  data-note-color={bar.color}
+  style={bar.tokens}
+  style:clip-path={bar.clip}
   role="dialog"
   aria-modal="true"
   aria-label="사용법"
@@ -334,8 +434,15 @@
     {/each}
   </div>
 
-  <!-- 단추 줄은 늘 창의 제목 줄 가운데에 있다. 창 크기나 화면 구성이 바뀌어도 닫기 단추의 자리가 같다. -->
-  <div class="dock" role="toolbar" aria-label="사용법" bind:this={dock}>
+  <!-- 단추 줄은 창의 제목 줄 가운데에 있다. 창 크기나 화면 구성이 바뀌어도 닫기 단추의 자리가 같다.
+       위젯처럼 제목 줄의 버튼이 가운데 가까이까지 오면 그 버튼을 가리지 않게 옆으로 비켜 난다. -->
+  <div
+    class="dock"
+    role="toolbar"
+    aria-label="사용법"
+    style:left={dockCenter === null ? null : `${dockCenter}px`}
+    bind:this={dock}
+  >
     <span class="dock-title"><CircleQuestionMark size={14} strokeWidth={2.4} />사용법</span>
     <button
       type="button"

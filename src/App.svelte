@@ -11,7 +11,7 @@
   const params = new URLSearchParams(window.location.search);
   // 독립 메모 창은 주소의 note 값으로 표시할 메모를 전달받는다.
   const standaloneNoteId = params.get("note");
-  // 위젯 창은 주소의 widget 값으로 구분한다. 편집기가 없으므로 메모의 사용법 안내를 띄우지 않는다.
+  // 위젯 창은 주소의 widget 값으로 구분한다.
   const widget = params.get("widget");
 
   let helpOpen = $state(false);
@@ -28,9 +28,9 @@
     if (document.activeElement === document.body) content?.focusEditor();
   }
 
-  // 사용법 안내는 두 종류의 창에서 같은 단축키로 여닫는다. 그 밖의 단축키는 각 창이 처리한다.
+  // 사용법 안내는 모든 창에서 같은 단축키로 여닫는다. 그 밖의 단축키는 각 창이 처리한다.
   function onKeydown(event: KeyboardEvent): void {
-    if (widget !== null || resolveAppShortcut(event) !== "help") return;
+    if (resolveAppShortcut(event) !== "help") return;
     event.preventDefault();
     if (event.repeat) return;
     if (helpOpen) void closeHelp();
@@ -46,9 +46,9 @@
 <!-- 사용법 안내가 열려 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
 <main inert={helpOpen}>
   {#if widget === "calendar"}
-    <CalendarWidget />
+    <CalendarWidget {helpOpen} onhelp={openHelp} />
   {:else if widget === "seneca"}
-    <SenecaWidget />
+    <SenecaWidget {helpOpen} onhelp={openHelp} />
   {:else if standaloneNoteId !== null}
     <StickyWindow bind:this={content} noteId={standaloneNoteId} {helpOpen} onhelp={openHelp} />
   {:else}
