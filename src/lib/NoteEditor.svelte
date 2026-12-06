@@ -84,6 +84,7 @@
     saving: "저장 중",
     error: "저장 실패 · 다시 시도 중",
     conflict: "저장할 수 없음",
+    gone: "메모가 없어 저장할 수 없음",
   };
 
   const ICON_SIZE = 18;
@@ -189,14 +190,16 @@
   });
 
   /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
-  const editable = $derived(loaded && saveState !== "conflict" && !readonly);
+  /** 충돌했거나 메모가 지워진 뒤에는 입력해도 저장되지 않는다. */
+  const stopped = $derived(saveState === "conflict" || saveState === "gone");
+  const editable = $derived(loaded && !stopped && !readonly);
   /** 창이 활성 상태인지 여부다. 독립 메모 창은 활성일 때만 도구 모음을 보인다. */
   let windowActive = $state(typeof document === "undefined" || document.hasFocus());
   /**
    * 독립 메모 창을 띄워 두기만 할 때는 도구 모음을 아래로 숨긴다. 창을 눌러 고치기 시작하면 올라온다.
    * 저장에 실패했거나 충돌한 상태는 알아야 하므로 숨기지 않는다.
    */
-  const toolbarTucked = $derived(sticky && !windowActive && saveState !== "error" && saveState !== "conflict");
+  const toolbarTucked = $derived(sticky && !windowActive && saveState !== "error" && !stopped);
 
   /**
    * 보류 중인 변경을 저장한다. 모든 변경이 저장되었으면 `true`를 반환한다.
@@ -493,8 +496,8 @@
 
   function onSaveStateChange(state: SaveState): void {
     saveState = state;
-    // 충돌 상태에서는 입력해도 저장되지 않으므로 편집을 막는다. 내용은 화면에 남겨 둔다.
-    if (state === "conflict") editor?.setEditable(false);
+    // 충돌했거나 메모가 지워졌으면 입력해도 저장되지 않으므로 편집을 막는다. 내용은 화면에 남겨 둔다.
+    if (state === "conflict" || state === "gone") editor?.setEditable(false);
     if (state === "saved") {
       closeBlocked = false;
       onsaved?.();
@@ -709,6 +712,15 @@
         {/if}
       </div>
     </div>
+  {:else if saveState === "gone"}
+    <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
+      <p>이 메모를 찾을 수 없어 저장할 수 없어요. 다른 창에서 지웠을 수 있어요. 필요한 내용은 복사해 두세요.</p>
+      {#if sticky}
+        <div class="banner-actions">
+          <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+        </div>
+      {/if}
+    </div>
   {:else if closeBlocked}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>저장하지 못한 변경이 있어서 창을 닫지 않았어요.</p>
@@ -726,7 +738,7 @@
     autocomplete="off"
     placeholder="제목"
     aria-label="제목"
-    disabled={!editable}
+    readonly={!editable}
     bind:this={titleInput}
     bind:value={title}
     oninput={scheduleSave}
@@ -1118,9 +1130,9 @@
     letter-spacing: -0.01em;
   }
 
-  .title:disabled {
-    opacity: 1;
-    -webkit-text-fill-color: var(--pn-text);
+  /* 고칠 수 없을 때도 제목을 골라 복사할 수 있게 disabled 대신 readonly로 둔다. */
+  .title:read-only {
+    cursor: default;
   }
 
   .title::placeholder {
@@ -1660,12 +1672,14 @@
   }
 
   .status[data-state="error"],
-  .status[data-state="conflict"] {
+  .status[data-state="conflict"],
+  .status[data-state="gone"] {
     color: var(--pn-danger);
   }
 
   .status[data-state="error"]::before,
-  .status[data-state="conflict"]::before {
+  .status[data-state="conflict"]::before,
+  .status[data-state="gone"]::before {
     background: var(--pn-danger);
   }
 

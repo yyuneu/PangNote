@@ -300,7 +300,12 @@ describe("SaveClient", () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(backend.calls).toHaveLength(1);
-    expect(client.currentState).toBe("error");
+    expect(client.currentState).toBe("gone");
+    expect(await client.flush()).toBe(false);
+    expect(backend.calls).toHaveLength(1);
+
+    // 이후의 변경도 보내지 않는다
+    client.update(snapshot("나"));
     expect(await client.flush()).toBe(false);
     expect(backend.calls).toHaveLength(1);
   });
