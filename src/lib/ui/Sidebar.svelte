@@ -302,7 +302,7 @@
         <span class="label">설정</span>
       </span>
     </button>
-    <button type="button" class="pn-icon-button" aria-label="세네카 계산기" title="세네카 계산기 (책등 두께)" onclick={onseneca}>
+    <button type="button" class="pn-icon-button" data-help="seneca" aria-label="세네카 계산기" title="세네카 계산기 (책등 두께)" onclick={onseneca}>
       <Calculator size={18} />
     </button>
     <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" title="사용법 (F1)" onclick={onhelp}>

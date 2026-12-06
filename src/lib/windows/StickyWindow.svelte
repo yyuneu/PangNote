@@ -238,7 +238,7 @@
 
 <!-- 에셋 시트의 메모지 창이다. 머리띠를 끌어 바탕화면의 원하는 곳에 둔다. -->
 <div class="sticky" data-note-color={color}>
-  <header class="strip" use:dragRegion>
+  <header class="strip" data-help-bar="sticky" use:dragRegion>
     <button
       type="button"
       class="strip-button"
@@ -302,7 +302,7 @@
     <button
       type="button"
       class="pn-icon-button"
-      data-help="more"
+      data-help="sticky-more"
       aria-label="더보기"
       aria-haspopup="menu"
       aria-expanded={menuOpen}
