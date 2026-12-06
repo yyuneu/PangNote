@@ -1,9 +1,5 @@
 <p align="center">
-  <img src=".github/assets/poster-1.png" alt="pangnote — 메모와 할 일을 한곳에서" width="100%">
-  <img src=".github/assets/poster-2.png" alt="메인 화면 한눈에 보기" width="100%">
-  <img src=".github/assets/poster-3.png" alt="바탕화면 메모로 바로 보기" width="100%">
-  <img src=".github/assets/poster-4.png" alt="작성과 편집은 빠르게" width="100%">
-  <img src=".github/assets/poster-5.png" alt="설정과 저장은 단순하게" width="100%">
+  <img src=".github/assets/poster-01-cover.webp" alt="pangnote — 메모와 할 일을 한곳에서" width="100%">
 </p>
 
 # pangnote
@@ -22,6 +18,8 @@ pangnote(팡노트)는 메모와 할 일을 하나의 공간에서 관리할 수
 
 ### 메인 앱
 
+<img src=".github/assets/poster-02-main-app.webp" alt="메인 앱 — 메모, 할 일, 예정 항목을 한 화면에서 관리" width="100%">
+
 - 문단(Block) 기반 WYSIWYG 편집기와 Markdown 입력 규칙
 - 제목, 굵게, 기울임, 밑줄, 취소선, 글머리 기호, 번호 목록
 - Enter와 Shift + Enter를 구분하는 문단 단위 편집
@@ -32,6 +30,8 @@ pangnote(팡노트)는 메모와 할 일을 하나의 공간에서 관리할 수
 
 ### 바탕화면 메모
 
+<img src=".github/assets/poster-03-memo-widget.webp" alt="메모 위젯과 편집 — 바탕화면에서 확인하고 필요할 때 편집" width="100%">
+
 - 여러 메모를 독립적인 창으로 실행
 - 항상 위에 고정하여 작업 중에도 확인
 - 편집하는 동안에만 나타나는 서식 도구
@@ -41,12 +41,16 @@ pangnote(팡노트)는 메모와 할 일을 하나의 공간에서 관리할 수
 
 ### 캘린더
 
+<img src=".github/assets/poster-04-calendar.webp" alt="캘린더 — 메모와 할 일이 연결되는 일정 관리" width="100%">
+
 - 월, 주, 일, 목록 보기
 - 메모에 설정한 마감일과 할 일을 날짜별로 확인
 - 일정 추가와 수정, 매일·매주·매월·매년 반복 일정
 - 캘린더에서 완료한 할 일은 메모의 체크박스에도 반영
 
 ### 캘린더 위젯
+
+<img src=".github/assets/poster-05-calendar-widget.webp" alt="독립 캘린더 위젯 — 기본형, 오늘 중심형, 미니형" width="100%">
 
 - 메인 앱과 분리된 독립 창으로 바탕화면에서 확인
 - 기본형, 오늘 중심형, 미니형 중에서 선택
@@ -55,12 +59,16 @@ pangnote(팡노트)는 메모와 할 일을 하나의 공간에서 관리할 수
 
 ### 파일·폴더 링크
 
+<img src=".github/assets/poster-07-file-link.webp" alt="파일·폴더 링크 — 메모 안에서 바로 열고 참조" width="100%">
+
 - 메모 안에 파일, 폴더, 네트워크 경로(NAS) 연결
 - 찾아보기 또는 경로 직접 입력
 - 클릭해서 열기, 경로 복사, 링크 수정과 제거
 - 파일을 복사하지 않고 경로만 저장
 
 ### 세네카 계산기
+
+<img src=".github/assets/poster-08-seneca.webp" alt="세네카 계산기 — 책등 두께와 작업 크기 계산" width="100%">
 
 - 용지 종류와 평량을 골라 책등 두께 계산
 - 용지 1장 두께(μm), 양면·단면 인쇄, 내지 페이지 수, 표지·제본 보정값 입력
@@ -69,6 +77,8 @@ pangnote(팡노트)는 메모와 할 일을 하나의 공간에서 관리할 수
 - 계산 내역을 복사하거나 메모에 추가
 
 ### 테마와 사용자 지정
+
+<img src=".github/assets/poster-06-theme.webp" alt="테마와 사용자 지정 — 테마, 색상, 글꼴 설정" width="100%">
 
 - 라벤더, 로즈, 버터, 세이지, 스카이, 샌드, 화이트 블루 테마
 - 바탕색, 강조색, 글자색을 직접 골라 나만의 색 만들기
