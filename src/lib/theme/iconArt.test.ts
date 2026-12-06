@@ -139,7 +139,7 @@ describe("아이콘의 모양과 색", () => {
   it("미리보기의 단추는 표시 방식마다 수가 다르다", () => {
     const ids = (policy: TaskbarPolicy): string[] => taskbarButtons(policy, EMPTY_THEME).map((button) => button.id);
     expect(ids({ ...POLICY, grouping: "app" })).toEqual(["main"]);
-    expect(ids(POLICY)).toEqual(["main", "note-butter", "calendar", "seneca"]);
+    expect(ids(POLICY)).toEqual(["main", "note", "calendar", "seneca"]);
     expect(ids({ ...POLICY, grouping: "window" })).toEqual([
       "main",
       "note-butter",
@@ -152,6 +152,13 @@ describe("아이콘의 모양과 색", () => {
     expect(ids({ ...POLICY, note: false, calendar: false })).toEqual(["main", "seneca"]);
     expect(ids({ ...POLICY, note: false, calendar: false, seneca: false })).toEqual(["main"]);
     expect(taskbarButtons(POLICY, EMPTY_THEME).filter((button) => button.main)).toHaveLength(1);
+  });
+
+  it("종류별로 묶은 메모 단추는 새 메모 바로가기처럼 앱 색의 메모 아이콘이다", () => {
+    const note = (policy: TaskbarPolicy) => taskbarButtons(policy, CUSTOM).find((button) => button.id === "note");
+    expect(note(POLICY)?.layers).toEqual(noteKindArt(CUSTOM));
+    // 앱 테마와 아이콘을 연동하지 않으면 바로가기의 기본 아이콘과 같은 원래 색이다.
+    expect(note({ ...POLICY, themeIcon: false })?.layers).toEqual(noteKindArt(EMPTY_THEME));
   });
 
   it("알림 영역 아이콘은 한 가지 색이고 안쪽을 비운다", () => {

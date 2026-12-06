@@ -368,6 +368,7 @@ export interface ShortcutIcons {
   main: number[] | null;
   calendar: number[] | null;
   seneca: number[] | null;
+  note: number[] | null;
 }
 
 /**

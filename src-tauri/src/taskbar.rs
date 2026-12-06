@@ -7,8 +7,9 @@
 //! 작업 표시줄 단추의 아이콘은 창의 큰 아이콘(`ICON_BIG`)이다. Tauri의 창 아이콘 설정은 작은 아이콘만 바꾸므로
 //! 큰 아이콘은 이 모듈이 직접 만들어 창에 지정하고, 창이 닫히면 해제한다.
 //!
-//! 캘린더 위젯과 세네카 계산기는 작업 표시줄에 고정할 수 있다. 창에 고정 실행 정보(Relaunch 속성)를 붙여, 고정한
-//! 단추가 `pangnote.exe --widget=종류`로 그 위젯을 연다. 이 정보는 창에 앱 사용자 모델 ID가 따로 있을 때만 쓰인다.
+//! 캘린더 위젯, 세네카 계산기, 메모 창은 작업 표시줄에 고정할 수 있다. 창에 고정 실행 정보(Relaunch 속성)를 붙여,
+//! 고정한 단추가 `pangnote.exe --widget=종류`로 그 위젯을 열고, 메모는 `--note=식별자`로 그 메모를,
+//! `--new-note`로 새 메모를 연다. 이 정보는 창에 앱 사용자 모델 ID가 따로 있을 때만 쓰인다.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,12 @@ pub const CALENDAR_KIND: &str = "calendar";
 pub const SENECA_KIND: &str = "seneca";
 /// 작업 표시줄에 고정한 위젯이 앱을 실행할 때 붙이는 인자의 앞부분이다. 뒤에 위젯 종류가 온다.
 pub const WIDGET_ARG_PREFIX: &str = "--widget=";
+/// 시작 메뉴의 새 메모 바로가기와 고정한 메모 묶음 단추가 앱을 실행할 때 붙이는 인자다.
+pub const NEW_NOTE_ARG: &str = "--new-note";
+/// 작업 표시줄에 고정한 메모 단추가 앱을 실행할 때 붙이는 인자의 앞부분이다. 뒤에 메모 식별자가 온다.
+pub const NOTE_ARG_PREFIX: &str = "--note=";
+/// 실행 인자로 받는 메모 식별자의 최대 길이다. 메모 식별자는 36자의 UUID다.
+const MAX_NOTE_ID_CHARS: usize = 64;
 /// 앱 사용자 모델 ID의 최대 길이다. Windows의 제한이다.
 const MAX_APP_ID_CHARS: usize = 128;
 /// 큰 아이콘 한 변의 최대 크기다. 이보다 큰 그림은 받지 않는다.
@@ -128,18 +135,44 @@ pub fn app_user_model_id(
     }
 }
 
-/// 실행 인자에서 고정한 위젯의 종류를 찾는다. 모르는 종류는 무시한다.
-pub fn widget_from_args<I, S>(args: I) -> Option<&'static str>
+/// 시작 메뉴 바로가기나 작업 표시줄에 고정한 단추로 실행했을 때 열 창이다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launch {
+    /// 그 위젯을 연다.
+    Widget(&'static str),
+    /// 새 메모를 만들어 바탕화면 메모 창으로 연다.
+    NewNote,
+    /// 그 메모를 바탕화면 메모 창으로 연다.
+    Note(String),
+}
+
+/// 실행 인자에서 열 창을 찾는다. 모르는 위젯 종류와 메모 식별자 형식이 아닌 값은 무시한다.
+pub fn launch_from_args<I, S>(args: I) -> Option<Launch>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    args.into_iter()
-        .find_map(|arg| match arg.as_ref().strip_prefix(WIDGET_ARG_PREFIX)? {
-            CALENDAR_KIND => Some(CALENDAR_KIND),
-            SENECA_KIND => Some(SENECA_KIND),
+    args.into_iter().find_map(|arg| {
+        let arg = arg.as_ref();
+        if arg == NEW_NOTE_ARG {
+            return Some(Launch::NewNote);
+        }
+        if let Some(id) = arg.strip_prefix(NOTE_ARG_PREFIX) {
+            return is_note_id(id).then(|| Launch::Note(id.to_owned()));
+        }
+        match arg.strip_prefix(WIDGET_ARG_PREFIX)? {
+            CALENDAR_KIND => Some(Launch::Widget(CALENDAR_KIND)),
+            SENECA_KIND => Some(Launch::Widget(SENECA_KIND)),
             _ => None,
-        })
+        }
+    })
+}
+
+/// 메모 식별자의 형식(16진수와 `-`)인지 확인한다. 명령줄에 넣는 값이므로 공백과 따옴표를 받지 않는다.
+fn is_note_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_NOTE_ID_CHARS
+        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
 /// 작업 표시줄에 고정한 단추가 실행할 명령, 단추의 이름, 아이콘이다.
@@ -151,12 +184,27 @@ pub struct Relaunch {
     pub icon: Option<String>,
 }
 
-/// 위젯 종류의 고정 실행 정보를 만든다. 메모 창은 고정해 다시 열 대상이 없으므로 `None`이다.
+/// 창 종류의 고정 실행 정보를 만든다. 모르는 종류는 `None`이다.
+///
+/// 메모 창은 `note`가 있으면(창마다 따로 묶을 때) 고정한 단추가 그 메모를 다시 열고, 없으면(종류별로 묶을 때)
+/// 새 메모를 연다. 종류별로 묶은 메모 단추는 시작 메뉴의 새 메모 바로가기와 같은 단추다.
 /// 아이콘은 설치 폴더의 `icons/widget-종류.ico`이며 파일이 없으면 넣지 않는다.
-pub fn relaunch(kind: &str, exe: &Path, icon_dir: Option<&Path>) -> Option<Relaunch> {
-    let name = match kind {
-        CALENDAR_KIND => "pangnote 캘린더",
-        SENECA_KIND => "pangnote 세네카 계산기",
+pub fn relaunch(
+    kind: &str,
+    note: Option<&str>,
+    exe: &Path,
+    icon_dir: Option<&Path>,
+) -> Option<Relaunch> {
+    let (argument, name) = match (kind, note) {
+        (CALENDAR_KIND, _) => (format!("{WIDGET_ARG_PREFIX}{kind}"), "pangnote 캘린더"),
+        (SENECA_KIND, _) => (
+            format!("{WIDGET_ARG_PREFIX}{kind}"),
+            "pangnote 세네카 계산기",
+        ),
+        (NOTE_KIND, Some(id)) if is_note_id(id) => {
+            (format!("{NOTE_ARG_PREFIX}{id}"), "pangnote 메모")
+        }
+        (NOTE_KIND, _) => (NEW_NOTE_ARG.to_owned(), "pangnote 새 메모"),
         _ => return None,
     };
     let icon = icon_dir
@@ -164,21 +212,21 @@ pub fn relaunch(kind: &str, exe: &Path, icon_dir: Option<&Path>) -> Option<Relau
         .filter(|path| path.is_file())
         .map(|path| format!("{},0", path.display()));
     Some(Relaunch {
-        command: format!("\"{}\" {WIDGET_ARG_PREFIX}{kind}", exe.display()),
+        command: format!("\"{}\" {argument}", exe.display()),
         name,
         icon,
     })
 }
 
-/// 이 창의 위젯 종류에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
-fn relaunch_for(window: &WebviewWindow, kind: &str) -> Option<Relaunch> {
+/// 이 창에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
+fn relaunch_for(window: &WebviewWindow, kind: &str, note: Option<&str>) -> Option<Relaunch> {
     let exe = std::env::current_exe().ok()?;
     let icon_dir = window
         .path()
         .resource_dir()
         .ok()
         .map(|dir| plain_path(&dir).join("icons"));
-    relaunch(kind, &exe, icon_dir.as_deref())
+    relaunch(kind, note, &exe, icon_dir.as_deref())
 }
 
 /// 긴 경로 접두어(`\\?\`)를 뗀다. Tauri가 알려 주는 설치 폴더에는 붙어 있지만, 셸에 넘기는 아이콘 경로와 설치 파일이
@@ -192,9 +240,17 @@ pub fn plain_path(path: &Path) -> PathBuf {
 }
 
 /// 창에 묶는 값과 고정 실행 정보를 지정한다. 묶는 값이 없으면 고정 실행 정보도 지운다. Windows가 쓰지 않기 때문이다.
-fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str) {
-    let relaunch = app_id.and_then(|_| relaunch_for(window, kind));
+fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str, id: &str) {
+    let relaunch = app_id.and_then(|app_id| {
+        let note = owns_button(&window.config().identifier, app_id, kind).then_some(id);
+        relaunch_for(window, kind, note)
+    });
     set_app_id(window, app_id, relaunch.as_ref());
+}
+
+/// 창이 자기만의 단추를 갖는지(묶는 값이 `식별자.종류`보다 긴지) 여부다. 창마다 따로 묶은 메모 창이 그렇다.
+fn owns_button(identifier: &str, app_id: &str, kind: &str) -> bool {
+    app_id != format!("{identifier}.{kind}")
 }
 
 /// 프로세스의 앱 사용자 모델 ID를 앱 식별자로 정한다. 창을 만들기 전에 부른다.
@@ -216,7 +272,7 @@ pub fn set_process_app_id(identifier: &str) {
 /// 새로 만든 위젯 창에 묶는 방식을 지정한다. 창이 보이기 전에 불러야 작업 표시줄 단추가 처음부터 맞게 생긴다.
 pub fn assign(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &str) {
     let app_id = app_user_model_id(&window.config().identifier, policy.grouping, kind, id);
-    set_identity(window, app_id.as_deref(), kind);
+    set_identity(window, app_id.as_deref(), kind, id);
 }
 
 /// 설정이 바뀔 때 열려 있는 위젯 창의 작업 표시줄 단추에 할 일이다.
@@ -273,11 +329,12 @@ pub fn reapply(
     }
     let target = window.clone();
     let kind = kind.to_owned();
+    let id = id.to_owned();
     // 창이 닫히는 중이면 실행되지 않는다. 닫힌 창에는 적용할 것이 없다.
     let _ = window.run_on_main_thread(move || {
         let _ = target.set_skip_taskbar(true);
         if let Rebuild::Recreate(app_id) = step {
-            set_identity(&target, app_id.as_deref(), &kind);
+            set_identity(&target, app_id.as_deref(), &kind, &id);
             let _ = target.set_skip_taskbar(false);
         }
     });
@@ -719,26 +776,77 @@ mod tests {
     }
 
     #[test]
-    fn 실행_인자에서_고정한_위젯을_찾는다() {
+    fn 실행_인자에서_열_창을_찾는다() {
         assert_eq!(
-            widget_from_args(["pangnote.exe", "--widget=seneca"]),
-            Some(SENECA_KIND)
+            launch_from_args(["pangnote.exe", "--widget=seneca"]),
+            Some(Launch::Widget(SENECA_KIND))
         );
         assert_eq!(
-            widget_from_args(["pangnote.exe", "--widget=calendar"]),
-            Some(CALENDAR_KIND)
+            launch_from_args(["pangnote.exe", "--widget=calendar"]),
+            Some(Launch::Widget(CALENDAR_KIND))
         );
-        assert_eq!(widget_from_args(["pangnote.exe", "--widget=note"]), None);
-        assert_eq!(widget_from_args(["pangnote.exe", "--autostart"]), None);
-        assert_eq!(widget_from_args(Vec::<String>::new()), None);
+        assert_eq!(
+            launch_from_args(["pangnote.exe", "--new-note"]),
+            Some(Launch::NewNote)
+        );
+        assert_eq!(
+            launch_from_args(["pangnote.exe", &format!("--note={NOTE}")]),
+            Some(Launch::Note(NOTE.into()))
+        );
+        assert_eq!(launch_from_args(["pangnote.exe", "--widget=note"]), None);
+        assert_eq!(launch_from_args(["pangnote.exe", "--autostart"]), None);
+        assert_eq!(launch_from_args(Vec::<String>::new()), None);
     }
 
     #[test]
-    fn 위젯만_고정_실행_정보를_만들고_아이콘_파일이_있을_때만_넣는다() {
-        let exe = Path::new(r"C:\Users\사용자\AppData\Local\pangnote\pangnote.exe");
-        assert_eq!(relaunch(NOTE_KIND, exe, None), None);
+    fn 메모_식별자_형식이_아닌_값은_받지_않는다() {
+        for id in ["", "a b", "\"x\"", "../db", "가나다", &"a".repeat(65)] {
+            assert_eq!(launch_from_args([format!("--note={id}")]), None, "{id}");
+        }
+        assert_eq!(
+            launch_from_args([format!("--note={}", "a".repeat(64))]),
+            Some(Launch::Note("a".repeat(64)))
+        );
+    }
 
-        let without_icon = relaunch(SENECA_KIND, exe, None).unwrap();
+    #[test]
+    fn 메모_창은_묶는_방식에_따라_그_메모나_새_메모를_다시_연다() {
+        let exe = Path::new(r"C:\앱\pangnote.exe");
+        let own = relaunch(NOTE_KIND, Some(NOTE), exe, None).unwrap();
+        assert_eq!(
+            own.command,
+            format!(r#""C:\앱\pangnote.exe" --note={NOTE}"#)
+        );
+        assert_eq!(own.name, "pangnote 메모");
+        assert_eq!(
+            launch_from_args(own.command.split(' ')),
+            Some(Launch::Note(NOTE.into()))
+        );
+
+        let shared = relaunch(NOTE_KIND, None, exe, None).unwrap();
+        assert_eq!(shared.command, r#""C:\앱\pangnote.exe" --new-note"#);
+        assert_eq!(shared.name, "pangnote 새 메모");
+        assert_eq!(
+            launch_from_args(shared.command.split(' ')),
+            Some(Launch::NewNote)
+        );
+        // 식별자 형식이 아니면 새 메모를 연다.
+        assert_eq!(relaunch(NOTE_KIND, Some("a b"), exe, None), Some(shared));
+        assert_eq!(relaunch("모름", None, exe, None), None);
+
+        // 창마다 따로 묶은 메모 창만 자기 단추를 갖는다.
+        let by_window = app_user_model_id(APP, Grouping::Window, NOTE_KIND, NOTE).unwrap();
+        let by_kind = app_user_model_id(APP, Grouping::Kind, NOTE_KIND, NOTE).unwrap();
+        assert!(owns_button(APP, &by_window, NOTE_KIND));
+        assert!(!owns_button(APP, &by_kind, NOTE_KIND));
+        let widget = app_user_model_id(APP, Grouping::Window, SENECA_KIND, "w").unwrap();
+        assert!(!owns_button(APP, &widget, SENECA_KIND));
+    }
+
+    #[test]
+    fn 위젯_고정_실행_정보를_만들고_아이콘_파일이_있을_때만_넣는다() {
+        let exe = Path::new(r"C:\Users\사용자\AppData\Local\pangnote\pangnote.exe");
+        let without_icon = relaunch(SENECA_KIND, None, exe, None).unwrap();
         assert_eq!(
             without_icon.command,
             r#""C:\Users\사용자\AppData\Local\pangnote\pangnote.exe" --widget=seneca"#
@@ -747,13 +855,13 @@ mod tests {
         assert_eq!(without_icon.icon, None);
         // 명령이 여는 위젯과 인자를 읽어 찾는 위젯이 같다.
         assert_eq!(
-            widget_from_args(without_icon.command.split(' ')),
-            Some(SENECA_KIND)
+            launch_from_args(without_icon.command.split(' ')),
+            Some(Launch::Widget(SENECA_KIND))
         );
 
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("widget-calendar.ico"), b"").unwrap();
-        let calendar = relaunch(CALENDAR_KIND, exe, Some(dir.path())).unwrap();
+        let calendar = relaunch(CALENDAR_KIND, None, exe, Some(dir.path())).unwrap();
         assert_eq!(calendar.name, "pangnote 캘린더");
         assert_eq!(
             calendar.icon,
@@ -764,7 +872,9 @@ mod tests {
         );
         // 세네카 아이콘 파일은 없으므로 넣지 않는다.
         assert_eq!(
-            relaunch(SENECA_KIND, exe, Some(dir.path())).unwrap().icon,
+            relaunch(SENECA_KIND, None, exe, Some(dir.path()))
+                .unwrap()
+                .icon,
             None
         );
     }
@@ -788,14 +898,15 @@ mod tests {
     #[test]
     fn 설치_파일에_넣는_위젯_아이콘이_있다() {
         let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
-        for kind in [CALENDAR_KIND, SENECA_KIND] {
-            assert!(icons.join(format!("widget-{kind}.ico")).is_file());
-        }
         let config =
             std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
                 .unwrap();
-        assert!(config.contains(r#""icons/widget-calendar.ico": "icons/widget-calendar.ico""#));
-        assert!(config.contains(r#""icons/widget-seneca.ico": "icons/widget-seneca.ico""#));
+        for kind in [CALENDAR_KIND, SENECA_KIND, NOTE_KIND] {
+            assert!(icons.join(format!("widget-{kind}.ico")).is_file());
+            assert!(config.contains(&format!(
+                r#""icons/widget-{kind}.ico": "icons/widget-{kind}.ico""#
+            )));
+        }
     }
 
     #[cfg(windows)]

@@ -760,6 +760,7 @@ pub struct ShortcutIcons {
     main: Option<Vec<tauri::image::JsImage>>,
     calendar: Option<Vec<tauri::image::JsImage>>,
     seneca: Option<Vec<tauri::image::JsImage>>,
+    note: Option<Vec<tauri::image::JsImage>>,
 }
 
 /// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
@@ -785,8 +786,8 @@ fn shortcut_images(
 }
 
 /// 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 테마 색으로 바꾼다. 그림이 없는 종류는 기본 아이콘으로
-/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯은 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창 단추와
-/// 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯과 새 메모는 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창
+/// 단추와 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
 #[tauri::command]
 pub async fn set_app_shortcut_icon(
     app: AppHandle,
@@ -800,8 +801,8 @@ pub async fn set_app_shortcut_icon(
         .resource_dir()
         .ok()
         .map(|dir| taskbar::plain_path(&dir).join("icons"));
-    let widget = |kind: &str, images| shortcut::Target {
-        arguments: format!("{}{kind}", taskbar::WIDGET_ARG_PREFIX),
+    let widget = |kind: &str, arguments: String, images| shortcut::Target {
+        arguments,
         default_icon: resource_icons
             .as_ref()
             .map(|dir| dir.join(format!("widget-{kind}.ico")))
@@ -820,11 +821,18 @@ pub async fn set_app_shortcut_icon(
             },
             widget(
                 taskbar::CALENDAR_KIND,
+                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::CALENDAR_KIND),
                 shortcut_images(&resources, icons.calendar)?,
             ),
             widget(
                 taskbar::SENECA_KIND,
+                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::SENECA_KIND),
                 shortcut_images(&resources, icons.seneca)?,
+            ),
+            widget(
+                taskbar::NOTE_KIND,
+                taskbar::NEW_NOTE_ARG.to_owned(),
+                shortcut_images(&resources, icons.note)?,
             ),
         ]
     };
@@ -850,15 +858,36 @@ pub async fn open_note_window(
     storage: State<'_, Storage>,
     id: String,
 ) -> Result<(), StorageError> {
+    show_note_window(&app, &storage, &id).await
+}
+
+/// 저장된 메모를 독립 창으로 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다.
+async fn show_note_window(
+    app: &AppHandle,
+    storage: &Storage,
+    id: &str,
+) -> Result<(), StorageError> {
     // 저장된 메모의 식별자만 창 라벨과 주소에 사용한다. 지운 메모는 열지 않는다.
-    let note = storage.get_note(&id)?;
+    let note = storage.get_note(id)?;
     if note.deleted_at.is_some() {
         return Err(StorageError::NotFound);
     }
     let state = storage.get_note_window(&note.id)?;
-    open_note_window_for(&app, &note.id, &note.color, state.as_ref()).map_err(window_error)?;
-    // 앱을 다시 실행했을 때 이 창을 다시 열도록 기록한다.
+    open_note_window_for(app, &note.id, &note.color, state.as_ref()).map_err(window_error)?;
     storage.set_note_window_open(note.id, true).await
+}
+
+/// 새 메모를 만들어 바탕화면 메모 창으로 띄운다. 메모 창의 + 버튼과 같다.
+pub async fn open_new_note_window(app: &AppHandle) -> Result<(), StorageError> {
+    let storage = app.state::<Storage>();
+    let note = storage.create_note(None).await?;
+    let opened = match open_note_window_for(app, &note.id, &note.color, None) {
+        Ok(()) => storage.set_note_window_open(note.id, true).await,
+        Err(error) => Err(window_error(error)),
+    };
+    // 창을 열지 못해도 메모는 만들어졌으므로 목록을 새로 고친다.
+    notify_main_window(app);
+    opened
 }
 
 /// 독립 창으로 열려 있는 메모의 식별자를 반환한다.
@@ -1237,15 +1266,22 @@ pub fn open_note_window_for(
     Ok(())
 }
 
-/// 작업 표시줄에 고정한 위젯 단추로 앱을 실행했을 때 그 위젯을 연다. 앱 시작과 두 번째 실행이 함께 쓴다.
+/// 시작 메뉴 바로가기나 작업 표시줄에 고정한 단추로 앱을 실행했을 때 그 창을 연다. 앱 시작과 두 번째 실행이 함께 쓴다.
 /// 여는 일은 저장을 기다리므로 따로 실행한다. 열지 못해도 앱은 계속 실행한다.
-pub fn show_widget_later(app: &AppHandle, kind: &'static str) {
+///
+/// 고정한 메모가 지워졌거나 없으면 메모 관리 창을 연다. 아무 창도 열리지 않아 앱만 떠 있지 않게 하기 위함이다.
+pub fn show_launch_later(app: &AppHandle, launch: taskbar::Launch) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = match kind {
-            taskbar::CALENDAR_KIND => show_calendar_widget(&app).await,
-            _ => show_seneca_widget(&app).await,
+        let opened = match launch {
+            taskbar::Launch::Widget(taskbar::CALENDAR_KIND) => show_calendar_widget(&app).await,
+            taskbar::Launch::Widget(_) => show_seneca_widget(&app).await,
+            taskbar::Launch::NewNote => open_new_note_window(&app).await,
+            taskbar::Launch::Note(id) => show_note_window(&app, &app.state::<Storage>(), &id).await,
         };
+        if opened.is_err() {
+            let _ = show_main_window(&app);
+        }
     });
 }
 

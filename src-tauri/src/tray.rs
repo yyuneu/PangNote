@@ -11,7 +11,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Manager};
 
 use crate::commands;
-use crate::storage::Storage;
 
 const MENU_OPEN: &str = "open";
 const MENU_NEW_NOTE: &str = "new-note";
@@ -101,14 +100,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
 fn open_new_note(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let storage = app.state::<Storage>();
-        let Ok(note) = storage.create_note(None).await else {
-            return;
-        };
-        if commands::open_note_window_for(&app, &note.id, &note.color, None).is_ok() {
-            let _ = storage.set_note_window_open(note.id.clone(), true).await;
-        }
-        commands::notify_main_window(&app);
+        let _ = commands::open_new_note_window(&app).await;
     });
 }
 
