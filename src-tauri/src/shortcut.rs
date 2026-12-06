@@ -1,0 +1,510 @@
+//! 시작 메뉴와 바탕화면에 있는 pangnote 바로가기의 아이콘을 앱 테마 색으로 바꾼다.
+//!
+//! 설치한 앱의 메인 창 단추는 같은 앱 사용자 모델 ID를 가진 시작 메뉴 바로가기의 아이콘을 쓰고, 창에 지정한 아이콘은
+//! 쓰지 않는다. 작업 표시줄에 고정한 앱도 그 바로가기의 아이콘이다. 그래서 테마 색으로 그린 아이콘 파일을 DB 폴더의
+//! `icons`에 만들고, 이 앱의 실행 파일을 인자 없이 가리키는 바로가기만 그 파일을 쓰게 한다. 바로가기를 고치고 셸에
+//! 알리면 실행 중인 단추도 바로 바뀐다(2026-12-06에 설치한 v0.2.0으로 확인).
+//!
+//! 기본 테마로 돌아가면 바로가기의 아이콘을 비워 실행 파일의 아이콘을 다시 쓰게 하고 만든 파일을 지운다.
+
+use std::path::{Path, PathBuf};
+
+/// 아이콘 파일을 두는 폴더 이름이다. DB 폴더 안에 있다.
+const ICON_DIR: &str = "icons";
+/// 이 모듈이 만드는 아이콘 파일 이름의 앞뒤다. 이 이름의 파일만 지운다.
+const ICON_PREFIX: &str = "app-";
+const ICON_SUFFIX: &str = ".ico";
+
+/// 정사각형 아이콘 그림 하나다. 픽셀은 RGBA 순서다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IconImage {
+    pub size: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl IconImage {
+    fn is_valid(&self) -> bool {
+        (1..=256).contains(&self.size)
+            && self.rgba.len() as u64 == u64::from(self.size) * u64::from(self.size) * 4
+    }
+}
+
+/// 그림들을 하나의 ICO 파일로 만든다. 모든 크기를 32비트 비트맵으로 넣는다.
+pub fn encode_ico(images: &[IconImage]) -> Vec<u8> {
+    let header_len = 6 + 16 * images.len();
+    let bodies: Vec<Vec<u8>> = images.iter().map(bitmap).collect();
+    let mut out = Vec::with_capacity(header_len + bodies.iter().map(Vec::len).sum::<usize>());
+    out.extend_from_slice(&[0, 0, 1, 0]);
+    out.extend_from_slice(&(images.len() as u16).to_le_bytes());
+    let mut offset = header_len as u32;
+    for (image, body) in images.iter().zip(&bodies) {
+        // 256은 0으로 적는다
+        let side = if image.size >= 256 {
+            0
+        } else {
+            image.size as u8
+        };
+        out.extend_from_slice(&[side, side, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += body.len() as u32;
+    }
+    for body in bodies {
+        out.extend_from_slice(&body);
+    }
+    out
+}
+
+/// ICO 안의 비트맵 하나다. 머리 정보, 아래 줄부터의 BGRA 픽셀, 모두 0인 1비트 마스크 순서다.
+fn bitmap(image: &IconImage) -> Vec<u8> {
+    let size = image.size;
+    let mask_row = size.div_ceil(32) * 4;
+    let mut out = Vec::new();
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(size as i32).to_le_bytes());
+    // 높이는 그림과 마스크를 합한 두 배다
+    out.extend_from_slice(&((size * 2) as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(size * size * 4 + mask_row * size).to_le_bytes());
+    out.extend_from_slice(&[0; 16]);
+    for row in (0..size as usize).rev() {
+        let start = row * size as usize * 4;
+        let (pixels, _) = image.rgba[start..start + size as usize * 4].as_chunks::<4>();
+        for pixel in pixels {
+            out.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+        }
+    }
+    out.resize(out.len() + (mask_row * size) as usize, 0);
+    out
+}
+
+/// 파일 이름은 내용에 따라 정한다. 셸은 아이콘을 경로로 기억하므로 테마가 바뀌면 새 이름이어야 다시 읽는다.
+pub fn icon_file_name(ico: &[u8]) -> String {
+    // FNV-1a 64비트
+    let hash = ico.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{ICON_PREFIX}{hash:016x}{ICON_SUFFIX}")
+}
+
+/// 아이콘 파일을 만들고 바로가기에 적용한다. `images`가 `None`이면 실행 파일의 아이콘으로 되돌린다.
+/// 바꾼 바로가기의 수를 돌려준다.
+///
+/// `data_dir`은 DB 폴더, `exe`는 이 앱의 실행 파일, `link_dirs`는 바로가기를 찾을 폴더다. 폴더 안의 `.lnk`만 보고
+/// 하위 폴더는 보지 않는다.
+pub fn apply(
+    data_dir: &Path,
+    exe: &Path,
+    images: Option<&[IconImage]>,
+    link_dirs: &[PathBuf],
+) -> Result<usize, String> {
+    let icon_dir = data_dir.join(ICON_DIR);
+    let icon = match images {
+        Some(images) => {
+            if images.is_empty() || !images.iter().all(IconImage::is_valid) {
+                return Err("아이콘의 크기가 올바르지 않아요.".into());
+            }
+            let ico = encode_ico(images);
+            let path = icon_dir.join(icon_file_name(&ico));
+            if !path.is_file() {
+                std::fs::create_dir_all(&icon_dir).map_err(|error| error.to_string())?;
+                let temp = path.with_extension("ico.tmp");
+                std::fs::write(&temp, &ico).map_err(|error| error.to_string())?;
+                std::fs::rename(&temp, &path).map_err(|error| error.to_string())?;
+            }
+            Some(path)
+        }
+        None => None,
+    };
+    let updated = platform::update_links(link_dirs, exe, icon.as_deref());
+    // 바꾸지 못한 바로가기가 이전 아이콘 파일을 가리키고 있을 수 있으므로 그때는 지우지 않는다. 다음에 지운다.
+    if !updated.failed {
+        remove_old_icons(&icon_dir, icon.as_deref());
+    }
+    Ok(updated.changed)
+}
+
+/// 바로가기를 고친 결과다.
+#[derive(Debug, Default)]
+struct Updated {
+    /// 아이콘을 바꾼 바로가기의 수다.
+    changed: usize,
+    /// 읽거나 저장하지 못한 바로가기가 있었는지다.
+    failed: bool,
+}
+
+/// 지금 쓰는 것 말고 이 모듈이 만든 아이콘 파일을 지운다. 지우지 못한 파일은 건너뛴다.
+fn remove_old_icons(icon_dir: &Path, keep: Option<&Path>) {
+    let Ok(entries) = std::fs::read_dir(icon_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.starts_with(ICON_PREFIX)
+                    && (name.ends_with(ICON_SUFFIX) || name.ends_with(".ico.tmp"))
+            });
+        if ours && Some(path.as_path()) != keep {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// 바로가기를 찾을 폴더다. 시작 메뉴의 프로그램, 바탕화면, Windows 10의 작업 표시줄 고정 폴더다.
+pub fn link_dirs() -> Vec<PathBuf> {
+    let mut dirs = platform::known_dirs();
+    if let Some(app_data) = std::env::var_os("APPDATA") {
+        dirs.push(
+            PathBuf::from(app_data)
+                .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
+        );
+    }
+    dirs
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::path::{Path, PathBuf};
+
+    use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+
+    use super::Updated;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READWRITE,
+    };
+    use windows::Win32::UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED,
+        SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+        SHGetKnownFolderPath, ShellLink,
+    };
+    use windows::core::{GUID, HSTRING, Interface, PCWSTR};
+
+    const MAX_TEXT: usize = 1024;
+
+    /// 이 스레드에서 COM을 쓰는 동안 초기화해 둔다. 이 값이 초기화했을 때만 해제한다.
+    struct Com(bool);
+
+    impl Com {
+        fn init() -> Self {
+            // SAFETY: 이 스레드의 COM을 초기화한다. 이미 초기화되어 있으면 실패하거나 S_FALSE를 돌려준다.
+            Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: 위에서 성공한 초기화와 짝을 맞춘다.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    pub fn known_dirs() -> Vec<PathBuf> {
+        [FOLDERID_Programs, FOLDERID_Desktop]
+            .iter()
+            .filter_map(known_dir)
+            .collect()
+    }
+
+    fn known_dir(id: &GUID) -> Option<PathBuf> {
+        // SAFETY: 받은 문자열은 읽은 뒤 CoTaskMemFree로 해제한다.
+        unsafe {
+            let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+            let text = path.to_string().ok();
+            CoTaskMemFree(Some(path.0 as *const _));
+            text.map(PathBuf::from)
+        }
+    }
+
+    pub fn update_links(dirs: &[PathBuf], exe: &Path, icon: Option<&Path>) -> Updated {
+        let _com = Com::init();
+        let exe = normalize(&exe.to_string_lossy());
+        let icon = icon.map(|path| path.to_string_lossy().into_owned());
+        let mut updated = Updated::default();
+        for dir in dirs {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_link = path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"));
+                if !is_link {
+                    continue;
+                }
+                // 읽거나 저장하지 못한 바로가기는 건드리지 않고, 이전 아이콘 파일을 가리킬 수 있으므로 알려 둔다.
+                match update_link(&path, &exe, icon.as_deref()) {
+                    Ok(true) => {
+                        notify_item(&path);
+                        updated.changed += 1;
+                    }
+                    Ok(false) => {}
+                    Err(_) => updated.failed = true,
+                }
+            }
+        }
+        if updated.changed > 0 {
+            // SAFETY: 인자가 없는 알림이다.
+            unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None) };
+        }
+        updated
+    }
+
+    /// 바로가기가 이 앱의 실행 파일을 인자 없이 가리키면 아이콘을 바꾼다. 바꿨으면 참이다.
+    fn update_link(path: &Path, exe: &str, icon: Option<&str>) -> windows::core::Result<bool> {
+        // SAFETY: 이 함수 안에서 만든 COM 객체만 쓰고, 버퍼는 각 호출이 끝날 때까지 유효하다.
+        unsafe {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            let file: IPersistFile = link.cast()?;
+            file.Load(&HSTRING::from(path.as_os_str()), STGM_READWRITE)?;
+
+            let mut target = [0u16; MAX_TEXT];
+            let mut find = WIN32_FIND_DATAW::default();
+            link.GetPath(&mut target, &mut find, 0)?;
+            if normalize(&text(&target)) != exe {
+                return Ok(false);
+            }
+            let mut arguments = [0u16; MAX_TEXT];
+            link.GetArguments(&mut arguments)?;
+            if !text(&arguments).trim().is_empty() {
+                return Ok(false);
+            }
+
+            let mut current = [0u16; MAX_TEXT];
+            let mut index = 0;
+            link.GetIconLocation(&mut current, &mut index)?;
+            let wanted = icon.unwrap_or("");
+            if text(&current) == wanted && index == 0 {
+                return Ok(false);
+            }
+            link.SetIconLocation(&HSTRING::from(wanted), 0)?;
+            file.Save(PCWSTR::null(), true)?;
+            Ok(true)
+        }
+    }
+
+    fn notify_item(path: &Path) {
+        let wide = HSTRING::from(path.as_os_str());
+        // SAFETY: 문자열은 호출이 끝날 때까지 유효하다. FLUSH로 알림을 처리할 때까지 기다린다.
+        unsafe {
+            SHChangeNotify(
+                SHCNE_UPDATEITEM,
+                SHCNF_PATHW | SHCNF_FLUSH,
+                Some(wide.as_ptr() as *const _),
+                None,
+            );
+        }
+    }
+
+    fn text(buffer: &[u16]) -> String {
+        let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        String::from_utf16_lossy(&buffer[..end])
+    }
+
+    fn normalize(path: &str) -> String {
+        path.trim_start_matches(r"\\?\").to_lowercase()
+    }
+
+    /// 시험에서 바로가기를 만들고 읽는다.
+    #[cfg(test)]
+    pub mod testing {
+        use std::path::Path;
+
+        use windows::Win32::Foundation::PROPERTYKEY;
+        use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+        use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
+        };
+        use windows::Win32::System::Variant::VT_LPWSTR;
+        use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+        use windows::Win32::UI::Shell::{IShellLinkW, SHStrDupW, ShellLink};
+        use windows::core::{HSTRING, Interface};
+
+        use super::{Com, MAX_TEXT, text};
+
+        pub fn create(path: &Path, target: &Path, arguments: &str, app_id: &str) {
+            let _com = Com::init();
+            // SAFETY: 이 함수 안에서 만든 COM 객체만 쓴다.
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                link.SetPath(&HSTRING::from(target.as_os_str())).unwrap();
+                link.SetArguments(&HSTRING::from(arguments)).unwrap();
+                let store: IPropertyStore = link.cast().unwrap();
+                let mut value = PROPVARIANT::default();
+                let inner = &mut *value.Anonymous.Anonymous;
+                inner.vt = VT_LPWSTR;
+                inner.Anonymous.pwszVal = SHStrDupW(&HSTRING::from(app_id)).unwrap();
+                store.SetValue(&PKEY_AppUserModel_ID, &value).unwrap();
+                let _ = PropVariantClear(&mut value);
+                store.Commit().unwrap();
+                let file: IPersistFile = link.cast().unwrap();
+                file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
+            }
+        }
+
+        /// 아이콘 위치와 앱 사용자 모델 ID를 읽는다.
+        pub fn read(path: &Path) -> (String, i32, Option<String>) {
+            let _com = Com::init();
+            // SAFETY: 이 함수 안에서 만든 COM 객체만 쓴다. 문자열 값일 때만 포인터를 읽는다.
+            unsafe {
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                let file: IPersistFile = link.cast().unwrap();
+                file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)
+                    .unwrap();
+                let mut icon = [0u16; MAX_TEXT];
+                let mut index = 0;
+                link.GetIconLocation(&mut icon, &mut index).unwrap();
+                let store: IPropertyStore = link.cast().unwrap();
+                let key: &PROPERTYKEY = &PKEY_AppUserModel_ID;
+                let mut value = store.GetValue(key).unwrap();
+                let inner = &*value.Anonymous.Anonymous;
+                let app_id = (inner.vt == VT_LPWSTR && !inner.Anonymous.pwszVal.is_null())
+                    .then(|| inner.Anonymous.pwszVal.to_string().unwrap());
+                let _ = PropVariantClear(&mut value);
+                (text(&icon), index, app_id)
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use std::path::{Path, PathBuf};
+
+    pub fn known_dirs() -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub fn update_links(_dirs: &[PathBuf], _exe: &Path, _icon: Option<&Path>) -> super::Updated {
+        super::Updated::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(size: u32, rgba: [u8; 4]) -> IconImage {
+        IconImage {
+            size,
+            rgba: rgba.repeat((size * size) as usize),
+        }
+    }
+
+    fn u32_at(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn 여러_크기의_그림을_ico_파일로_만든다() {
+        let ico = encode_ico(&[image(16, [1, 2, 3, 4]), image(256, [5, 6, 7, 8])]);
+        assert_eq!(&ico[..6], &[0, 0, 1, 0, 2, 0]);
+        // 크기 칸: 16과, 256을 뜻하는 0
+        assert_eq!((ico[6], ico[7]), (16, 16));
+        assert_eq!((ico[22], ico[23]), (0, 0));
+        let (first_len, first_at) = (u32_at(&ico, 14) as usize, u32_at(&ico, 18) as usize);
+        let (second_len, second_at) = (u32_at(&ico, 30) as usize, u32_at(&ico, 34) as usize);
+        assert_eq!(first_at, 6 + 16 * 2);
+        assert_eq!(second_at, first_at + first_len);
+        assert_eq!(ico.len(), second_at + second_len);
+        // 16×16: 머리 40 + 픽셀 1024 + 마스크(줄마다 4바이트) 64
+        assert_eq!(first_len, 40 + 16 * 16 * 4 + 16 * 4);
+        let bitmap = &ico[first_at..];
+        assert_eq!(u32_at(bitmap, 4), 16);
+        assert_eq!(u32_at(bitmap, 8), 32, "높이는 마스크를 합한 두 배다");
+        // 픽셀은 BGRA 순서다
+        assert_eq!(&bitmap[40..44], &[3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn 내용이_다르면_파일_이름이_다르다() {
+        let a = icon_file_name(&encode_ico(&[image(16, [1, 2, 3, 255])]));
+        let b = icon_file_name(&encode_ico(&[image(16, [3, 2, 1, 255])]));
+        assert_ne!(a, b);
+        assert!(a.starts_with("app-") && a.ends_with(".ico"));
+        assert_eq!(a, icon_file_name(&encode_ico(&[image(16, [1, 2, 3, 255])])));
+    }
+
+    #[test]
+    fn 크기가_맞지_않는_그림은_받지_않는다() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = IconImage {
+            size: 16,
+            rgba: vec![0; 10],
+        };
+        assert!(apply(dir.path(), Path::new("a.exe"), Some(&[broken]), &[]).is_err());
+        assert!(apply(dir.path(), Path::new("a.exe"), Some(&[]), &[]).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 이_앱을_인자_없이_가리키는_바로가기만_아이콘을_바꾸고_되돌린다() {
+        use super::platform::testing;
+
+        let data = tempfile::tempdir().unwrap();
+        let links = tempfile::tempdir().unwrap();
+        let exe = links.path().join("pangnote.exe");
+        let other = links.path().join("다른 앱.exe");
+        let main = links.path().join("pangnote.lnk");
+        let widget = links.path().join("pangnote 세네카 계산기.lnk");
+        let foreign = links.path().join("다른 앱.lnk");
+        testing::create(&main, &exe, "", "com.pangnote.desktop");
+        testing::create(
+            &widget,
+            &exe,
+            "--widget=seneca",
+            "com.pangnote.desktop.seneca",
+        );
+        testing::create(&foreign, &other, "", "다른.앱");
+        // 지우면 안 되는 파일이다
+        std::fs::create_dir_all(data.path().join("icons")).unwrap();
+        std::fs::write(data.path().join("icons").join("다른 파일.ico"), b"").unwrap();
+        let dirs = [links.path().to_path_buf()];
+
+        let first = [
+            image(16, [155, 126, 219, 255]),
+            image(32, [155, 126, 219, 255]),
+        ];
+        assert_eq!(apply(data.path(), &exe, Some(&first), &dirs).unwrap(), 1);
+        let (icon, index, app_id) = testing::read(&main);
+        assert!(Path::new(&icon).starts_with(data.path().join("icons")));
+        assert!(Path::new(&icon).is_file());
+        assert_eq!(index, 0);
+        assert_eq!(
+            app_id.as_deref(),
+            Some("com.pangnote.desktop"),
+            "앱 사용자 모델 ID가 남는다"
+        );
+        assert_eq!(testing::read(&widget).0, "");
+        assert_eq!(testing::read(&foreign).0, "");
+
+        // 같은 그림이면 다시 쓰지 않는다
+        assert_eq!(apply(data.path(), &exe, Some(&first), &dirs).unwrap(), 0);
+
+        // 다른 그림이면 새 파일을 쓰고 이전 파일을 지운다
+        let second = [image(16, [208, 110, 140, 255])];
+        assert_eq!(apply(data.path(), &exe, Some(&second), &dirs).unwrap(), 1);
+        let (next_icon, _, _) = testing::read(&main);
+        assert_ne!(next_icon, icon);
+        assert!(!Path::new(&icon).exists());
+
+        // 기본 테마로 돌아가면 실행 파일의 아이콘을 쓰고 만든 파일을 지운다
+        assert_eq!(apply(data.path(), &exe, None, &dirs).unwrap(), 1);
+        assert_eq!(testing::read(&main).0, "");
+        assert!(!Path::new(&next_icon).exists());
+        assert!(data.path().join("icons").join("다른 파일.ico").is_file());
+    }
+}

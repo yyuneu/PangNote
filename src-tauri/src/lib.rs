@@ -4,6 +4,7 @@ mod bench;
 mod commands;
 mod fonts;
 mod links;
+mod shortcut;
 pub mod storage;
 mod taskbar;
 mod tray;
@@ -92,6 +93,7 @@ macro_rules! app_commands {
             commands::get_taskbar_policy,
             commands::set_taskbar_policy,
             commands::set_taskbar_icon,
+            commands::set_app_shortcut_icon,
             commands::list_calendar,
             commands::get_event,
             commands::create_event,
