@@ -41,6 +41,7 @@
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
   import DatePicker from "./ui/DatePicker.svelte";
+  import { warmDatePicker } from "./ui/warmDatePicker";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
   import { popIn, popOut } from "./motion/transitions";
@@ -588,6 +589,8 @@
   }
 
   onMount(() => {
+    // 달력을 처음 열 때 글꼴 조각을 불러오느라 끊기지 않도록 한가할 때 미리 불러 둔다.
+    warmDatePicker();
     let lastDay = todayLocal();
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
     let stopCloseListener: (() => void) | undefined;
