@@ -142,7 +142,7 @@
 <div class="row" use:enter={{ index: 4 }}>
   <div class="label">
     <strong>캘린더 위젯 표시</strong>
-    <span>띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 위젯만 바로 열려요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
+    <span>띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 위젯만 바로 열려요. 시작 메뉴에서 "캘린더"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
   </div>
   <Toggle
     checked={policy?.calendar ?? true}
@@ -154,7 +154,7 @@
 <div class="row" use:enter={{ index: 5 }}>
   <div class="label">
     <strong>세네카 계산기 표시</strong>
-    <span>띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 계산기만 바로 열려요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
+    <span>띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 계산기만 바로 열려요. 시작 메뉴에서 "세네카"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
   </div>
   <Toggle
     checked={policy?.seneca ?? true}
