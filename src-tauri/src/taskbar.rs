@@ -6,8 +6,12 @@
 //!
 //! 작업 표시줄 단추의 아이콘은 창의 큰 아이콘(`ICON_BIG`)이다. Tauri의 창 아이콘 설정은 작은 아이콘만 바꾸므로
 //! 큰 아이콘은 이 모듈이 직접 만들어 창에 지정하고, 창이 닫히면 해제한다.
+//!
+//! 캘린더 위젯과 세네카 계산기는 작업 표시줄에 고정할 수 있다. 창에 고정 실행 정보(Relaunch 속성)를 붙여, 고정한
+//! 단추가 `pangnote.exe --widget=종류`로 그 위젯을 연다. 이 정보는 창에 앱 사용자 모델 ID가 따로 있을 때만 쓰인다.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +27,8 @@ pub const NOTE_KIND: &str = "note";
 pub const CALENDAR_KIND: &str = "calendar";
 /// 세네카 계산기의 종류 이름이다.
 pub const SENECA_KIND: &str = "seneca";
+/// 작업 표시줄에 고정한 위젯이 앱을 실행할 때 붙이는 인자의 앞부분이다. 뒤에 위젯 종류가 온다.
+pub const WIDGET_ARG_PREFIX: &str = "--widget=";
 /// 앱 사용자 모델 ID의 최대 길이다. Windows의 제한이다.
 const MAX_APP_ID_CHARS: usize = 128;
 /// 큰 아이콘 한 변의 최대 크기다. 이보다 큰 그림은 받지 않는다.
@@ -118,10 +124,69 @@ pub fn app_user_model_id(
     }
 }
 
+/// 실행 인자에서 고정한 위젯의 종류를 찾는다. 모르는 종류는 무시한다.
+pub fn widget_from_args<I, S>(args: I) -> Option<&'static str>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .find_map(|arg| match arg.as_ref().strip_prefix(WIDGET_ARG_PREFIX)? {
+            CALENDAR_KIND => Some(CALENDAR_KIND),
+            SENECA_KIND => Some(SENECA_KIND),
+            _ => None,
+        })
+}
+
+/// 작업 표시줄에 고정한 단추가 실행할 명령, 단추의 이름, 아이콘이다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relaunch {
+    pub command: String,
+    pub name: &'static str,
+    /// `파일 경로,0` 형식이다. 없으면 Windows가 실행 파일의 아이콘을 쓴다.
+    pub icon: Option<String>,
+}
+
+/// 위젯 종류의 고정 실행 정보를 만든다. 메모 창은 고정해 다시 열 대상이 없으므로 `None`이다.
+/// 아이콘은 설치 폴더의 `icons/widget-종류.ico`이며 파일이 없으면 넣지 않는다.
+pub fn relaunch(kind: &str, exe: &Path, icon_dir: Option<&Path>) -> Option<Relaunch> {
+    let name = match kind {
+        CALENDAR_KIND => "pangnote 캘린더",
+        SENECA_KIND => "pangnote 세네카 계산기",
+        _ => return None,
+    };
+    let icon = icon_dir
+        .map(|dir| dir.join(format!("widget-{kind}.ico")))
+        .filter(|path| path.is_file())
+        .map(|path| format!("{},0", path.display()));
+    Some(Relaunch {
+        command: format!("\"{}\" {WIDGET_ARG_PREFIX}{kind}", exe.display()),
+        name,
+        icon,
+    })
+}
+
+/// 이 창의 위젯 종류에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
+fn relaunch_for(window: &WebviewWindow, kind: &str) -> Option<Relaunch> {
+    let exe = std::env::current_exe().ok()?;
+    let icon_dir = window
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| dir.join("icons"));
+    relaunch(kind, &exe, icon_dir.as_deref())
+}
+
+/// 창에 묶는 값과 고정 실행 정보를 지정한다. 묶는 값이 없으면 고정 실행 정보도 지운다. Windows가 쓰지 않기 때문이다.
+fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str) {
+    let relaunch = app_id.and_then(|_| relaunch_for(window, kind));
+    set_app_id(window, app_id, relaunch.as_ref());
+}
+
 /// 새로 만든 위젯 창에 묶는 방식을 지정한다. 창이 보이기 전에 불러야 작업 표시줄 단추가 처음부터 맞게 생긴다.
 pub fn assign(window: &WebviewWindow, policy: TaskbarPolicy, kind: &str, id: &str) {
     let app_id = app_user_model_id(&window.config().identifier, policy.grouping, kind, id);
-    set_app_id(window, app_id.as_deref());
+    set_identity(window, app_id.as_deref(), kind);
 }
 
 /// 설정이 바뀔 때 열려 있는 위젯 창의 작업 표시줄 단추에 할 일이다.
@@ -177,26 +242,27 @@ pub fn reapply(
         return;
     }
     let target = window.clone();
+    let kind = kind.to_owned();
     // 창이 닫히는 중이면 실행되지 않는다. 닫힌 창에는 적용할 것이 없다.
     let _ = window.run_on_main_thread(move || {
         let _ = target.set_skip_taskbar(true);
         if let Rebuild::Recreate(app_id) = step {
-            set_app_id(&target, app_id.as_deref());
+            set_identity(&target, app_id.as_deref(), &kind);
             let _ = target.set_skip_taskbar(false);
         }
     });
 }
 
 #[cfg(windows)]
-fn set_app_id(window: &WebviewWindow, app_id: Option<&str>) {
-    // 지정하지 못해도 창은 그대로 쓴다. 앱과 한 묶음으로 보일 뿐이다.
+fn set_app_id(window: &WebviewWindow, app_id: Option<&str>, relaunch: Option<&Relaunch>) {
+    // 지정하지 못해도 창은 그대로 쓴다. 앱과 한 묶음으로 보이거나 고정한 단추가 앱을 열 뿐이다.
     if let Ok(hwnd) = window.hwnd() {
-        let _ = platform::set_app_id(hwnd, app_id);
+        let _ = platform::set_app_id(hwnd, app_id, relaunch);
     }
 }
 
 #[cfg(not(windows))]
-fn set_app_id(_window: &WebviewWindow, _app_id: Option<&str>) {}
+fn set_app_id(_window: &WebviewWindow, _app_id: Option<&str>, _relaunch: Option<&Relaunch>) {}
 
 /// 창마다 지정한 큰 아이콘의 핸들이다. 바꾸거나 창이 닫힐 때 해제한다.
 #[derive(Default)]
@@ -277,8 +343,11 @@ pub fn forget_icon(app: &AppHandle, label: &str) {
 
 #[cfg(windows)]
 mod platform {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY, WPARAM};
+    use windows::Win32::Storage::EnhancedStorage::{
+        PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
+        PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
+    };
     use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
     use windows::Win32::System::Variant::VT_LPWSTR;
     use windows::Win32::UI::Shell::PropertiesSystem::{
@@ -290,35 +359,86 @@ mod platform {
     };
     use windows::core::HSTRING;
 
-    /// 창의 앱 사용자 모델 ID를 지정한다. `None`이면 지운다.
-    pub fn set_app_id(hwnd: HWND, app_id: Option<&str>) -> windows::core::Result<()> {
-        // SAFETY: hwnd는 살아 있는 창의 핸들이다. 값은 이 함수가 끝날 때까지 유효하고 저장소가 복사해 간다.
+    use super::Relaunch;
+
+    /// 창의 앱 사용자 모델 ID와 고정 실행 정보를 지정한다. `None`이면 지운다.
+    ///
+    /// 고정 실행 명령과 이름은 둘 다 있어야 쓰인다. 아이콘은 없어도 된다. 모두 앱 사용자 모델 ID가 있는 창에서만 쓰인다.
+    pub fn set_app_id(
+        hwnd: HWND,
+        app_id: Option<&str>,
+        relaunch: Option<&Relaunch>,
+    ) -> windows::core::Result<()> {
+        // SAFETY: hwnd는 살아 있는 창의 핸들이다.
+        let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
+        set_text(
+            &store,
+            &PKEY_AppUserModel_RelaunchCommand,
+            relaunch.map(|r| r.command.as_str()),
+        )?;
+        set_text(
+            &store,
+            &PKEY_AppUserModel_RelaunchDisplayNameResource,
+            relaunch.map(|r| r.name),
+        )?;
+        set_text(
+            &store,
+            &PKEY_AppUserModel_RelaunchIconResource,
+            relaunch.and_then(|r| r.icon.as_deref()),
+        )?;
+        set_text(&store, &PKEY_AppUserModel_ID, app_id)?;
+        // SAFETY: 위에서 얻은 저장소다.
+        unsafe { store.Commit() }
+    }
+
+    /// 문자열 속성을 지정한다. `None`이면 지운다.
+    fn set_text(
+        store: &IPropertyStore,
+        key: &PROPERTYKEY,
+        text: Option<&str>,
+    ) -> windows::core::Result<()> {
+        // SAFETY: 값은 이 함수가 끝날 때까지 유효하고 저장소가 복사해 간다.
         unsafe {
-            let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
             // 기본값은 빈 값(VT_EMPTY)이다. 빈 값을 지정하면 속성이 지워진다.
             let mut value = PROPVARIANT::default();
-            if let Some(app_id) = app_id {
-                // 이 속성은 문자열 포인터(VT_LPWSTR)로 지정한다. 문자열은 아래의 PropVariantClear가 해제한다.
-                let text = SHStrDupW(&HSTRING::from(app_id))?;
+            if let Some(text) = text {
+                // 이 속성들은 문자열 포인터(VT_LPWSTR)로 지정한다. 문자열은 아래의 PropVariantClear가 해제한다.
+                let text = SHStrDupW(&HSTRING::from(text))?;
                 let inner = &mut *value.Anonymous.Anonymous;
                 inner.vt = VT_LPWSTR;
                 inner.Anonymous.pwszVal = text;
             }
-            let result = store.SetValue(&PKEY_AppUserModel_ID, &value);
+            let result = store.SetValue(key, &value);
             // 저장소가 값을 복사해 갔다. PROPVARIANT는 스스로 해제하지 않으므로 만든 문자열을 직접 해제한다.
             let _ = PropVariantClear(&mut value);
-            result?;
-            store.Commit()
+            result
         }
     }
 
     /// 창에 지정된 앱 사용자 모델 ID를 읽는다.
     #[cfg(test)]
     pub fn app_id(hwnd: HWND) -> windows::core::Result<Option<String>> {
+        text(hwnd, &PKEY_AppUserModel_ID)
+    }
+
+    /// 창에 지정된 고정 실행 명령, 이름, 아이콘을 읽는다.
+    #[cfg(test)]
+    pub fn relaunch(
+        hwnd: HWND,
+    ) -> windows::core::Result<(Option<String>, Option<String>, Option<String>)> {
+        Ok((
+            text(hwnd, &PKEY_AppUserModel_RelaunchCommand)?,
+            text(hwnd, &PKEY_AppUserModel_RelaunchDisplayNameResource)?,
+            text(hwnd, &PKEY_AppUserModel_RelaunchIconResource)?,
+        ))
+    }
+
+    #[cfg(test)]
+    fn text(hwnd: HWND, key: &PROPERTYKEY) -> windows::core::Result<Option<String>> {
         // SAFETY: hwnd는 살아 있는 창의 핸들이다. 문자열 값일 때만 포인터를 읽는다.
         unsafe {
             let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
-            let value = store.GetValue(&PKEY_AppUserModel_ID)?;
+            let value = store.GetValue(key)?;
             let inner = &*value.Anonymous.Anonymous;
             if inner.vt != VT_LPWSTR || inner.Anonymous.pwszVal.is_null() {
                 return Ok(None);
@@ -541,6 +661,70 @@ mod tests {
         );
     }
 
+    #[test]
+    fn 실행_인자에서_고정한_위젯을_찾는다() {
+        assert_eq!(
+            widget_from_args(["pangnote.exe", "--widget=seneca"]),
+            Some(SENECA_KIND)
+        );
+        assert_eq!(
+            widget_from_args(["pangnote.exe", "--widget=calendar"]),
+            Some(CALENDAR_KIND)
+        );
+        assert_eq!(widget_from_args(["pangnote.exe", "--widget=note"]), None);
+        assert_eq!(widget_from_args(["pangnote.exe", "--autostart"]), None);
+        assert_eq!(widget_from_args(Vec::<String>::new()), None);
+    }
+
+    #[test]
+    fn 위젯만_고정_실행_정보를_만들고_아이콘_파일이_있을_때만_넣는다() {
+        let exe = Path::new(r"C:\Users\사용자\AppData\Local\pangnote\pangnote.exe");
+        assert_eq!(relaunch(NOTE_KIND, exe, None), None);
+
+        let without_icon = relaunch(SENECA_KIND, exe, None).unwrap();
+        assert_eq!(
+            without_icon.command,
+            r#""C:\Users\사용자\AppData\Local\pangnote\pangnote.exe" --widget=seneca"#
+        );
+        assert_eq!(without_icon.name, "pangnote 세네카 계산기");
+        assert_eq!(without_icon.icon, None);
+        // 명령이 여는 위젯과 인자를 읽어 찾는 위젯이 같다.
+        assert_eq!(
+            widget_from_args(without_icon.command.split(' ')),
+            Some(SENECA_KIND)
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("widget-calendar.ico"), b"").unwrap();
+        let calendar = relaunch(CALENDAR_KIND, exe, Some(dir.path())).unwrap();
+        assert_eq!(calendar.name, "pangnote 캘린더");
+        assert_eq!(
+            calendar.icon,
+            Some(format!(
+                "{},0",
+                dir.path().join("widget-calendar.ico").display()
+            ))
+        );
+        // 세네카 아이콘 파일은 없으므로 넣지 않는다.
+        assert_eq!(
+            relaunch(SENECA_KIND, exe, Some(dir.path())).unwrap().icon,
+            None
+        );
+    }
+
+    #[test]
+    fn 설치_파일에_넣는_위젯_아이콘이_있다() {
+        let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+        for kind in [CALENDAR_KIND, SENECA_KIND] {
+            assert!(icons.join(format!("widget-{kind}.ico")).is_file());
+        }
+        let config =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+                .unwrap();
+        assert!(config.contains(r#""icons/widget-calendar.ico": "icons/widget-calendar.ico""#));
+        assert!(config.contains(r#""icons/widget-seneca.ico": "icons/widget-seneca.ico""#));
+    }
+
     #[cfg(windows)]
     mod windows_api {
         use windows::Win32::Foundation::{HWND, WPARAM};
@@ -593,13 +777,41 @@ mod tests {
             let window = HiddenWindow::new();
             assert_eq!(platform::app_id(window.0).unwrap(), None);
 
-            platform::set_app_id(window.0, Some("com.pangnote.desktop.note")).unwrap();
+            platform::set_app_id(window.0, Some("com.pangnote.desktop.note"), None).unwrap();
             assert_eq!(
                 platform::app_id(window.0).unwrap().as_deref(),
                 Some("com.pangnote.desktop.note")
             );
 
-            platform::set_app_id(window.0, None).unwrap();
+            platform::set_app_id(window.0, None, None).unwrap();
+            assert_eq!(platform::app_id(window.0).unwrap(), None);
+        }
+
+        #[test]
+        fn 위젯_창에_고정_실행_정보를_붙이고_지운다() {
+            let window = HiddenWindow::new();
+            let relaunch = super::super::Relaunch {
+                command: r#""C:\앱\pangnote.exe" --widget=seneca"#.into(),
+                name: "pangnote 세네카 계산기",
+                icon: Some(r"C:\앱\icons\widget-seneca.ico,0".into()),
+            };
+            platform::set_app_id(
+                window.0,
+                Some("com.pangnote.desktop.seneca"),
+                Some(&relaunch),
+            )
+            .unwrap();
+            assert_eq!(
+                platform::relaunch(window.0).unwrap(),
+                (
+                    Some(relaunch.command.clone()),
+                    Some(relaunch.name.to_owned()),
+                    relaunch.icon.clone()
+                )
+            );
+
+            platform::set_app_id(window.0, None, None).unwrap();
+            assert_eq!(platform::relaunch(window.0).unwrap(), (None, None, None));
             assert_eq!(platform::app_id(window.0).unwrap(), None);
         }
 

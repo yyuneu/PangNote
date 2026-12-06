@@ -1146,6 +1146,18 @@ pub fn open_note_window_for(
     Ok(())
 }
 
+/// 작업 표시줄에 고정한 위젯 단추로 앱을 실행했을 때 그 위젯을 연다. 앱 시작과 두 번째 실행이 함께 쓴다.
+/// 여는 일은 저장을 기다리므로 따로 실행한다. 열지 못해도 앱은 계속 실행한다.
+pub fn show_widget_later(app: &AppHandle, kind: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = match kind {
+            taskbar::CALENDAR_KIND => show_calendar_widget(&app).await,
+            _ => show_seneca_widget(&app).await,
+        };
+    });
+}
+
 /// 캘린더 위젯을 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다. 명령과 알림 영역의 메뉴가 함께 쓴다.
 /// 사용자가 새로 띄우는 것이므로 기본형으로 시작한다.
 pub async fn show_calendar_widget(app: &AppHandle) -> Result<(), StorageError> {
