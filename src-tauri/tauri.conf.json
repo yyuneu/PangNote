@@ -44,7 +44,8 @@
       "../LICENSE": "LICENSE.txt",
       "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
       "icons/widget-calendar.ico": "icons/widget-calendar.ico",
-      "icons/widget-seneca.ico": "icons/widget-seneca.ico"
+      "icons/widget-seneca.ico": "icons/widget-seneca.ico",
+      "icons/widget-note.ico": "icons/widget-note.ico"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
