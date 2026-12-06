@@ -54,6 +54,15 @@
   import ResizeGrips from "../ui/ResizeGrips.svelte";
   import { revealWhenReady } from "./reveal";
 
+  let {
+    helpOpen,
+    onhelp,
+  }: {
+    /** 사용법 안내가 열려 있으면 이 창의 단축키를 쓰지 않는다. */
+    helpOpen: boolean;
+    onhelp: () => void;
+  } = $props();
+
   /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. 메모 창과 같다. */
   const GEOMETRY_SAVE_DELAY = 600;
   /** 모양을 바꾼 뒤 저장하기까지 기다리는 시간이다. 색을 끄는 동안의 값은 저장하지 않는다. */
@@ -81,6 +90,12 @@
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let panelOpen = $state(false);
+
+  // F1로 사용법 안내를 열면 모양 판을 닫는다. 판이 안내 아래에 남아 Esc를 함께 받지 않게 한다.
+  $effect(() => {
+    if (helpOpen) panelOpen = false;
+  });
+
   const data = new CalendarData();
   /** 달력에서 고른 날짜다. 보이는 달도 이 날짜가 정한다. */
   let selected = $state<DateString>(data.today);
@@ -281,7 +296,7 @@
     if (action === null) return;
     // 위젯에는 편집기가 없어 닫기만 쓴다. 나머지 단축키는 웹뷰의 기본 동작(인쇄, 페이지 저장)이 나오지 않게 막기만 한다.
     event.preventDefault();
-    if (action !== "close-window" || event.repeat || modal) return;
+    if (action !== "close-window" || event.repeat || modal || helpOpen) return;
     void appWindow.close();
   }
 
@@ -354,7 +369,7 @@
 </script>
 
 {#snippet addButton(date: DateString)}
-  <button type="button" class="add-link" onclick={() => openNew(date)}>
+  <button type="button" class="add-link" data-help="cal-add" onclick={() => openNew(date)}>
     <Plus size={15} />
     일정 추가
   </button>
@@ -375,6 +390,7 @@
 -->
 <div
   class="widget"
+  data-help-frame
   class:away={roomy}
   data-type={type}
   style={tokens}
@@ -383,7 +399,7 @@
   use:dragRegion
 >
   <!-- 머리띠는 버튼의 자리만 잡는다. 기본형에서는 달력 카드의 탭이 이 높이까지 올라온다. -->
-  <header class="strip">
+  <header class="strip" data-help-bar="calendar">
     {#if type === "today"}
       <span class="title"><CalendarDays size={20} /> {shortDayLabel(today)}</span>
     {/if}
@@ -391,6 +407,7 @@
       <button
         type="button"
         class="strip-button"
+        data-help="pin"
         bind:this={pinButton}
         aria-label="항상 위에 고정"
         aria-pressed={pinned}
@@ -403,6 +420,7 @@
         <button
           type="button"
           class="strip-button"
+          data-help="widget-more"
           aria-label="위젯 종류와 모양"
           aria-haspopup="dialog"
           aria-expanded={panelOpen}
@@ -416,6 +434,7 @@
             {appearance}
             onchange={changeAppearance}
             onopenmain={() => void run(openMainWindow)}
+            {onhelp}
             onclose={() => (panelOpen = false)}
           />
         {/if}
@@ -448,7 +467,14 @@
         <!-- 시안의 기본형에는 목록 아래의 추가 버튼이 없다. 머리글 끝의 작은 버튼으로 더한다. -->
         <div class="day-head">
           <h2>{listTitle}</h2>
-          <button type="button" class="strip-button" aria-label="일정 추가" title="일정 추가" onclick={() => openNew(selected)}>
+          <button
+            type="button"
+            class="strip-button"
+            data-help="cal-add"
+            aria-label="일정 추가"
+            title="일정 추가"
+            onclick={() => openNew(selected)}
+          >
             <Plus size={16} />
           </button>
         </div>

@@ -50,9 +50,9 @@
   } from "../seneca/appearance";
   import CoverSection from "../seneca/CoverSection.svelte";
   import { formatInput, formatMm, type IssueReason, type PrintMode } from "../seneca/engine";
-  import HelpSheet from "../seneca/HelpSheet.svelte";
   import HistorySheet from "../seneca/HistorySheet.svelte";
   import MemoSheet from "../seneca/MemoSheet.svelte";
+  import MethodSheet from "../seneca/MethodSheet.svelte";
   import NumberField from "../seneca/NumberField.svelte";
   import PaperFields from "../seneca/PaperFields.svelte";
   import PaperManagerSheet from "../seneca/PaperManagerSheet.svelte";
@@ -135,6 +135,15 @@
     })),
   ];
 
+  let {
+    helpOpen,
+    onhelp,
+  }: {
+    /** 사용법 안내가 열려 있으면 이 창의 단축키를 쓰지 않는다. */
+    helpOpen: boolean;
+    onhelp: () => void;
+  } = $props();
+
   const uid = $props.id();
 
   const appWindow = getCurrentWindow();
@@ -150,6 +159,12 @@
   /** 작업 표시줄에 단추가 있는지다. 없으면 최소화한 창을 다시 찾을 곳이 없어 최소화 단추를 두지 않는다. */
   let inTaskbar = $state(true);
   let menuOpen = $state(false);
+
+  // F1로 사용법 안내를 열면 더보기 메뉴를 닫는다. 메뉴가 안내 아래에 남아 Esc를 함께 받지 않게 한다.
+  $effect(() => {
+    if (helpOpen) menuOpen = false;
+  });
+
   let pinButton = $state<HTMLButtonElement | null>(null);
   let error = $state<string | null>(null);
   /** 방금 복사한 것이다. 그 단추의 아이콘을 잠깐 체크로 바꾼다. */
@@ -166,7 +181,7 @@
     | { type: "history" }
     | { type: "presets" }
     | { type: "appearance" }
-    | { type: "help" }
+    | { type: "method" }
     | { type: "memo"; lines: string[] };
   let sheet = $state.raw<SheetState | null>(null);
 
@@ -545,9 +560,9 @@
     if (action === null) return;
     // 편집기가 없는 창이다. 웹뷰의 기본 동작(인쇄, 페이지 저장)이 나오지 않게 막는다.
     event.preventDefault();
-    if (event.repeat || confirm !== null) return;
+    // 사용법 안내(F1)는 모든 창에서 앱이 함께 연다.
+    if (event.repeat || confirm !== null || helpOpen) return;
     if (action === "close-window") void appWindow.close();
-    else if (action === "help") sheet = sheet?.type === "help" ? null : { type: "help" };
     else if (action === "save") void saveHistory();
   }
 
@@ -637,14 +652,15 @@
   바탕화면에 띄워 두는 세네카(책등 두께) 계산기다. 입력을 바꾸면 결과가 바로 바뀌고, 계산하는 동안에는 저장소를 부르지 않는다.
   버튼과 입력 칸이 아닌 곳은 어디든 끌어 창을 옮긴다.
 -->
-<div class="widget" style={tokens} style:opacity={appearance.opacity / 100} use:dragRegion>
-  <header class="bar">
+<div class="widget" data-help-frame style={tokens} style:opacity={appearance.opacity / 100} use:dragRegion>
+  <header class="bar" data-help-bar="seneca">
     <SenecaIcon size={28} />
     <h1>세네카 계산기</h1>
     <div class="tools">
       <button
         type="button"
         class="pn-icon-button"
+        data-help="pin"
         bind:this={pinButton}
         aria-label="항상 위에 고정"
         aria-pressed={pinned}
@@ -658,6 +674,7 @@
           type="button"
           class="pn-icon-button"
           aria-label="더보기"
+          data-help="seneca-more"
           data-sheet-return
           aria-haspopup="menu"
           aria-expanded={menuOpen}
@@ -692,7 +709,15 @@
           >
             <RotateCcw size={16} /> 계산 초기화
           </button>
-          <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "help" })}>
+          <button
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            onclick={() => {
+              menuOpen = false;
+              onhelp();
+            }}
+          >
             <CircleQuestionMark size={16} /> 사용법
           </button>
         </PopoverMenu>
@@ -720,9 +745,10 @@
         <button
           type="button"
           class="pn-icon-button info"
+          data-help="seneca-method"
           aria-label="계산 방법 보기"
           title="계산 방법 보기"
-          onclick={() => (sheet = { type: "help" })}
+          onclick={() => (sheet = { type: "method" })}
         >
           <Info size={15} />
         </button>
@@ -764,7 +790,7 @@
     <section class="block" use:enter={{ index: 1 }}>
       <div class="block-head">
         <span class="sn-label" id="{uid}-paper">{calc.mixed ? "용지 · 내지 1" : "용지"}</span>
-        <span class="basis" id="{uid}-basis" role="group" aria-label="기준 인쇄소" title="기준 인쇄소">
+        <span class="basis" id="{uid}-basis" data-help="seneca-basis" role="group" aria-label="기준 인쇄소" title="기준 인쇄소">
           <SelectMenu
             compact
             options={BASIS_OPTIONS}
@@ -774,7 +800,7 @@
             onchange={setBasis}
           />
         </span>
-        <label class="mixed">
+        <label class="mixed" data-help="seneca-mixed">
           <span class="sn-hint">혼합 내지</span>
           <Toggle checked={calc.mixed} label="혼합 내지" onchange={setMixed} />
         </label>
@@ -1013,8 +1039,8 @@
     />
   {:else if sheet?.type === "appearance"}
     <AppearanceSheet {appearance} onchange={(next) => (appearance = next)} onclose={() => (sheet = null)} />
-  {:else if sheet?.type === "help"}
-    <HelpSheet onclose={() => (sheet = null)} />
+  {:else if sheet?.type === "method"}
+    <MethodSheet onclose={() => (sheet = null)} />
   {:else if sheet?.type === "memo"}
     {@const lines = sheet.lines}
     <MemoSheet {lines} busy={adding} onadd={(noteId) => void addToMemo(noteId, lines)} onclose={() => (sheet = null)} />

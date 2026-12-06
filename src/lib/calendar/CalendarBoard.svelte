@@ -324,7 +324,7 @@
   <div class="panel-legend"><DayLegend /></div>
 
   <!-- 고른 날에 바로 더한다. 할 일은 메모에, 일정은 캘린더에 저장된다. -->
-  <div class="quick">
+  <div class="quick" data-help="cal-quick">
     <Segmented
       options={QUICK_KINDS}
       value={quickKind}
@@ -356,7 +356,7 @@
   <h1><CalendarDays size={18} /> 캘린더</h1>
 
   <div class="bar">
-    <div class="nav">
+    <div class="nav" data-help="cal-nav">
       <button type="button" class="pn-icon-button small" aria-label={`이전 ${stepName}`} onclick={() => step(-1)}>
         <ChevronLeft size={19} />
       </button>
@@ -370,13 +370,17 @@
       </button>
     </div>
     <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>오늘</button>
-    <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
+    <!-- 사용법 안내가 보기 묶음을 가리키도록 감싼다. 묶음의 크기와 자리는 그대로다. -->
+    <div class="views" data-help="cal-views">
+      <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
+    </div>
     <span class="spacer"></span>
     {#if onpopout}
       <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
       <button
         type="button"
         class="widget-button"
+        data-help="cal-widget"
         aria-label="위젯으로 띄우기"
         title="캘린더를 바탕화면에 위젯으로 띄워요"
         onclick={onpopout}
@@ -385,7 +389,7 @@
         <span class="add-label">위젯</span>
       </button>
     {/if}
-    <button type="button" class="add" aria-label="일정 추가" onclick={() => openNew(selected)}>
+    <button type="button" class="add" data-help="cal-add" aria-label="일정 추가" onclick={() => openNew(selected)}>
       <Plus size={17} />
       <span class="add-label">일정 추가</span>
     </button>
@@ -558,6 +562,10 @@
     display: flex;
     align-items: center;
     gap: 2px;
+  }
+
+  .views {
+    display: flex;
   }
 
   .small {

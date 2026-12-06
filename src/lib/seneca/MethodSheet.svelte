@@ -17,7 +17,7 @@
   const [year, month, day] = CATALOG_CHECKED.split("-").map(Number);
 </script>
 
-<Sheet title="사용법" {onclose}>
+<Sheet title="계산 방법" {onclose}>
   <section>
     <h3>세네카(책등 두께)란</h3>
     <p>

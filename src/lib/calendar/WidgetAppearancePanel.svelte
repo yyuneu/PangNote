@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import { onMount } from "svelte";
 
@@ -21,12 +22,14 @@
     appearance,
     onchange,
     onopenmain,
+    onhelp,
     onclose,
   }: {
     appearance: WidgetAppearance;
     /** 값을 바꿀 때마다 부른다. 바로 화면에 입히고 저장은 위젯 창이 맡는다. */
     onchange: (next: WidgetAppearance) => void;
     onopenmain: () => void;
+    onhelp: () => void;
     onclose: () => void;
   } = $props();
 
@@ -212,6 +215,17 @@
   >
     <LayoutList size={16} />
     메모 목록 열기
+  </button>
+  <button
+    type="button"
+    class="item"
+    onclick={() => {
+      onclose();
+      onhelp();
+    }}
+  >
+    <CircleQuestionMark size={16} />
+    사용법
   </button>
 </div>
 
