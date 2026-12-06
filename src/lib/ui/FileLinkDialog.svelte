@@ -22,6 +22,7 @@
   import type { FileLinkAttrs } from "../editor/fileLink";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
+  import { trapFocus } from "./focusTrap";
 
   let {
     mode: initialMode,
@@ -157,6 +158,7 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="file-link-title"
+    use:trapFocus
     in:popIn={{ y: 12, scale: 0.94, duration: 340 }}
     out:popOut={{ scale: 0.96 }}
   >
@@ -523,9 +525,10 @@
     font-weight: 700;
   }
 
+  /* 안내와 오류는 두 줄까지 같은 높이를 차지한다. 오류가 나타나도 아래 칸이 밀리지 않는다. */
   .hint,
   .error {
-    min-height: 18px;
+    min-height: calc(2 * 1.45em);
     margin: 7px 2px 16px;
     font-size: 12.5px;
     line-height: 1.45;
