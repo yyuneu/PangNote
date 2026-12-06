@@ -22,6 +22,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
+  import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { defaultLinkName } from "./editor/linkPath";
@@ -209,7 +210,7 @@
   export function focus(): void {
     if (!editor || !editable) return;
     if (title === "") titleInput.focus();
-    else editor.commands.focus("end");
+    else editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
   }
 
   function scheduleSave(): void {

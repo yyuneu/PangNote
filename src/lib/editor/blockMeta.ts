@@ -110,8 +110,15 @@ export function dueParagraphAtEnd(selection: Selection): number | null {
 export function nextDueArmed(tr: Transaction, previous: number | null): number | null {
   if (tr.docChanged) return null;
   if (!tr.selectionSet) return previous;
+  if (tr.getMeta(KEEP_DUE) === true) return null;
   return dueParagraphAtEnd(tr.selection);
 }
+
+/**
+ * 이 메타를 단 선택 변경은 마감일을 지울 수 있게 하지 않는다. 메모를 열며 커서를 본문 끝에 둘 때 쓴다.
+ * 사용자가 옮긴 커서가 아니므로, 열자마자 누른 Backspace가 마감일을 지우지 않게 한다.
+ */
+export const KEEP_DUE = "pangnoteKeepDue";
 
 function dueArmed(state: EditorState): number | null {
   return (blockMetaKey.getState(state) as number | null | undefined) ?? null;

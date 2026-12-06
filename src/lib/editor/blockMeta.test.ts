@@ -1,6 +1,7 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { KEEP_DUE } from "./blockMeta";
 import { createNoteEditor } from "./createEditor";
 
 interface ParagraphInfo {
@@ -359,6 +360,19 @@ describe("Backspace", () => {
 
     expect(handles("Backspace")).toBe(false);
     expect(paragraphs()[0].due).toBe("2026-12-06");
+  });
+
+  it("메모를 열며 커서를 본문 끝에 두었으면 마감일을 지우지 않는다", () => {
+    setup([paragraph("앞 문단"), paragraph("할 일", { due: "2026-12-06" })]);
+    editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
+
+    expect(handles("Backspace")).toBe(false);
+    expect(paragraphs()[1].due).toBe("2026-12-06");
+
+    // 사용자가 커서를 줄 끝에 옮기면 다시 지울 수 있다
+    placeCursor(1, 3);
+    press("Backspace");
+    expect(paragraphs()[1]).toMatchObject({ text: "할 일", due: null });
   });
 });
 
