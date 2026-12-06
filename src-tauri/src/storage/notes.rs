@@ -179,7 +179,7 @@ pub(super) fn insert_empty(
 }
 
 /// 기준 리비전이 저장된 리비전과 같을 때만 메모를 갱신한다.
-/// 지운 메모는 저장하지 않는다. 마지막 버전 기록이 오래되었으면 새 버전을 남긴다.
+/// 지운 메모는 저장하지 않는다. 마지막 버전 기록이 오래되었으면 덮어쓰기 전의 내용을 버전으로 남긴다.
 pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, StorageError> {
     // 문서에서 파생되는 값은 원본과 같은 트랜잭션에서 저장한다.
     let index = index_doc(&input.doc);
@@ -198,17 +198,11 @@ pub fn save(conn: &mut Connection, input: &SaveNote) -> Result<SaveResult, Stora
         return Err(StorageError::RevisionConflict { current });
     }
 
-    let result = write_content(&tx, &input.id, &input.title, &input.doc, &index)?;
+    // 오랜만에 고치기 시작할 때 그 전까지의 내용이 남는다. 실수로 지우거나 덮어써도 되돌릴 수 있다.
     if versions::is_due(&tx, &input.id)? {
-        versions::record(
-            &tx,
-            &input.id,
-            result.revision,
-            &input.title,
-            &input.doc,
-            &index.preview,
-        )?;
+        versions::record_current(&tx, &input.id)?;
     }
+    let result = write_content(&tx, &input.id, &input.title, &input.doc, &index)?;
 
     tx.commit()?;
     Ok(result)

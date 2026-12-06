@@ -1011,7 +1011,7 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
 }
 
 #[test]
-fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지_않는다() {
+fn 덮어쓰기_전의_내용을_버전으로_남기고_짧은_간격의_저장은_남기지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
     let note = block_on(storage.create_note(None)).unwrap();
@@ -1019,9 +1019,34 @@ fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지
     let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
     save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
 
+    // 막 만든 빈 메모는 남기지 않고, 첫 내용을 덮어쓸 때 그 내용을 남긴다
     let versions = storage.list_note_versions(&note.id).unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].preview, "첫 내용");
+    storage.shutdown();
+}
+
+#[test]
+fn 오래_지나_고치면_고치기_전의_내용을_버전으로_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "어제 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "어제 마지막 내용");
+    // 마지막 버전을 오래전에 남긴 것으로 바꾼다
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE note_versions SET created_at = '2000-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+
+    save_text(&storage, &note.id, r2, "제목", "실수로 덮어쓴 내용");
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].preview, "어제 마지막 내용");
+    assert_eq!(versions[0].revision, r2);
     storage.shutdown();
 }
 
