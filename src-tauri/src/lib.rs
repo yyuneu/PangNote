@@ -4,6 +4,7 @@ mod bench;
 mod commands;
 mod fonts;
 mod links;
+mod shortcut;
 pub mod storage;
 mod taskbar;
 mod tray;
@@ -92,6 +93,7 @@ macro_rules! app_commands {
             commands::get_taskbar_policy,
             commands::set_taskbar_policy,
             commands::set_taskbar_icon,
+            commands::set_app_shortcut_icon,
             commands::list_calendar,
             commands::get_event,
             commands::create_event,
@@ -106,13 +108,18 @@ macro_rules! app_commands {
 pub fn run() {
     // PC를 켤 때 Windows가 실행한 경우다. 바탕화면에 띄워 둔 메모 창만 다시 연다.
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+    // 작업 표시줄에 고정한 위젯 단추로 실행한 경우다. 메모 관리 창 대신 그 위젯을 연다.
+    let launched_widget = taskbar::widget_from_args(std::env::args());
 
     let builder = tauri::Builder::default()
         // 앱은 하나만 실행한다. 두 프로세스가 같은 DB에 쓰지 않게 하기 위함이다.
         // 다른 초기화보다 먼저 등록해야 두 번째 실행이 DB를 열기 전에 끝난다.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // 이미 실행 중일 때 사용자가 앱을 다시 실행하면 메모 관리 창을 보여 준다.
-            if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
+            // 고정한 위젯 단추로 실행했으면 그 위젯을 보여 준다.
+            if let Some(kind) = taskbar::widget_from_args(&args) {
+                commands::show_widget_later(app, kind);
+            } else if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
                 let _ = commands::show_main_window(app);
             }
         }))
@@ -172,7 +179,9 @@ pub fn run() {
                             && commands::open_seneca_widget_for(app.handle(), &state).is_ok()
                     });
 
-            if !autostarted {
+            if let Some(kind) = launched_widget {
+                commands::show_widget_later(app.handle(), kind);
+            } else if !autostarted {
                 commands::show_main_window(app.handle())?;
             } else if restored == 0 && !widget_restored && !seneca_restored {
                 // 띄워 둔 메모와 위젯이 없으면 보여 줄 창이 없으므로 종료한다.

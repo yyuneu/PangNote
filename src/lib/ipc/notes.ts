@@ -363,6 +363,21 @@ export function setTaskbarIcon(rid: number): Promise<void> {
   return invoke<void>("set_taskbar_icon", { icon: rid });
 }
 
+/** 바로가기 종류마다 `Image.new`로 만든 크기별 정사각형 그림의 식별자다. `null`이면 기본 아이콘을 쓴다. */
+export interface ShortcutIcons {
+  main: number[] | null;
+  calendar: number[] | null;
+  seneca: number[] | null;
+}
+
+/**
+ * 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 바꾼다. 설치한 앱의 창 단추와 작업 표시줄에 고정한 단추가
+ * 이 아이콘을 쓴다. 기본 아이콘은 메인 앱이 실행 파일의 아이콘, 위젯이 설치 폴더의 위젯 아이콘이다.
+ */
+export function setAppShortcutIcon(icons: ShortcutIcons): Promise<void> {
+  return invoke<void>("set_app_shortcut_icon", { icons });
+}
+
 /** 독립 창으로 열려 있는 메모의 식별자를 조회한다. */
 export function listNoteWindows(): Promise<string[]> {
   return invoke<string[]>("list_note_windows");

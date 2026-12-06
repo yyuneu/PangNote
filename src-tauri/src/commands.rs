@@ -1,5 +1,6 @@
 //! 프론트엔드에서 호출하는 Tauri Command다. 입력을 저장소 모듈과 창 관리 함수에 전달한다.
 
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,7 @@ use tauri::{
 };
 
 use crate::autostart;
+use crate::shortcut;
 use crate::storage::{
     BackupInfo, CALENDAR_WIDGET, CalendarItem, CustomPaper, CustomPaperInput, DeletedNotes, Event,
     EventInput, Folder, HistoryEntry, HistoryInput, KEEP_DELETED_DAYS, ListFilter, Note,
@@ -752,6 +754,95 @@ pub fn set_taskbar_icon(
         .map_err(StorageError::Other)
 }
 
+/// 바로가기 종류마다 테마 색으로 그린 크기별 아이콘이다. 없으면 기본 아이콘을 쓴다.
+#[derive(serde::Deserialize)]
+pub struct ShortcutIcons {
+    main: Option<Vec<tauri::image::JsImage>>,
+    calendar: Option<Vec<tauri::image::JsImage>>,
+    seneca: Option<Vec<tauri::image::JsImage>>,
+}
+
+/// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
+fn shortcut_images(
+    resources: &tauri::ResourceTable,
+    icons: Option<Vec<tauri::image::JsImage>>,
+) -> Result<Option<Vec<shortcut::IconImage>>, StorageError> {
+    let Some(icons) = icons else {
+        return Ok(None);
+    };
+    let mut images = Vec::with_capacity(icons.len());
+    for icon in icons {
+        let image = icon.into_img(resources).map_err(window_error)?;
+        if image.width() != image.height() {
+            return Err(StorageError::Other("아이콘은 정사각형이어야 해요.".into()));
+        }
+        images.push(shortcut::IconImage {
+            size: image.width(),
+            rgba: image.rgba().to_vec(),
+        });
+    }
+    Ok(Some(images))
+}
+
+/// 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 테마 색으로 바꾼다. 그림이 없는 종류는 기본 아이콘으로
+/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯은 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창 단추와
+/// 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+#[tauri::command]
+pub async fn set_app_shortcut_icon(
+    app: AppHandle,
+    webview: tauri::Webview,
+    storage: State<'_, Storage>,
+    icons: ShortcutIcons,
+) -> Result<(), StorageError> {
+    // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
+    let resource_icons = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| taskbar::plain_path(&dir).join("icons"));
+    let widget = |kind: &str, images| shortcut::Target {
+        arguments: format!("{}{kind}", taskbar::WIDGET_ARG_PREFIX),
+        default_icon: resource_icons
+            .as_ref()
+            .map(|dir| dir.join(format!("widget-{kind}.ico")))
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        images,
+    };
+    let targets = {
+        let resources = webview.resources_table();
+        [
+            shortcut::Target {
+                arguments: String::new(),
+                default_icon: String::new(),
+                images: shortcut_images(&resources, icons.main)?,
+            },
+            widget(
+                taskbar::CALENDAR_KIND,
+                shortcut_images(&resources, icons.calendar)?,
+            ),
+            widget(
+                taskbar::SENECA_KIND,
+                shortcut_images(&resources, icons.seneca)?,
+            ),
+        ]
+    };
+    let data_dir = storage
+        .backup_dir()
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| StorageError::Other("데이터 폴더를 찾지 못했어요.".into()))?;
+    let exe = std::env::current_exe().map_err(|error| StorageError::Other(error.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        shortcut::apply(&data_dir, &exe, &targets, &shortcut::link_dirs())
+    })
+    .await
+    .map_err(|error| StorageError::Other(error.to_string()))?
+    .map(|_| ())
+    .map_err(StorageError::Other)
+}
+
 /// 메모를 독립 창으로 연다. 이미 열려 있으면 그 창을 앞으로 가져온다.
 #[tauri::command]
 pub async fn open_note_window(
@@ -1144,6 +1235,18 @@ pub fn open_note_window_for(
     place(&window, state.and_then(|state| state.geometry))?;
     reveal_later(window);
     Ok(())
+}
+
+/// 작업 표시줄에 고정한 위젯 단추로 앱을 실행했을 때 그 위젯을 연다. 앱 시작과 두 번째 실행이 함께 쓴다.
+/// 여는 일은 저장을 기다리므로 따로 실행한다. 열지 못해도 앱은 계속 실행한다.
+pub fn show_widget_later(app: &AppHandle, kind: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = match kind {
+            taskbar::CALENDAR_KIND => show_calendar_widget(&app).await,
+            _ => show_seneca_widget(&app).await,
+        };
+    });
 }
 
 /// 캘린더 위젯을 열고, 앱을 다시 실행했을 때 다시 열도록 기록한다. 명령과 알림 영역의 메뉴가 함께 쓴다.

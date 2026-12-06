@@ -12,7 +12,7 @@ import { Image } from "@tauri-apps/api/image";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
+import { setAppShortcutIcon, setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
 import {
   ART_SIZE,
   artKey,
@@ -106,6 +106,48 @@ async function applyWindow(
   await apply("small", smallArt, smallSize, (image) => window_.setIcon(image));
 }
 
+/** 바로가기 아이콘 파일에 넣는 크기다. Windows가 배율과 보기 방식에 맞는 크기를 골라 쓴다. */
+const SHORTCUT_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
+
+/** 바로가기마다 쓸 그림이다. `null`이면 기본 아이콘을 쓴다. */
+interface ShortcutArt {
+  main: IconLayer[] | null;
+  calendar: IconLayer[] | null;
+  seneca: IconLayer[] | null;
+}
+
+/**
+ * 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 바꾼다. 설치한 앱은 창 단추와 고정한 단추에 창의 아이콘이 아닌
+ * 같은 앱 사용자 모델 ID를 가진 바로가기의 아이콘을 쓴다.
+ */
+async function applyShortcut(art: ShortcutArt): Promise<void> {
+  const key = JSON.stringify(art);
+  if (applied.get("shortcut") === key) return;
+  const images: Image[] = [];
+  const draw = async (layers: IconLayer[] | null): Promise<number[] | null> => {
+    if (!layers) return null;
+    const rids: number[] = [];
+    for (const size of SHORTCUT_SIZES) {
+      const data = drawArt(layers, size);
+      const image = await Image.new(new Uint8Array(data.data.buffer), data.width, data.height);
+      images.push(image);
+      rids.push(image.rid);
+    }
+    return rids;
+  };
+  try {
+    await setAppShortcutIcon({
+      main: await draw(art.main),
+      calendar: await draw(art.calendar),
+      seneca: await draw(art.seneca),
+    });
+    applied.set("shortcut", key);
+  } finally {
+    // 받은 쪽이 픽셀을 복사해 가므로 넘긴 그림은 남겨 두지 않는다.
+    await Promise.all(images.map((image) => image.close().catch(() => {})));
+  }
+}
+
 /** 메모 창의 색이다. 메모 창이 정하고, 테마가 바뀌면 그 색으로 다시 그린다. */
 let stickyColor: NoteColor | null = null;
 /** 캘린더 위젯 창의 라벨이다. */
@@ -195,6 +237,14 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     const tray = await TrayIcon.getById("main");
     const trayColor = theme.app ? appTokens(theme.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
+    // 설정을 읽기 전에는 연동 여부를 모르므로 바로가기를 건드리지 않는다.
+    if (policy) {
+      await applyShortcut(
+        theme.app
+          ? { main: art, calendar: calendarArt(theme), seneca: senecaArt(theme) }
+          : { main: null, calendar: null, seneca: null },
+      ).catch(() => {});
+    }
   } else if (label === CALENDAR_WINDOW) {
     await applyWindow(calendarArt(theme), small, calendarTaskbarArt(policy, settings), big);
   } else if (label === SENECA_WINDOW) {

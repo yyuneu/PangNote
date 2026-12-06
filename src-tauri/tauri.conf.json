@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "pangnote",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "com.pangnote.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -42,13 +42,16 @@
     "shortDescription": "Windows용 로컬 메모와 할 일",
     "resources": {
       "../LICENSE": "LICENSE.txt",
-      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "icons/widget-calendar.ico": "icons/widget-calendar.ico",
+      "icons/widget-seneca.ico": "icons/widget-seneca.ico"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh",
         "languages": ["Korean", "English"],
         "displayLanguageSelector": false,
         "customLanguageFiles": {
