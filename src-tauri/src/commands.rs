@@ -61,7 +61,8 @@ const BROWSER_KEYS: bool = cfg!(debug_assertions);
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
-const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (230.0, 250.0);
+/// 좁은 기본형과 미니형에서도 달력의 여섯째 주가 잘리지 않는 크기다.
+const CALENDAR_WINDOW_MIN_SIZE: (f64, f64) = (230.0, 290.0);
 const SENECA_WINDOW_SIZE: (f64, f64) = (440.0, 760.0);
 const SENECA_WINDOW_MIN_SIZE: (f64, f64) = (360.0, 420.0);
 /// 위젯 창의 크기를 화면에서 정할 때 받아들이는 가장 큰 값이다.
