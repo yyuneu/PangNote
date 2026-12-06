@@ -557,15 +557,25 @@
   }
 
   /** 버전으로 되돌린다. 저장소가 지금 내용을 버전으로 남긴 뒤 바꾸므로 편집기를 새로 불러온다. */
+  /**
+   * 버전으로 되돌린다. 저장하지 못했거나 되돌리지 못한 사유는 던져서 버전 기록 창이 보이게 한다.
+   * 창 뒤의 오류 줄에 쓰면 창에 가려 보이지 않는다.
+   */
   async function restoreVersion(versionId: number): Promise<void> {
-    if (currentId === null) return;
+    if (currentId === null || busy) return;
     const id = currentId;
-    await afterFlush(async () => {
+    busy = true;
+    error = null;
+    try {
+      if (!(await flushCurrent())) throw new Error(UNSAVED_MESSAGE);
       await restoreNoteVersion(id, versionId);
       versionsOpen = false;
       editorEpoch += 1;
-      await refresh(true);
-    });
+    } finally {
+      busy = false;
+    }
+    // 되돌린 뒤에는 창이 닫혀 있으므로 목록을 읽지 못한 사유는 메인 창에 보인다.
+    await refresh(true).catch(report);
   }
 
   async function openSettings(): Promise<void> {

@@ -172,7 +172,9 @@ export function isNotFound(error: unknown): boolean {
 
 /** 사용자에게 표시할 오류 문구를 만든다. */
 export function describeError(error: unknown): string {
-  return isStorageError(error) ? error.message : String(error);
+  if (isStorageError(error)) return error.message;
+  // 화면에서 만든 오류는 "Error: " 없이 문구만 보인다.
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다. */
