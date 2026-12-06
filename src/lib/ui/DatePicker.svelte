@@ -167,7 +167,7 @@
 
 <!-- 키보드 조작은 달력 안의 날짜 버튼이 받는다. 여기서는 Esc만 처리한다. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="picker" onkeydown={onKeydown}>
+<div class="picker pn-soft" onkeydown={onKeydown}>
   <div class="mascot" aria-hidden="true"><DatePickerMascot /></div>
 
   <!-- 고른 날짜와 오늘부터 남은 날이다. 날짜를 고를 때마다 바뀐다. -->
@@ -252,16 +252,16 @@
   </div>
 
   <footer>
-    <button type="button" class="action soft" onclick={() => select(today)}>
+    <button type="button" class="pn-soft-button tint today-button" onclick={() => select(today)}>
       <CircleDot size={16} strokeWidth={2.2} />
       오늘
     </button>
     <div class="actions">
       {#if value !== null && onclear}
-        <button type="button" class="action danger" onclick={onclear}>삭제</button>
+        <button type="button" class="pn-soft-button danger" onclick={onclear}>삭제</button>
       {/if}
-      <button type="button" class="action neutral" onclick={oncancel}>취소</button>
-      <button type="button" class="action primary" disabled={selected === null} onclick={apply}>
+      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
+      <button type="button" class="pn-soft-button primary" disabled={selected === null} onclick={apply}>
         <Check size={17} strokeWidth={2.6} />
         적용
       </button>
@@ -271,30 +271,21 @@
 
 <style>
   /* 시안(포근한 파스텔 메모 날짜 선택기)의 배치와 비율이다. 색은 모두 테마의 변수에서 만든다.
+     공용 색(--pn-soft-*)은 app.css의 .pn-soft에 있고, 날짜 선택기에만 쓰는 색은 여기에 둔다.
      창이 좁으면 감싸는 쪽이 --picker-zoom으로 모양을 그대로 둔 채 줄인다. */
   .picker {
-    --dp-card: color-mix(in srgb, var(--pn-surface) 80%, var(--pn-accent-soft));
-    --dp-tint: color-mix(in srgb, var(--pn-accent-soft) 72%, var(--pn-surface));
     --dp-nav: color-mix(in srgb, var(--pn-accent-soft) 56%, var(--pn-surface));
     --dp-panel: color-mix(in srgb, var(--pn-accent-soft) 40%, var(--pn-surface));
-    --dp-cell: var(--dp-card);
-    --dp-cell-hover: color-mix(in srgb, var(--pn-accent-soft) 80%, var(--pn-surface));
-    --dp-badge: color-mix(in srgb, var(--pn-accent) 32%, var(--pn-surface));
     --dp-halo: color-mix(in srgb, var(--pn-accent) 24%, var(--pn-surface));
-    --dp-neutral: color-mix(in srgb, var(--pn-text) 6%, var(--pn-surface));
-    --dp-ink: color-mix(in srgb, var(--pn-text) 72%, var(--pn-accent-text));
-    --dp-divider: color-mix(in srgb, var(--pn-border) 80%, var(--pn-surface));
 
     position: relative;
     box-sizing: border-box;
     width: 370px;
     padding: 13px 13px 18px;
-    border: 1px solid color-mix(in srgb, var(--pn-border) 55%, transparent);
+    border: 1px solid var(--pn-soft-edge);
     border-radius: 24px;
-    background: var(--dp-card);
-    box-shadow:
-      0 20px 48px color-mix(in srgb, var(--pn-accent) 20%, transparent),
-      0 2px 8px color-mix(in srgb, var(--pn-accent) 10%, transparent);
+    background: var(--pn-soft-card);
+    box-shadow: var(--pn-soft-shadow);
     color: var(--pn-text);
     font-family: var(--pn-font);
     zoom: var(--picker-zoom, 1);
@@ -317,7 +308,7 @@
     margin: 0 0 0 9px;
     padding: 0 4px 0 11px;
     border-radius: 999px;
-    background: var(--dp-tint);
+    background: var(--pn-soft-tint);
     color: var(--pn-accent-text);
     font-size: 12.5px;
     font-weight: 600;
@@ -352,8 +343,8 @@
     height: 19px;
     padding: 0 7px;
     border-radius: 999px;
-    background: var(--dp-badge);
-    color: var(--dp-ink);
+    background: var(--pn-soft-badge);
+    color: var(--pn-soft-ink);
     font-size: 12px;
     font-weight: 700;
   }
@@ -374,7 +365,7 @@
 
   .month {
     margin: 0;
-    color: var(--dp-ink);
+    color: var(--pn-soft-ink);
     font-size: 21px;
     font-weight: 800;
     letter-spacing: -0.02em;
@@ -408,7 +399,7 @@
   }
 
   .nav-button:hover {
-    background: var(--dp-cell-hover);
+    background: var(--pn-soft-hover);
     color: var(--pn-accent-text);
   }
 
@@ -440,7 +431,7 @@
     margin: 0 -6px;
     padding: 0 6px;
     border-radius: 13px 13px 0 0;
-    background: var(--dp-tint);
+    background: var(--pn-soft-tint);
   }
 
   .weekdays span {
@@ -475,7 +466,7 @@
     padding: 0;
     border: 0;
     border-radius: 9px;
-    background: var(--dp-cell);
+    background: var(--pn-soft-card);
     color: var(--pn-text);
     font: inherit;
     font-size: 15px;
@@ -493,7 +484,7 @@
   }
 
   .day:hover {
-    background: var(--dp-cell-hover);
+    background: var(--pn-soft-hover);
   }
 
   .day:hover .num {
@@ -505,7 +496,7 @@
   }
 
   .day.outside {
-    background: color-mix(in srgb, var(--dp-cell) 55%, transparent);
+    background: color-mix(in srgb, var(--pn-soft-card) 55%, transparent);
     color: var(--pn-text-secondary);
   }
 
@@ -600,7 +591,7 @@
     gap: 8px;
     margin-top: 11px;
     padding-top: 11.5px;
-    border-top: 1px solid var(--dp-divider);
+    border-top: 1px solid var(--pn-soft-divider);
   }
 
   .actions {
@@ -608,78 +599,8 @@
     gap: 6px;
   }
 
-  .action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 32px;
-    padding: 0 15px;
-    border: 0;
-    border-radius: 12px;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      background-color 200ms var(--pn-ease-soft),
-      scale 300ms var(--pn-ease-spring);
-  }
-
-  .action:hover:not(:disabled) {
-    scale: 1.04;
-  }
-
-  .action:active:not(:disabled) {
-    scale: 0.95;
-  }
-
-  .action:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .action.soft {
+  /* 단추의 모양은 app.css의 .pn-soft-button이다. 오늘 단추만 아이콘 쪽 여백을 줄인다. */
+  .today-button {
     padding: 0 14px 0 11px;
-    background: var(--dp-tint);
-    color: var(--pn-accent-text);
-  }
-
-  .action.soft > :global(svg) {
-    color: var(--pn-accent);
-  }
-
-  .action.soft:hover {
-    background: var(--dp-cell-hover);
-  }
-
-  .action.danger {
-    background: var(--pn-danger-soft);
-    color: var(--pn-danger);
-  }
-
-  .action.danger:hover {
-    background: color-mix(in srgb, var(--pn-danger) 14%, var(--pn-surface));
-  }
-
-  .action.neutral {
-    background: var(--dp-neutral);
-    color: var(--pn-text-subtle);
-  }
-
-  .action.neutral:hover {
-    background: color-mix(in srgb, var(--pn-text) 10%, var(--pn-surface));
-  }
-
-  .action.primary {
-    gap: 8px;
-    padding: 0 18px 0 15px;
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--pn-accent) 88%, var(--pn-surface)),
-      var(--pn-accent)
-    );
-    color: var(--pn-on-accent);
   }
 </style>

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import Network from "@lucide/svelte/icons/network";
@@ -152,7 +153,7 @@
 
 <div class="backdrop" in:fadeSoft={{ duration: 180 }} out:fadeSoft>
   <div
-    class="dialog"
+    class="dialog pn-soft"
     role="dialog"
     aria-modal="true"
     aria-labelledby="file-link-title"
@@ -160,10 +161,10 @@
     out:popOut={{ scale: 0.96 }}
   >
     <header class="head">
-      <FolderIcon size={20} />
+      <span class="head-icon" aria-hidden="true"><FolderIcon size={18} strokeWidth={2.2} /></span>
       <h2 id="file-link-title">{editing ? "파일/폴더 링크 수정" : "파일/폴더 링크 추가"}</h2>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={oncancel}>
-        <X size={18} />
+      <button type="button" class="close" aria-label="닫기" onclick={oncancel}>
+        <X size={17} strokeWidth={2.2} />
       </button>
     </header>
 
@@ -210,7 +211,7 @@
         {#if canBrowse}
           <button
             type="button"
-            class="pn-button browse"
+            class="pn-soft-button tint browse"
             disabled={browsing}
             in:popIn={{ y: 0, scale: 0.9, duration: 260 }}
             onclick={browse}
@@ -243,8 +244,11 @@
     </div>
 
     <footer class="foot">
-      <button type="button" class="pn-button" onclick={oncancel}>취소</button>
-      <button type="button" class="pn-button-primary submit" onclick={submit}>{editing ? "저장" : "추가"}</button>
+      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
+      <button type="button" class="pn-soft-button primary" onclick={submit}>
+        <Check size={17} strokeWidth={2.6} />
+        {editing ? "저장" : "추가"}
+      </button>
     </footer>
   </div>
 </div>
@@ -260,15 +264,19 @@
     background: var(--pn-scrim);
   }
 
+  /* 날짜 선택기와 같은 결의 카드다. 색은 app.css의 .pn-soft에서 온다. */
   .dialog {
     display: flex;
     flex-direction: column;
-    width: min(460px, 100%);
+    box-sizing: border-box;
+    width: min(440px, 100%);
     max-height: 100%;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-lg);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-lg);
+    border: 1px solid var(--pn-soft-edge);
+    border-radius: 24px;
+    background: var(--pn-soft-card);
+    box-shadow: var(--pn-soft-shadow);
+    color: var(--pn-text);
+    font-family: var(--pn-font);
     overflow: auto;
   }
 
@@ -276,45 +284,92 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 16px 14px 14px 20px;
-    border-bottom: 1px solid var(--pn-border);
+    padding: 18px 16px 6px 20px;
+  }
+
+  .head-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: var(--pn-soft-tint);
     color: var(--pn-accent-strong);
   }
 
   h2 {
     margin: 0;
-    color: var(--pn-text);
-    font-size: 16.5px;
-    font-weight: 700;
+    color: var(--pn-soft-ink);
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
   }
 
+  /* 날짜 선택기의 달 넘김 단추와 같은 모양이다. */
   .close {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
     margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--pn-accent-soft) 56%, var(--pn-surface));
+    color: var(--pn-text-subtle);
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
+  }
+
+  .close > :global(svg) {
+    transition: scale 300ms var(--pn-ease-spring);
+  }
+
+  .close:hover {
+    background: var(--pn-soft-hover);
+    color: var(--pn-accent-text);
+  }
+
+  .close:hover > :global(svg) {
+    scale: 1.12;
+  }
+
+  .close:active > :global(svg) {
+    scale: 0.86;
+  }
+
+  .close:focus-visible {
+    outline: 2px solid var(--pn-accent);
+    outline-offset: 2px;
   }
 
   .body {
-    padding: 16px 20px 6px;
+    padding: 14px 20px 16px;
   }
 
-  /* 탭: 고른 탭으로 메모 색의 옅은 바탕이 미끄러지듯 옮겨 간다. */
+  /* 탭: 날짜 선택기의 요일 띠 같은 옅은 띠 위에서 고른 탭으로 카드 색 조각이 미끄러진다. */
   .tabs {
     position: relative;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 2px;
     margin-bottom: 16px;
-    padding: 3px;
-    border: 1px solid var(--pn-border);
-    border-radius: 12px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--pn-soft-tint);
   }
 
   .indicator {
     position: absolute;
-    top: 3px;
+    top: 4px;
     left: 0;
-    height: calc(100% - 6px);
-    border-radius: 9px;
-    background: var(--pn-accent-soft);
+    height: calc(100% - 8px);
+    border-radius: 10px;
+    background: var(--pn-surface);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--pn-accent) 16%, transparent);
     opacity: 0;
     pointer-events: none;
     transition: opacity 240ms var(--pn-ease-soft);
@@ -323,21 +378,27 @@
   .tab {
     position: relative;
     z-index: 1;
-    height: 36px;
+    height: 34px;
     padding: 0 6px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 10px;
     background: transparent;
     color: var(--pn-text-subtle);
     font: inherit;
     font-size: 13.5px;
+    font-weight: 600;
     cursor: pointer;
     transition: color 200ms var(--pn-ease-soft);
   }
 
   .tab[aria-selected="true"] {
     color: var(--pn-accent-text);
-    font-weight: 600;
+    font-weight: 700;
+  }
+
+  .tab:focus-visible {
+    outline: 2px solid var(--pn-accent);
+    outline-offset: 1px;
   }
 
   .tab-content {
@@ -357,9 +418,10 @@
 
   .field-label {
     display: block;
-    margin: 0 0 6px;
+    margin: 0 0 7px 2px;
+    color: var(--pn-soft-ink);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .path-row {
@@ -367,6 +429,7 @@
     gap: 8px;
   }
 
+  /* 입력 칸은 날짜 칸처럼 테두리가 옅은 둥근 칸이다. 포커스는 고른 날짜의 둘레처럼 옅은 테를 두른다. */
   .input {
     position: relative;
     display: flex;
@@ -376,21 +439,22 @@
     min-width: 0;
     height: 40px;
     padding: 0 12px;
-    border: 1px solid var(--pn-border);
-    border-radius: 10px;
+    border: 1px solid var(--pn-soft-divider);
+    border-radius: 12px;
     background: var(--pn-surface);
     transition:
       border-color 200ms var(--pn-ease-soft),
-      box-shadow 200ms var(--pn-ease-soft);
+      box-shadow 240ms var(--pn-ease-soft);
   }
 
   .input:focus-within {
-    border-color: var(--pn-accent);
-    box-shadow: 0 0 0 3px var(--pn-accent-soft);
+    border-color: var(--pn-accent-line);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--pn-accent) 22%, var(--pn-surface));
   }
 
   .input.invalid {
     border-color: var(--pn-danger);
+    box-shadow: 0 0 0 4px var(--pn-danger-soft);
   }
 
   .input input {
@@ -400,8 +464,13 @@
     border: 0;
     outline: 0;
     background: transparent;
+    color: var(--pn-text);
     font: inherit;
     font-size: 14px;
+  }
+
+  .input input::placeholder {
+    color: var(--pn-text-secondary);
   }
 
   .kind-icon {
@@ -429,24 +498,35 @@
     flex: none;
     height: 40px;
     padding: 0 14px;
+    font-size: 13.5px;
   }
 
+  /* 글자 수는 날짜 선택기의 D-day처럼 알약에 담는다. */
   .counter {
     flex: none;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--pn-soft-tint);
     color: var(--pn-text-subtle);
-    font-size: 12.5px;
-    transition: color 200ms var(--pn-ease-soft);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
   }
 
   .counter.full {
-    color: var(--pn-accent-text);
-    font-weight: 600;
+    background: var(--pn-soft-badge);
+    color: var(--pn-soft-ink);
+    font-weight: 700;
   }
 
   .hint,
   .error {
     min-height: 18px;
-    margin: 6px 2px 16px;
+    margin: 7px 2px 16px;
     font-size: 12.5px;
     line-height: 1.45;
     text-wrap: pretty;
@@ -460,17 +540,18 @@
     color: var(--pn-danger);
   }
 
+  /* 날짜 선택기의 아래 단추 줄과 같다. 옅은 선 아래에 취소와 주 동작을 둔다. */
   .foot {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    padding: 14px 20px 18px;
+    gap: 6px;
+    margin: 0 20px;
+    padding: 12px 0 18px;
+    border-top: 1px solid var(--pn-soft-divider);
   }
 
-  .foot .pn-button,
-  .submit {
-    min-width: 92px;
-    height: 38px;
-    padding: 0 18px;
+  .foot .pn-soft-button {
+    min-width: 84px;
+    height: 34px;
   }
 </style>

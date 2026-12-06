@@ -267,6 +267,100 @@ input {
   white-space: nowrap;
 }
 
+/* 날짜 선택기의 결을 따르는 부드러운 면이다. 날짜 선택기, 링크 메뉴, 링크 대화 상자가 같이 쓴다.
+   색은 테마의 변수에서 섞어 만들므로 메모 색, 앱 색, 어두운 바탕을 따라간다.
+   이 클래스를 단 요소의 테마 변수로 계산되므로 메모 색이 정해진 요소(또는 그 안)에 단다. */
+.pn-soft {
+  --pn-soft-card: color-mix(in srgb, var(--pn-surface) 80%, var(--pn-accent-soft));
+  --pn-soft-tint: color-mix(in srgb, var(--pn-accent-soft) 72%, var(--pn-surface));
+  --pn-soft-hover: color-mix(in srgb, var(--pn-accent-soft) 80%, var(--pn-surface));
+  --pn-soft-badge: color-mix(in srgb, var(--pn-accent) 32%, var(--pn-surface));
+  --pn-soft-neutral: color-mix(in srgb, var(--pn-text) 6%, var(--pn-surface));
+  --pn-soft-ink: color-mix(in srgb, var(--pn-text) 72%, var(--pn-accent-text));
+  --pn-soft-divider: color-mix(in srgb, var(--pn-border) 80%, var(--pn-surface));
+  --pn-soft-edge: color-mix(in srgb, var(--pn-border) 55%, transparent);
+  --pn-soft-shadow:
+    0 20px 48px color-mix(in srgb, var(--pn-accent) 20%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pn-accent) 10%, transparent);
+}
+
+/* 부드러운 면 위의 단추다. 테두리 없이 옅은 바탕만 있고, 올리면 살짝 커지고 누르면 줄어든다.
+   tint는 강조색 계열, neutral은 무채색, danger는 삭제, primary는 주 동작이다. */
+.pn-soft-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 200ms var(--pn-ease-soft),
+    scale 300ms var(--pn-ease-spring);
+}
+
+.pn-soft-button:hover:not(:disabled) {
+  scale: 1.04;
+}
+
+.pn-soft-button:active:not(:disabled) {
+  scale: 0.95;
+}
+
+.pn-soft-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pn-soft-button:focus-visible {
+  outline: 2px solid var(--pn-accent);
+  outline-offset: 2px;
+}
+
+.pn-soft-button.tint {
+  background: var(--pn-soft-tint);
+  color: var(--pn-accent-text);
+}
+
+.pn-soft-button.tint > svg {
+  color: var(--pn-accent);
+}
+
+.pn-soft-button.tint:hover:not(:disabled) {
+  background: var(--pn-soft-hover);
+}
+
+.pn-soft-button.danger {
+  background: var(--pn-danger-soft);
+  color: var(--pn-danger);
+}
+
+.pn-soft-button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pn-danger) 14%, var(--pn-surface));
+}
+
+.pn-soft-button.neutral {
+  background: var(--pn-soft-neutral);
+  color: var(--pn-text-subtle);
+}
+
+.pn-soft-button.neutral:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pn-text) 10%, var(--pn-surface));
+}
+
+.pn-soft-button.primary {
+  gap: 8px;
+  padding: 0 18px 0 15px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pn-accent) 88%, var(--pn-surface)), var(--pn-accent));
+  color: var(--pn-on-accent);
+}
+
 /* 등장 애니메이션이다. fill-mode는 backwards로 쓴다. both는 끝난 뒤에도 transform·filter가 남아 자식의 위치와 잘림이 틀어진다. */
 @keyframes pop-pill {
   from {
