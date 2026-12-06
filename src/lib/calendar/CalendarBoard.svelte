@@ -1009,9 +1009,10 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
+  /* 가장 좁을 때도 아래의 더하기 줄에서 "Todo 더하기"가 잘리지 않는 폭이다. */
   [data-layout="side"] aside.panel {
     flex: none;
-    width: clamp(240px, 30%, 300px);
+    width: clamp(256px, 30%, 300px);
   }
 
   .panel-head {
