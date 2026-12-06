@@ -195,12 +195,12 @@
           repeat: null,
         });
       }
-      data.actionError = null;
+      data.showActionError(null);
       data.scheduleReload();
     } catch (cause) {
       // 더하지 못했으면 글자를 되돌린다. 그 사이에 다른 글자를 쳤으면 그 글자를 둔다.
       if (quickTitle === "") quickTitle = text;
-      data.actionError = describeError(cause);
+      data.showActionError(describeError(cause));
     } finally {
       quickBusy = false;
     }

@@ -7,6 +7,13 @@ import { groupByDate, withTaskDone } from "./items";
 
 /** 연달아 온 변경 알림을 한 번의 조회로 모으는 시간이다. */
 const RELOAD_DELAY = 120;
+/** 바꾸거나 더하지 못한 사유를 보여 주는 시간이다. 그 뒤에는 저절로 지운다. */
+const ACTION_ERROR_MS = 8000;
+/**
+ * 날짜가 바뀌었는지 확인하는 가장 긴 간격이다. 절전하는 동안에는 타이머가 멈춰 자정 타이머가 늦게 울린다.
+ * 위젯은 늘 보이지만 포커스를 받지 않을 때가 많으므로, 깨어난 뒤에도 이 시간 안에 오늘을 옮긴다.
+ */
+const TODAY_CHECK_MAX_MS = 5 * 60 * 1000;
 
 /**
  * 캘린더 화면과 캘린더 위젯이 함께 쓰는 조회 상태다. 기간의 항목, 오늘 날짜, 오류를 쥐고 있다.
@@ -17,7 +24,10 @@ export class CalendarData {
   items = $state<CalendarItem[]>([]);
   /** 조회하지 못한 사유다. 다음 조회가 되면 지운다. */
   loadError = $state<string | null>(null);
-  /** 바꾸거나 더하지 못한 사유다. 뒤따르는 조회가 지우지 않도록 따로 둔다. 다음 동작이 되면 지운다. */
+  /**
+   * 바꾸거나 더하지 못한 사유다. 뒤따르는 조회가 지우지 않도록 따로 둔다. 다음 동작이 되거나 잠시 뒤에 지운다.
+   * 바꿀 때는 `showActionError`를 쓴다.
+   */
   actionError = $state<string | null>(null);
 
   readonly byDate = $derived(groupByDate(this.items));
@@ -28,6 +38,16 @@ export class CalendarData {
   /** 조회가 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
   #token = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #errorTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 바꾸거나 더하지 못한 사유를 보인다. `null`이면 지운다. 사유는 잠시 뒤 저절로 지운다. */
+  showActionError(message: string | null): void {
+    clearTimeout(this.#errorTimer);
+    this.actionError = message;
+    if (message !== null) {
+      this.#errorTimer = setTimeout(() => (this.actionError = null), ACTION_ERROR_MS);
+    }
+  }
 
   /** 보이는 기간을 정한다. 기간이 바뀌었을 때만 조회한다. 새 결과가 올 때까지 이전 항목을 그대로 둔다. */
   setRange(from: DateString, to: DateString): void {
@@ -65,10 +85,10 @@ export class CalendarData {
     this.items = withTaskDone(this.items, noteId, blockId, done);
     try {
       await setTaskDone(noteId, blockId, done);
-      this.actionError = null;
+      this.showActionError(null);
     } catch (cause) {
       this.items = withTaskDone(this.items, noteId, blockId, !done);
-      this.actionError = describeError(cause);
+      this.showActionError(describeError(cause));
     }
     this.scheduleReload();
   }
@@ -98,21 +118,32 @@ export class CalendarData {
       });
 
     const scheduleMidnight = (): void => {
-      midnightTimer = setTimeout(() => {
-        this.refreshToday();
-        scheduleMidnight();
-      }, msUntilNextLocalMidnight() + 500);
+      midnightTimer = setTimeout(
+        () => {
+          this.refreshToday();
+          scheduleMidnight();
+        },
+        Math.min(msUntilNextLocalMidnight() + 500, TODAY_CHECK_MAX_MS),
+      );
     };
     scheduleMidnight();
-    // 절전에서 돌아오면 타이머가 늦을 수 있으므로 창을 다시 볼 때도 확인한다.
+    // 절전에서 돌아오면 타이머가 늦을 수 있으므로 창을 다시 보거나 마우스를 올릴 때도 확인한다.
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") this.refreshToday();
+    };
     window.addEventListener("focus", this.refreshToday);
+    document.addEventListener("visibilitychange", onVisible);
+    document.documentElement.addEventListener("pointerenter", this.refreshToday);
 
     return () => {
       disposed = true;
       stopListening?.();
       clearTimeout(midnightTimer);
       clearTimeout(this.#timer);
+      clearTimeout(this.#errorTimer);
       window.removeEventListener("focus", this.refreshToday);
+      document.removeEventListener("visibilitychange", onVisible);
+      document.documentElement.removeEventListener("pointerenter", this.refreshToday);
     };
   }
 }

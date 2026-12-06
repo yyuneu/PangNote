@@ -100,6 +100,8 @@
   /** 달력에서 고른 날짜다. 보이는 달도 이 날짜가 정한다. */
   let selected = $state<DateString>(data.today);
   let dialog = $state<DialogTarget | null>(null);
+  /** 일정 창을 열기 전에 포커스가 있던 요소다. 닫은 뒤 그 자리로 돌려준다. */
+  let opener: HTMLElement | null = null;
   /** 일정 창을 띄우느라 창을 키워 둔 동안이다. 커진 창에 맞춰 늘어난 위젯이 보이지 않게 숨긴다. */
   let roomy = $state(false);
   /** 창을 키우고 되돌리는 일을 차례로 처리한다. 빠르게 열고 닫아도 마지막 상태로 끝난다. */
@@ -152,8 +154,12 @@
         .catch(() => {
           // 창의 크기를 바꾸지 못해도 화면은 그대로 쓸 수 있다
         })
-        .then(() => {
-          if (!open) roomy = false;
+        .then(async () => {
+          if (open) return;
+          roomy = false;
+          // 위젯이 다시 보인 뒤에야 포커스를 줄 수 있다
+          await tick();
+          restoreFocus();
         });
     });
   });
@@ -247,8 +253,27 @@
     if (animated) element.animate([hidden, {}], { duration: SWITCH_IN, easing: SOFT_EASING });
   }
 
+  function openDialog(target: DialogTarget): void {
+    if (dialog === null) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog = target;
+  }
+
   function openNew(date: DateString): void {
-    dialog = { type: "new", date, kind: "task" };
+    openDialog({ type: "new", date, kind: "task" });
+  }
+
+  /**
+   * 일정 창을 닫은 뒤 연 자리로 포커스를 돌려준다. 키보드로 쓰던 자리를 잃지 않는다.
+   * 그 자리가 사라졌으면(지운 일정의 줄) 고른 날짜나 일정 추가 버튼으로 간다.
+   */
+  function restoreFocus(): void {
+    if (dialog !== null) return;
+    const target = opener;
+    opener = null;
+    const next = target?.isConnected
+      ? target
+      : frame?.querySelector<HTMLElement>('.grid [tabindex="0"], .add-link, [data-help="cal-add"]');
+    next?.focus({ preventScroll: true });
   }
 
   async function togglePin(): Promise<void> {
@@ -380,7 +405,7 @@
     items={listItems}
     empty={listDate === today ? "오늘은 비어 있어요." : "이 날은 비어 있어요."}
     ontoggle={(item) => void data.toggleTask(item)}
-    onopen={(item) => (dialog = { type: "edit", item })}
+    onopen={(item) => openDialog({ type: "edit", item })}
   />
 {/snippet}
 

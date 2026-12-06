@@ -557,8 +557,11 @@
     /* 범위를 묻는 창과 확인 창(90)의 아래에 둔다. */
     z-index: 80;
     display: grid;
-    place-items: center;
-    padding: 16px;
+    /* 가운데가 아니라 위에 붙인다. Todo와 일정을 오가며 창의 높이가 바뀌어도 머리글과 탭이 제자리에 있다. */
+    grid-template-rows: minmax(0, 1fr);
+    justify-items: center;
+    align-items: start;
+    padding: max(16px, 10vh) 16px 16px;
     background: var(--pn-scrim);
   }
 
@@ -585,7 +588,7 @@
     display: flex;
     flex-direction: column;
     width: min(400px, 100%);
-    max-height: calc(100vh - 32px);
+    max-height: 100%;
     border: 1px solid var(--pn-border);
     border-radius: var(--pn-radius-lg);
     background: var(--pn-surface);

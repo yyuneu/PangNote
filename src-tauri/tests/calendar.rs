@@ -1313,3 +1313,169 @@ fn 캘린더_위젯_창의_상태를_저장하고_다시_열어도_남는다() {
     assert!(storage.get_widget_window("계산기").is_err());
     storage.shutdown();
 }
+
+#[test]
+fn 월말에서_이후의_일정을_고쳐도_다음_달부터_원래의_날로_돌아간다() {
+    let (_dir, _path, storage) = open();
+    let list = |from: &str, to: &str| {
+        storage
+            .list_calendar(from, to)
+            .unwrap()
+            .into_iter()
+            .map(|item| (item.date, item.title))
+            .collect::<Vec<_>>()
+    };
+    let monthly =
+        block_on(storage.create_event(repeating("월말 정산", "2027-01-31", repeat(Freq::Monthly))))
+            .unwrap();
+
+    // 줄어든 날(2월 28일)에서 나눈다.
+    block_on(storage.update_event(
+        monthly.id.clone(),
+        Some("2027-02-28".into()),
+        Scope::Following,
+        repeating("새 정산", "2027-02-28", repeat(Freq::Monthly)),
+    ))
+    .unwrap();
+    let expected = |title: &str| {
+        vec![
+            ("2027-01-31".to_string(), "월말 정산".to_string()),
+            ("2027-02-28".to_string(), title.to_string()),
+            ("2027-03-31".to_string(), title.to_string()),
+            ("2027-04-30".to_string(), title.to_string()),
+            ("2027-05-31".to_string(), title.to_string()),
+        ]
+    };
+    assert_eq!(list("2027-01-01", "2027-05-31"), expected("새 정산"));
+
+    // 나눈 반복의 모든 일정을 날짜를 그대로 두고 고쳐도 기준 날은 그대로다.
+    let later = storage.list_calendar("2027-03-01", "2027-03-31").unwrap()[0]
+        .event_id
+        .clone()
+        .unwrap();
+    block_on(storage.update_event(
+        later,
+        Some("2027-03-31".into()),
+        Scope::All,
+        repeating("정산", "2027-03-31", repeat(Freq::Monthly)),
+    ))
+    .unwrap();
+    assert_eq!(list("2027-01-01", "2027-05-31"), expected("정산"));
+
+    // 윤일의 매년 반복도 평년에서 나눈 뒤 윤년에는 29일이다.
+    let yearly =
+        block_on(storage.create_event(repeating("윤일", "2024-02-29", repeat(Freq::Yearly))))
+            .unwrap();
+    block_on(storage.update_event(
+        yearly.id,
+        Some("2027-02-28".into()),
+        Scope::Following,
+        repeating("새 윤일", "2027-02-28", repeat(Freq::Yearly)),
+    ))
+    .unwrap();
+    // 매월 반복도 윤년의 2월에는 29일이다.
+    assert_eq!(
+        list("2028-02-01", "2028-02-29"),
+        [
+            ("2028-02-29".to_string(), "새 윤일".to_string()),
+            ("2028-02-29".to_string(), "정산".to_string()),
+        ]
+    );
+    storage.shutdown();
+}
+
+#[test]
+fn 모든_일정의_끝나는_조건만_바꾸면_하나만_고친_일정이_남는다() {
+    let (_dir, _path, storage) = open();
+    let daily = block_on(storage.create_event(repeating(
+        "운동",
+        "2026-12-01",
+        Repeat {
+            count: Some(10),
+            ..repeat(Freq::Daily)
+        },
+    )))
+    .unwrap();
+    block_on(storage.delete_event(daily.id.clone(), Some("2026-12-03".into()), Scope::One))
+        .unwrap();
+    block_on(storage.update_event(
+        daily.id.clone(),
+        Some("2026-12-05".into()),
+        Scope::One,
+        event("저녁 운동", "2026-12-05"),
+    ))
+    .unwrap();
+
+    let ends_after = |count: u32| {
+        block_on(storage.update_event(
+            daily.id.clone(),
+            Some("2026-12-01".into()),
+            Scope::All,
+            repeating(
+                "운동",
+                "2026-12-01",
+                Repeat {
+                    count: Some(count),
+                    ..repeat(Freq::Daily)
+                },
+            ),
+        ))
+        .unwrap();
+    };
+    ends_after(6);
+    assert_eq!(
+        titled(&december(&storage)),
+        [
+            ("2026-12-01", "운동"),
+            ("2026-12-02", "운동"),
+            ("2026-12-04", "운동"),
+            ("2026-12-05", "저녁 운동"),
+            ("2026-12-06", "운동"),
+        ]
+    );
+
+    // 끝을 앞당기면 새 끝보다 뒤의 예외는 지운다. 다시 늘려도 지운 예외는 돌아오지 않는다.
+    ends_after(4);
+    ends_after(6);
+    assert_eq!(
+        titled(&december(&storage)),
+        [
+            ("2026-12-01", "운동"),
+            ("2026-12-02", "운동"),
+            ("2026-12-04", "운동"),
+            ("2026-12-05", "운동"),
+            ("2026-12-06", "운동"),
+        ]
+    );
+    storage.shutdown();
+}
+
+#[test]
+fn 앞쪽을_모두_지운_반복_일정을_나누면_보이지_않는_일정을_남기지_않는다() {
+    let (_dir, _path, storage) = open();
+    let daily = block_on(storage.create_event(repeating(
+        "운동",
+        "2026-12-01",
+        Repeat {
+            count: Some(5),
+            ..repeat(Freq::Daily)
+        },
+    )))
+    .unwrap();
+    for date in ["2026-12-01", "2026-12-02"] {
+        block_on(storage.delete_event(daily.id.clone(), Some(date.into()), Scope::One)).unwrap();
+    }
+
+    block_on(storage.delete_event(
+        daily.id.clone(),
+        Some("2026-12-03".into()),
+        Scope::Following,
+    ))
+    .unwrap();
+    assert!(matches!(
+        storage.get_event(&daily.id, None),
+        Err(StorageError::NotFound)
+    ));
+    assert!(december(&storage).is_empty());
+    storage.shutdown();
+}
