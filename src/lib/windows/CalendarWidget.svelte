@@ -69,6 +69,8 @@
   const APPEARANCE_SAVE_DELAY = 400;
   /** 일정 창이 사라지는 시간이다. 그 뒤에 창을 원래 크기로 되돌린다. */
   const DIALOG_OUT_DELAY = 180;
+  /** 미니형의 모서리 손잡이다. 닫기 버튼이 창의 오른쪽 위 끝에서 9px 안에 있어 기본 크기면 버튼을 가린다. */
+  const MINI_GRIP_CORNER = 9;
   /** 주는 월요일부터 놓는다. 캘린더 화면과 같다. */
   const WEEK_START = 1;
   /** 종류를 바꿀 때 위젯이 사라지는 시간과 다시 나타나는 시간이다. */
@@ -533,7 +535,7 @@
 </div>
 
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
-<ResizeGrips />
+<ResizeGrips corner={type === "mini" ? MINI_GRIP_CORNER : undefined} />
 
 {#if dialog}
   <EventDialog
@@ -686,6 +688,8 @@
   }
 
   [data-type="mini"]:hover .tools,
+  /* 사용법 안내가 가리키는 동안에도 보인다. 안내가 덮고 있어 마우스를 올린 것으로 보지 않는다. */
+  :global(main[inert]) [data-type="mini"] .tools,
   [data-type="mini"] .tools:focus-within,
   [data-type="mini"] .tools:has([aria-expanded="true"]) {
     opacity: 1;
