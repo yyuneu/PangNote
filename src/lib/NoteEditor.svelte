@@ -1385,41 +1385,42 @@
   }
 
   /* 메모 안의 파일·폴더 링크: 종류 아이콘, 이름, 바깥으로 여는 표시 */
+  /* 마감일 알약과 같은 모양이다. 테두리 없이 메모 색의 옅은 바탕, 같은 높이와 글자 크기를 쓴다. */
   .body :global(.pn-filelink) {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     max-width: min(320px, 100%);
-    height: 26px;
-    margin: 0 1px;
+    height: 22px;
+    margin: 0 3px;
     padding: 0 8px 0 8px;
-    border: 1px solid var(--pn-border);
-    border-radius: 8px;
-    background: var(--pn-surface);
-    color: var(--pn-text);
-    font-size: 0.92em;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font-size: 12px;
     line-height: 1;
-    vertical-align: -6px;
+    vertical-align: -1px;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
     transition:
       background-color 200ms var(--pn-ease-soft),
-      border-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
   }
 
   .body :global(.pn-filelink::before),
   .body :global(.pn-filelink::after) {
     flex: none;
-    background: var(--pn-accent-strong);
+    background: currentColor;
     content: "";
     mask: var(--pn-icon-file) center / contain no-repeat;
   }
 
   .body :global(.pn-filelink::before) {
-    width: 15px;
-    height: 15px;
+    width: 12px;
+    height: 12px;
   }
 
   .body :global(.pn-filelink[data-kind="folder"]::before) {
@@ -1431,13 +1432,13 @@
   }
 
   .body :global(.pn-filelink::after) {
-    width: 13px;
-    height: 13px;
-    background: var(--pn-text-subtle);
+    width: 11px;
+    height: 11px;
+    opacity: 0.6;
     mask-image: var(--pn-icon-external);
     transition:
       translate 300ms var(--pn-ease-spring),
-      background-color 200ms var(--pn-ease-soft);
+      opacity 200ms var(--pn-ease-soft);
   }
 
   .body :global(.pn-filelink-name) {
@@ -1446,14 +1447,14 @@
     text-overflow: ellipsis;
   }
 
-  /* 올리면 메모 색으로 물들고 여는 표시가 바깥쪽으로 살짝 움직인다. */
+  /* 올리면 마감일 알약처럼 옅은 테가 생기고 살짝 커진다. 여는 표시는 바깥쪽으로 살짝 움직인다. */
   .body :global(.pn-filelink:hover) {
-    border-color: var(--pn-accent-line);
-    background: var(--pn-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--pn-accent-line);
+    scale: 1.04;
   }
 
   .body :global(.pn-filelink:hover::after) {
-    background: var(--pn-accent-strong);
+    opacity: 1;
     translate: 1.5px -1.5px;
   }
 
@@ -1462,8 +1463,9 @@
   }
 
   .body :global(.pn-filelink.selected) {
-    border-color: var(--pn-accent);
-    box-shadow: 0 0 0 2px var(--pn-accent-soft);
+    box-shadow:
+      inset 0 0 0 1.5px var(--pn-accent),
+      0 0 0 2px var(--pn-accent-soft);
   }
 
   /* 여는 동안(느린 네트워크 등) 은은하게 깜빡여 눌렸음을 알린다. 여는 동안에만 돈다. */
@@ -1473,8 +1475,7 @@
 
   @keyframes -global-pn-link-opening {
     to {
-      background: var(--pn-accent-soft);
-      opacity: 0.6;
+      opacity: 0.55;
     }
   }
 
