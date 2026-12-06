@@ -13,21 +13,29 @@
   import {
     createNote,
     describeError,
+    getTaskbarPolicy,
     markNoteWindowClosed,
     noteWindowState,
     openMainWindow,
     openNoteWindow,
     saveNoteWindowGeometry,
     setNoteColor,
+    setNoteFont,
     setNoteWindowPinned,
     type NoteColor,
+    type TaskbarPolicy,
   } from "../ipc/notes";
   import { resolveAppShortcut } from "../shortcuts";
-  import { popIn, popOut, springPop } from "../motion/transitions";
+  import { fadeIn, popIn, popOut, springPop } from "../motion/transitions";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
+  import FontMenuItem from "../ui/FontMenuItem.svelte";
+  import FontPicker from "../ui/FontPicker.svelte";
   import { dragRegion } from "../ui/dragRegion";
   import { revealWhenReady } from "./reveal";
+  import { setIconPolicy, setStickyIconColor } from "../theme/icons";
+  import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
+  import ResizeGrips from "../ui/ResizeGrips.svelte";
 
   let {
     noteId,
@@ -46,9 +54,26 @@
 
   let noteEditor = $state<NoteEditor | null>(null);
   let color = $state<NoteColor>("lavender");
+  /** 이 메모의 본문 글꼴이다. `null`이면 기본 글꼴이다. */
+  let font = $state<string | null>(null);
+  /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
+  let fontRequest = 0;
+
+  // 메모 창의 작업 표시줄·창 전환 아이콘을 메모 색으로 그린다. 색이나 테마가 바뀌면 다시 그린다.
+  $effect(() => {
+    const next = color;
+    void setStickyIconColor(next, currentTheme()).catch(() => {});
+    return onThemeChange((settings) => void setStickyIconColor(next, settings).catch(() => {}));
+  });
   /** 다른 창 위에 항상 표시하는지 여부다. */
   let pinned = $state(false);
   let menuOpen = $state(false);
+  /** 더보기 메뉴가 글꼴을 고르는 화면을 보이는지 여부다. */
+  let fontPage = $state(false);
+  // 메뉴를 닫으면 다음에 열 때 처음 화면부터 보인다.
+  $effect(() => {
+    if (!menuOpen) fontPage = false;
+  });
   let pinButton = $state<HTMLButtonElement | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -84,6 +109,19 @@
       error = null;
     } catch (cause) {
       color = previous;
+      error = describeError(cause);
+    }
+  }
+
+  /** 이 메모의 본문 글꼴을 바꾼다. `null`이면 기본 글꼴로 되돌린다. */
+  async function chooseFont(next: string | null): Promise<void> {
+    if (next === font) return;
+    const request = ++fontRequest;
+    try {
+      await setNoteFont(noteId, next);
+      if (request === fontRequest) font = next;
+      error = null;
+    } catch (cause) {
       error = describeError(cause);
     }
   }
@@ -169,6 +207,23 @@
         if (event.payload.id === noteId) color = event.payload.color;
       }),
     );
+    // 작업 표시줄 설정에 따라 큰 아이콘이 달라진다. 설정을 바꾸면 다시 그린다.
+    void getTaskbarPolicy()
+      .then((policy) => {
+        if (!disposed) return setIconPolicy(policy, currentTheme());
+      })
+      .catch(() => {});
+    keep(
+      listen<TaskbarPolicy>("taskbar-policy-changed", (event) => {
+        void setIconPolicy(event.payload, currentTheme()).catch(() => {});
+      }),
+    );
+    // 메모 관리 창에서 글꼴을 바꾸면 이 창의 본문도 맞춘다.
+    keep(
+      listen<{ id: string; font: string | null }>("note-font-changed", (event) => {
+        if (event.payload.id === noteId) font = event.payload.font;
+      }),
+    );
     window.addEventListener("keydown", onKeydown);
     void revealWhenReady(loaded);
 
@@ -183,7 +238,7 @@
 
 <!-- 에셋 시트의 메모지 창이다. 머리띠를 끌어 바탕화면의 원하는 곳에 둔다. -->
 <div class="sticky" data-note-color={color}>
-  <header class="strip" use:dragRegion>
+  <header class="strip" data-help-bar="sticky" use:dragRegion>
     <button
       type="button"
       class="strip-button"
@@ -228,8 +283,10 @@
     bind:this={noteEditor}
     {noteId}
     sticky
+    fontFamily={font}
     onloaded={(note) => {
       color = note.color;
+      font = note.fontFamily ?? null;
       markLoaded();
     }}
     onclose={beforeClose}
@@ -237,12 +294,15 @@
   />
 </div>
 
+<!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
+<ResizeGrips edges={false} corner={12} />
+
 {#snippet toolbarEnd()}
   <div class="more">
     <button
       type="button"
       class="pn-icon-button"
-      data-help="more"
+      data-help="sticky-more"
       aria-label="더보기"
       aria-haspopup="menu"
       aria-expanded={menuOpen}
@@ -251,17 +311,24 @@
       <Ellipsis size={18} />
     </button>
     <PopoverMenu bind:open={menuOpen} placement="above" label="더보기">
-      <div class="menu-label">메모 색상</div>
-      <ColorSwatches value={color} onselect={chooseColor} />
-      <div class="menu-separator"></div>
-      <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
-        <LayoutList size={16} />
-        메모 목록 열기
-      </button>
-      <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
-        <CircleQuestionMark size={16} />
-        사용법
-      </button>
+      {#if fontPage}
+        <FontPicker value={font} onselect={chooseFont} onback={() => (fontPage = false)} />
+      {:else}
+        <div class="menu-page" in:fadeIn={{ duration: 180 }}>
+          <div class="menu-label">메모 색상</div>
+          <ColorSwatches value={color} onselect={chooseColor} />
+          <div class="menu-separator"></div>
+          <FontMenuItem value={font} onopen={() => (fontPage = true)} />
+          <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
+            <LayoutList size={16} />
+            메모 목록 열기
+          </button>
+          <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
+            <CircleQuestionMark size={16} />
+            사용법
+          </button>
+        </div>
+      {/if}
     </PopoverMenu>
   </div>
 {/snippet}
@@ -273,6 +340,9 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    /* 안의 내용이 창보다 넓어져도 창 전체가 옆으로 밀리지 않게 한다. 밀리면 앱 색의 스크롤 막대와 바탕이 드러난다. */
+    min-width: 0;
+    overflow: hidden;
     background: var(--note-body);
     transition: background-color 200ms var(--pn-ease-out);
   }
@@ -315,7 +385,7 @@
   }
 
   .strip-button:hover:not(:disabled) {
-    background: rgba(59, 51, 71, 0.1);
+    background: var(--note-hover);
   }
 
   .strip-button:hover:not(:disabled) > :global(svg) {
@@ -333,8 +403,8 @@
     }
   }
 
-  .strip-button[aria-pressed="true"] {
-    background: rgba(59, 51, 71, 0.12);
+  .strip-button[aria-pressed="true"]:not(:disabled) {
+    background: var(--note-pressed);
   }
 
   .strip-button:disabled {
@@ -345,6 +415,15 @@
   .more {
     position: relative;
     flex: none;
+  }
+
+  /* 도구 모음의 다른 단추처럼 메모 색을 진하게 한 색으로 표시한다. */
+  .more > .pn-icon-button:hover:not(:disabled) {
+    background: var(--note-hover);
+  }
+
+  .more > .pn-icon-button[aria-expanded="true"]:not(:disabled) {
+    background: var(--note-pressed);
   }
 
   .error {

@@ -1,59 +1,89 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import DatabaseBackup from "@lucide/svelte/icons/database-backup";
   import Folder from "@lucide/svelte/icons/folder";
   import Info from "@lucide/svelte/icons/info";
   import Keyboard from "@lucide/svelte/icons/keyboard";
   import Menu from "@lucide/svelte/icons/menu";
+  import Palette from "@lucide/svelte/icons/palette";
+  import PanelBottom from "@lucide/svelte/icons/panel-bottom";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
-  import { EXTRA_SHORTCUTS, HELP_ITEMS } from "../help/items";
+  import { currentDefaultFont, onDefaultFontChange, saveDefaultFont } from "../defaultFont";
+  import { cachedFonts, findFont, loadFonts } from "../fonts";
+  import { SHORTCUT_GROUPS } from "../help/items";
   import {
     appInfo,
     createBackup,
+    deletedNotes,
     describeError,
     getAutostart,
+    getTaskbarPolicy,
     listBackups,
+    purgeDeletedNotes,
     restoreBackup,
+    restoreDeletedNotes,
     setAutostart,
+    setTaskbarPolicy,
     type AppInfo,
     type BackupInfo,
+    type DeletedNotes,
+    type FontFamily,
+    type TaskbarPolicy,
   } from "../ipc/notes";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import { trapFocus } from "./focusTrap";
+  import FontPicker from "./FontPicker.svelte";
+  import TaskbarSettings from "./TaskbarSettings.svelte";
+  import ThemeColorEditor from "./ThemeColorEditor.svelte";
   import Toggle from "./Toggle.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
   const SECTIONS = [
     { id: "general", label: "일반", icon: Menu },
+    { id: "theme", label: "테마", icon: Palette },
+    { id: "taskbar", label: "작업표시줄", icon: PanelBottom },
     { id: "shortcuts", label: "단축키", icon: Keyboard },
     { id: "backup", label: "백업", icon: DatabaseBackup },
     { id: "about", label: "정보", icon: Info },
   ] as const;
   type SectionId = (typeof SECTIONS)[number]["id"];
 
-  /** 단축키 목록이다. 같은 이름이 두 창에 있으면 한 번만 보여 준다. */
-  const SHORTCUTS = [
-    ...HELP_ITEMS.filter((item) => item.keys).map((item) => ({ name: item.name, keys: item.keys ?? "" })),
-    ...EXTRA_SHORTCUTS,
-  ].filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index);
+  /** 단축키 목록이다. 사용법 안내의 단축키 목록과 같다. */
 
   let section = $state<SectionId>("general");
+  const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
   let info = $state<AppInfo | null>(null);
   let autostart = $state<boolean | null>(null);
+  let taskbar = $state<TaskbarPolicy | null>(null);
   let backups = $state<BackupInfo[] | null>(null);
   let working = $state(false);
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let restoreTarget = $state<BackupInfo | null>(null);
+  /** 보관 중인 지운 메모의 수다. */
+  let deleted = $state<DeletedNotes | null>(null);
+  /** 보관 중인 지운 메모를 완전히 지울지 묻고 있는지다. */
+  let purgeAsking = $state(false);
   /** 라이선스 문안이다. 길어서 "라이선스 보기"를 누를 때 불러온다. 구분선 단위로 나누어 화면 밖은 그리지 않는다. */
   let licenseBlocks = $state<string[] | null>(null);
   let licenseOpen = $state(false);
+  /** 설정에서 고른 기본 글꼴이다. `null`이면 앱의 글꼴이다. */
+  let defaultFont = $state<string | null>(currentDefaultFont());
+  /** 일반 항목 대신 글꼴을 고르는 화면을 보이는지다. */
+  let fontPage = $state(false);
+  /** 고른 글꼴의 한국어 이름을 보이는 데 쓰는 목록이다. */
+  let fonts = $state<FontFamily[] | null>(cachedFonts());
+  const defaultFontLabel = $derived(
+    defaultFont === null ? "Pretendard" : ((fonts && findFont(fonts, defaultFont)?.name) ?? defaultFont),
+  );
 
   let dialog: HTMLElement;
   let nav: HTMLElement;
@@ -63,6 +93,11 @@
 
   const regular = $derived(backups?.filter((backup) => backup.kind === "regular") ?? []);
   const lastBackup = $derived(regular[0] ?? null);
+  const BACKUP_KIND_LABEL: Record<BackupInfo["kind"], string> = {
+    regular: "백업",
+    beforeRestore: "복원 전",
+    beforeUpdate: "업데이트 전",
+  };
 
   function report(cause: unknown): void {
     message = null;
@@ -97,6 +132,7 @@
 
   function choose(next: SectionId): void {
     licenseOpen = false;
+    fontPage = false;
     section = next;
     message = null;
     error = null;
@@ -112,6 +148,46 @@
       autostart = before;
       report(cause);
     }
+  }
+
+  /** 기본 글꼴을 저장하는 줄이다. 잇달아 골라도 고른 차례대로 저장해 마지막에 고른 글꼴이 남는다. */
+  let fontSaving: Promise<void> = Promise.resolve();
+
+  /** 기본 글꼴을 바꾼다. 저장하면 열려 있는 모든 메모에 바로 적용된다. 저장하지 못하면 저장된 값으로 되돌린다. */
+  function chooseDefaultFont(next: string | null): void {
+    if (next === defaultFont) return;
+    defaultFont = next;
+    error = null;
+    fontSaving = fontSaving.then(async () => {
+      try {
+        await saveDefaultFont(next);
+      } catch (cause) {
+        report(cause);
+        defaultFont = currentDefaultFont();
+      }
+    });
+  }
+
+  /** 작업표시줄 설정을 저장하는 줄이다. 잇달아 바꿔도 바꾼 차례대로 저장한다. */
+  let taskbarSaving: Promise<void> = Promise.resolve();
+
+  /**
+   * 작업표시줄 설정을 바꾼다. 화면에 먼저 반영하고 차례대로 저장한다.
+   * 저장하지 못하면 저장된 값을 다시 읽어 화면에 넣는다. 잇달아 바꾼 것 가운데 일부만 실패해도 화면과 저장된 값이 같아진다.
+   */
+  function changeTaskbar(next: TaskbarPolicy): Promise<void> {
+    if (taskbar === null) return Promise.resolve();
+    taskbar = next;
+    error = null;
+    taskbarSaving = taskbarSaving.then(async () => {
+      try {
+        await setTaskbarPolicy(next);
+      } catch (cause) {
+        report(cause);
+        taskbar = await getTaskbarPolicy().catch(() => taskbar);
+      }
+    });
+    return taskbarSaving;
   }
 
   async function backupNow(): Promise<void> {
@@ -148,12 +224,49 @@
     }
   }
 
+  /** 보관 중인 지운 메모를 모두 되돌린다. 메모 관리 창의 목록은 저장소의 알림을 받아 다시 읽는다. */
+  async function restoreDeleted(): Promise<void> {
+    if (working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      const count = await restoreDeletedNotes();
+      deleted = await deletedNotes();
+      message = `메모 ${count}개를 되돌렸어요.`;
+    } catch (cause) {
+      report(cause);
+    } finally {
+      working = false;
+    }
+  }
+
+  /** 보관 중인 지운 메모를 완전히 지운다. 확인 창에서 고른 뒤에만 부른다. */
+  async function purgeConfirmed(): Promise<void> {
+    purgeAsking = false;
+    if (working) return;
+    working = true;
+    error = null;
+    message = null;
+    try {
+      const count = await purgeDeletedNotes();
+      deleted = await deletedNotes();
+      message = `지운 메모 ${count}개를 완전히 삭제했어요.`;
+    } catch (cause) {
+      report(cause);
+    } finally {
+      working = false;
+    }
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     // 확인 창이 열려 있으면 그 창이 Esc를 받는다.
-    if (event.key === "Escape" && restoreTarget === null) {
+    if (event.key === "Escape" && restoreTarget === null && !purgeAsking) {
       event.preventDefault();
       event.stopPropagation();
-      onclose();
+      // 글꼴을 고르는 화면에서는 일반 항목으로 돌아간다.
+      if (fontPage) fontPage = false;
+      else onclose();
     }
   }
 
@@ -177,14 +290,27 @@
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.focus();
     window.addEventListener("keydown", onKeydown, true);
-    void Promise.all([appInfo(), getAutostart(), listBackups()])
-      .then(([nextInfo, nextAutostart, nextBackups]) => {
+    void Promise.all([appInfo(), getAutostart(), listBackups(), getTaskbarPolicy()])
+      .then(([nextInfo, nextAutostart, nextBackups, nextTaskbar]) => {
         info = nextInfo;
         autostart = nextAutostart;
         backups = nextBackups;
+        taskbar = nextTaskbar;
       })
       .catch(report);
+    void deletedNotes()
+      .then((next) => (deleted = next))
+      .catch(report);
+    // 고른 글꼴의 한국어 이름을 보이려면 목록이 필요하다. 앱의 글꼴이면 글꼴 화면을 열 때 읽는다.
+    if (defaultFont !== null && fonts === null) {
+      void loadFonts()
+        .then((list) => (fonts = list))
+        .catch(() => {});
+    }
+    // 다른 창에서 바꾸면 여기에도 반영한다.
+    const stopFont = onDefaultFontChange((font) => (defaultFont = font));
     return () => {
+      stopFont();
       window.removeEventListener("keydown", onKeydown, true);
       previousFocus?.focus();
     };
@@ -200,6 +326,7 @@
     aria-labelledby="settings-title"
     tabindex="-1"
     bind:this={dialog}
+    use:trapFocus
     in:popIn={{ y: 14, scale: 0.94, duration: 360 }}
     out:popOut={{ scale: 0.96 }}
   >
@@ -229,14 +356,29 @@
     </aside>
 
     <div class="main">
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
-        <X size={18} />
-      </button>
+      <!-- 제목과 닫기 버튼은 스크롤해도 제자리에 있다. -->
+      <header class="head">
+        {#key section}
+          <h3 in:fadeIn>{sectionLabel}</h3>
+        {/key}
+        <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+          <X size={18} />
+        </button>
+      </header>
 
       {#key section}
         <div class="page" in:fadeIn>
-          {#if section === "general"}
-            <h3>일반</h3>
+          {#if section === "general" && fontPage}
+            <FontPicker
+              scope="default"
+              value={defaultFont}
+              onselect={chooseDefaultFont}
+              onback={() => {
+                fontPage = false;
+                fonts = cachedFonts();
+              }}
+            />
+          {:else if section === "general"}
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
                 <strong>앱 시작 시 실행</strong>
@@ -262,23 +404,50 @@
               </div>
               <span class="always">항상 켜짐</span>
             </div>
+            <div class="row" use:enter={{ index: 2 }}>
+              <div class="label">
+                <strong>기본 글꼴</strong>
+                <span>메모 본문에 쓰는 글꼴이에요. 이 PC에 설치된 글꼴에서 골라요. 메모마다 다른 글꼴은 메모의 더보기 메뉴에서 골라요.</span>
+              </div>
+              <button type="button" class="pn-button font-button" aria-haspopup="true" onclick={() => (fontPage = true)}>
+                <span class="font-name">{defaultFontLabel}</span>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          {:else if section === "theme"}
+            <div class="block first" use:enter={{ index: 0 }}>
+              <strong class="block-title">앱 색</strong>
+              <span class="muted">사이드바, 목록, 버튼, 메뉴와 작업표시줄 아이콘의 색이에요. 고르면 바로 미리 보여요.</span>
+              <div class="theme-editor">
+                <ThemeColorEditor kind="app" />
+              </div>
+            </div>
+            <p class="text" use:enter={{ index: 1 }}>
+              메모마다 다른 색은 메모의 더보기 메뉴에서 골라요. 거기서 색을 직접 바꿀 수도 있어요.
+            </p>
+          {:else if section === "taskbar"}
+            <TaskbarSettings policy={taskbar} onchange={(next) => void changeTaskbar(next)} />
           {:else if section === "shortcuts"}
-            <h3>단축키</h3>
-            <ul class="keys">
-              {#each SHORTCUTS as item, index (item.name)}
-                <li use:enter={{ index: Math.min(index, 8) }}>
-                  <span>{item.name}</span>
-                  <kbd class="pn-kbd">{item.keys}</kbd>
-                </li>
-              {/each}
-            </ul>
+            <!-- 사용법 안내의 단축키 목록과 같은 묶음이다. 위젯에서만 쓰는 단축키도 함께 보인다. -->
+            {#each SHORTCUT_GROUPS as group, index (group.title)}
+              <section class="key-group" use:enter={{ index: Math.min(index, 8) }}>
+                <strong class="block-title">{group.title}</strong>
+                <ul class="keys">
+                  {#each group.items as item (item.name)}
+                    <li>
+                      <span>{item.name}</span>
+                      <kbd class="pn-kbd">{item.keys}</kbd>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {/each}
           {:else if section === "backup"}
-            <h3>백업</h3>
             <div class="row" use:enter={{ index: 0 }}>
               <div class="label">
                 <strong>자동 백업</strong>
                 <span>
-                  하루에 한 번 자동으로 만들고 최근 7개를 남겨요.
+                  하루에 한 번 자동으로 만들고 최근 7일치를 남겨요.
                   {#if backups !== null}
                     {lastBackup ? `마지막 백업: ${formatDateTime(new Date(lastBackup.createdMs))}` : "아직 백업이 없어요."}
                   {/if}
@@ -298,8 +467,8 @@
                   {#each backups as backup (backup.fileName)}
                     <li in:popIn={{ y: -4, scale: 0.98 }} out:popOut={{ y: 0, scale: 0.98 }}>
                       <span class="backup-when">{formatDateTime(new Date(backup.createdMs))}</span>
-                      <span class="backup-kind" class:before={backup.kind === "beforeRestore"}>
-                        {backup.kind === "beforeRestore" ? "복원 전" : "백업"}
+                      <span class="backup-kind" class:before={backup.kind !== "regular"}>
+                        {BACKUP_KIND_LABEL[backup.kind]}
                       </span>
                       <span class="backup-size">{formatSize(backup.size)}</span>
                       <button
@@ -316,7 +485,42 @@
               {/if}
             </div>
 
-            <div class="block" use:enter={{ index: 2 }}>
+            <!-- 휴지통 화면 대신 두는 자리다. 목록을 보여 주지 않고 한꺼번에 되돌리거나 지운다. -->
+            <div class="row deleted-row" use:enter={{ index: 2 }}>
+              <div class="label">
+                <strong>지운 메모</strong>
+                <span>
+                  {#if deleted === null}
+                    불러오고 있어요.
+                  {:else if deleted.total === 0}
+                    보관 중인 메모가 없어요. 지운 메모는 {deleted.keepDays}일 동안 보관한 뒤 완전히 지워요.
+                  {:else}
+                    지운 메모 {deleted.total}개를 보관하고 있어요. 지운 지 {deleted.keepDays}일이 지나면 완전히 지워요.
+                    {#if deleted.kept > 0}
+                      이 가운데 {deleted.kept}개는 휴지통에 있던 메모라서 자동으로 지우지 않아요.
+                    {/if}
+                  {/if}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="pn-button"
+                disabled={working || deleted === null || deleted.total === 0}
+                onclick={restoreDeleted}
+              >
+                모두 되돌리기
+              </button>
+              <button
+                type="button"
+                class="pn-button purge"
+                disabled={working || deleted === null || deleted.total === 0}
+                onclick={() => (purgeAsking = true)}
+              >
+                완전히 삭제
+              </button>
+            </div>
+
+            <div class="block" use:enter={{ index: 3 }}>
               <strong class="block-title">저장 위치</strong>
               <div class="path">
                 <Folder size={16} />
@@ -324,7 +528,6 @@
               </div>
             </div>
           {:else}
-            <h3>정보</h3>
             <div class="about" use:enter={{ index: 0 }}>
               <strong>pangnote</strong>
               <span class="muted">버전 {info?.version ?? ""}</span>
@@ -378,6 +581,16 @@
   />
 {/if}
 
+{#if purgeAsking && deleted}
+  <ConfirmDialog
+    title={`지운 메모 ${deleted.total}개를 완전히 삭제할까요?`}
+    message="보관 중인 메모가 모두 완전히 지워져요. 되돌릴 수 없어요. 지우지 않은 메모는 그대로 남아요."
+    confirmLabel="완전히 삭제"
+    onconfirm={() => void purgeConfirmed()}
+    oncancel={() => (purgeAsking = false)}
+  />
+{/if}
+
 <style>
   .backdrop {
     position: fixed;
@@ -386,7 +599,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -408,7 +621,7 @@
     width: 188px;
     padding: 18px 12px;
     border-right: 1px solid var(--pn-border);
-    background: #f4effc;
+    background: var(--pn-app-sidebar);
   }
 
   h2 {
@@ -463,7 +676,7 @@
   }
 
   .section[aria-current="page"] {
-    color: #ffffff;
+    color: var(--pn-on-accent);
     font-weight: 600;
   }
 
@@ -484,25 +697,37 @@
   }
 
   .main {
-    position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
-    overflow-y: auto;
+  }
+
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 12px 8px 26px;
   }
 
   .close {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    z-index: 1;
+    flex: none;
   }
 
+  /* 내용만 스크롤한다. 바탕을 불투명하게 두어 스크롤할 때 다시 그리지 않고 밀어 올린다. */
   .page {
-    padding: 22px 26px 26px;
+    flex: 1;
+    min-height: 0;
+    padding: 2px 26px 26px;
+    background: var(--pn-surface);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   h3 {
-    margin: 0 0 10px;
+    margin: 0;
     font-size: 18px;
     font-weight: 700;
   }
@@ -548,11 +773,45 @@
     padding: 0 14px;
   }
 
+  /* 고른 글꼴의 이름을 보이는 단추다. 이름이 길면 줄인다. */
+  .row .font-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 200px;
+    padding-right: 10px;
+  }
+
+  .font-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 버튼 두 개가 붙어 놓인다. 목록 아래에 오므로 위에 구분선을 둔다. */
+  .deleted-row {
+    gap: 8px;
+    margin-top: 16px;
+    border-top: 1px solid var(--pn-border);
+  }
+
+  .deleted-row .label {
+    margin-right: 8px;
+  }
+
+  .purge:not(:disabled) {
+    color: var(--pn-danger);
+  }
+
   .block {
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: 16px 0 0;
+  }
+
+  .block.first {
+    padding-top: 6px;
   }
 
   .muted {
@@ -599,8 +858,8 @@
   }
 
   .backup-kind.before {
-    background: #fbe8d4;
-    color: #8a5414;
+    background: var(--pn-warning-soft);
+    color: var(--pn-warning);
   }
 
   .backup-size {
@@ -634,8 +893,12 @@
     overflow-wrap: anywhere;
   }
 
+  .key-group + .key-group {
+    margin-top: 18px;
+  }
+
   .keys {
-    margin: 0;
+    margin: 2px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -688,6 +951,14 @@
     overflow-wrap: anywhere;
     content-visibility: auto;
     contain-intrinsic-size: auto 300px;
+  }
+
+  .theme-editor {
+    max-width: 380px;
+    margin-top: 4px;
+    padding: 14px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md);
   }
 
   .error,

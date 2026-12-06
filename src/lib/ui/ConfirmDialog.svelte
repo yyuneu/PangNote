@@ -7,12 +7,17 @@
     title,
     message,
     confirmLabel,
+    cancelLabel = "취소",
+    danger = true,
     onconfirm,
     oncancel,
   }: {
     title: string;
     message: string;
     confirmLabel: string;
+    cancelLabel?: string;
+    /** 되돌릴 수 없거나 내용을 지우는 동작인지 여부다. 아니면 확인 버튼을 위험 색으로 칠하지 않는다. */
+    danger?: boolean;
     onconfirm: () => void;
     oncancel: () => void;
   } = $props();
@@ -49,8 +54,8 @@
     <h2 id="confirm-title">{title}</h2>
     <p id="confirm-message">{message}</p>
     <div class="actions">
-      <button type="button" class="pn-button" bind:this={cancelButton} onclick={oncancel}>취소</button>
-      <button type="button" class="pn-button danger" bind:this={confirmButton} onclick={onconfirm}>
+      <button type="button" class="pn-button" bind:this={cancelButton} onclick={oncancel}>{cancelLabel}</button>
+      <button type="button" class="pn-button" class:danger bind:this={confirmButton} onclick={onconfirm}>
         {confirmLabel}
       </button>
     </div>
@@ -65,7 +70,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -103,11 +108,11 @@
   .danger {
     border-color: var(--pn-danger);
     background: var(--pn-danger);
-    color: #ffffff;
+    color: var(--pn-on-danger);
   }
 
   .danger:hover:not(:disabled) {
-    background: #933a34;
+    background: var(--pn-danger-strong);
   }
 
 </style>

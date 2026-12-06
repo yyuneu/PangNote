@@ -5,6 +5,7 @@ use rusqlite::{Connection, OpenFlags, Transaction};
 
 use super::error::StorageError;
 use super::notes;
+use super::tasks;
 
 /// SQL만으로 처리할 수 없는 데이터 변환이다. SQL과 같은 트랜잭션에서 실행한다.
 type AfterMigration = fn(&Transaction<'_>) -> Result<(), StorageError>;
@@ -44,6 +45,42 @@ const MIGRATIONS: &[Migration] = &[
         // 기존 메모의 검색용 본문을 문서로부터 채운다.
         after: Some(notes::reindex_search_text),
     },
+    Migration {
+        version: 6,
+        sql: include_str!("../../migrations/0006_note_custom_color.sql"),
+        after: None,
+    },
+    Migration {
+        version: 7,
+        sql: include_str!("../../migrations/0007_note_font.sql"),
+        after: None,
+    },
+    Migration {
+        version: 8,
+        sql: include_str!("../../migrations/0008_calendar.sql"),
+        // 기존 메모의 마감일 문단을 캘린더 색인에 채운다.
+        after: Some(tasks::reindex_all),
+    },
+    Migration {
+        version: 9,
+        sql: include_str!("../../migrations/0009_note_purge.sql"),
+        after: None,
+    },
+    Migration {
+        version: 10,
+        sql: include_str!("../../migrations/0010_seneca.sql"),
+        after: None,
+    },
+    Migration {
+        version: 11,
+        sql: include_str!("../../migrations/0011_note_extra_color.sql"),
+        after: None,
+    },
+    Migration {
+        version: 12,
+        sql: include_str!("../../migrations/0012_event_anchor_day.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -66,6 +103,26 @@ pub fn open_read_connection(path: &Path) -> Result<Connection, StorageError> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     Ok(conn)
+}
+
+/// 이전 버전의 앱이 만든 DB라 올릴 구조가 남아 있으면 참이다. 새로 만든 빈 DB는 거짓이다.
+pub fn needs_upgrade(conn: &Connection) -> Result<bool, StorageError> {
+    let has_table: bool = conn.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'
+        )",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_table {
+        return Ok(false);
+    }
+    let current: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(current > 0 && MIGRATIONS.iter().any(|m| m.version > current))
 }
 
 /// 적용되지 않은 마이그레이션을 버전 순서대로 실행한다. 항목마다 하나의 트랜잭션으로 처리한다.

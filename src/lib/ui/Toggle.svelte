@@ -34,7 +34,7 @@
     padding: 0;
     border: 0;
     border-radius: 999px;
-    background: #d9d0ea;
+    background: var(--pn-app-control);
     cursor: pointer;
     transition: background-color 220ms var(--pn-ease-soft);
   }
@@ -55,15 +55,20 @@
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: #ffffff;
+    background: var(--pn-on-accent);
     box-shadow: 0 1px 2px rgba(46, 38, 64, 0.25);
     transition:
       translate 320ms var(--pn-ease-spring),
-      scale 200ms var(--pn-ease-soft);
+      scale 260ms var(--pn-ease-spring);
   }
 
   .toggle[aria-checked="true"] .knob {
     translate: 18px 0;
+  }
+
+  /* 올리면 손잡이가 살짝 커진다. */
+  .toggle:hover:not(:disabled) .knob {
+    scale: 1.12;
   }
 
   .toggle:active:not(:disabled) .knob {

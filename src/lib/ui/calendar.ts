@@ -1,4 +1,5 @@
 import type { DateString } from "../editor/dday";
+import type { NoteColor } from "../ipc/notes";
 
 /** 달력 한 칸이다. */
 export interface CalendarDay {
@@ -77,23 +78,133 @@ export function isWithinRange(date: DateString): boolean {
   return year >= MIN_YEAR && year <= MAX_YEAR;
 }
 
-/** 한 달의 달력이다. 그 달 1일이 있는 주의 일요일부터 6주, 42칸을 돌려준다. */
-export function monthGrid({ year, month }: YearMonth): CalendarDay[] {
-  const first = Date.UTC(year, month - 1, 1);
-  const start = first - new Date(first).getUTCDay() * MS_PER_DAY;
-  return Array.from({ length: CALENDAR_WEEKS * 7 }, (_, index) => {
-    const time = start + index * MS_PER_DAY;
+/** 주가 시작하는 요일이다. 0은 일요일, 1은 월요일이다. */
+export type WeekStart = 0 | 1;
+
+/** 날짜의 요일이다. 0은 일요일, 6은 토요일이다. */
+export function weekdayOf(date: DateString): number {
+  return new Date(toUtc(date)).getUTCDay();
+}
+
+/** 날짜가 있는 주의 첫날이다. */
+export function startOfWeek(date: DateString, weekStart: WeekStart = 0): DateString {
+  return addDays(date, -((weekdayOf(date) - weekStart + 7) % 7));
+}
+
+/** 주의 시작 요일부터 차례로 놓은 요일 번호다. 월요일부터면 1, 2, …, 6, 0이다. */
+export function weekdayOrder(weekStart: WeekStart = 0): number[] {
+  return Array.from({ length: 7 }, (_, index) => (index + weekStart) % 7);
+}
+
+function daysFrom(start: DateString, count: number, inMonth: (date: Date) => boolean): CalendarDay[] {
+  const first = toUtc(start);
+  return Array.from({ length: count }, (_, index) => {
+    const time = first + index * MS_PER_DAY;
     const date = new Date(time);
-    return {
-      date: fromUtc(time),
-      day: date.getUTCDate(),
-      inMonth: date.getUTCMonth() === month - 1 && date.getUTCFullYear() === year,
-      weekday: index % 7,
-    };
+    return { date: fromUtc(time), day: date.getUTCDate(), inMonth: inMonth(date), weekday: date.getUTCDay() };
   });
+}
+
+/** 한 달의 달력이다. 그 달 1일이 있는 주의 첫날부터 6주, 42칸을 돌려준다. */
+export function monthGrid({ year, month }: YearMonth, weekStart: WeekStart = 0): CalendarDay[] {
+  const start = startOfWeek(toDateString(year, month, 1), weekStart);
+  return daysFrom(
+    start,
+    CALENDAR_WEEKS * 7,
+    (date) => date.getUTCMonth() === month - 1 && date.getUTCFullYear() === year,
+  );
+}
+
+/** 날짜가 있는 한 주의 일곱 칸이다. */
+export function weekGrid(date: DateString, weekStart: WeekStart = 0): CalendarDay[] {
+  return daysFrom(startOfWeek(date, weekStart), 7, () => true);
+}
+
+/** 날짜를 읽기 좋게 쓴다. 예: 12월 18일 (금) */
+export function dayLabel(date: DateString): string {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}월 ${day}일 (${WEEKDAY_LABELS[weekdayOf(date)]})`;
+}
+
+/** 연도까지 쓴다. 예: 2026년 12월 18일 (금) */
+export function fullDayLabel(date: DateString): string {
+  return `${Number(date.split("-")[0])}년 ${dayLabel(date)}`;
 }
 
 /** 달력 머리글의 문구다. 예: 2026년 11월 */
 export function monthLabel({ year, month }: YearMonth): string {
   return `${year}년 ${month}월`;
+}
+
+/** 달만 쓴다. 작은 달력의 머리글이다. 예: 12월 */
+export function shortMonthLabel(date: DateString): string {
+  return `${Number(date.split("-")[1])}월`;
+}
+
+/** 날짜를 짧게 쓴다. 예: 12.18 금 */
+export function shortDayLabel(date: DateString): string {
+  const [, month, day] = date.split("-").map(Number);
+  return `${month}.${day} ${WEEKDAY_LABELS[weekdayOf(date)]}`;
+}
+
+/**
+ * 달력에서 키로 옮겨 갈 날짜다. 방향키는 하루와 한 주, Home과 End는 그 주의 처음과 끝,
+ * PageUp과 PageDown은 한 달(Shift를 누르면 한 해)이다. 옮기는 키가 아니면 `null`이다.
+ */
+export function dateAfterKey(key: string, shift: boolean, date: DateString, weekStart: WeekStart = 0): DateString | null {
+  switch (key) {
+    case "ArrowLeft":
+      return addDays(date, -1);
+    case "ArrowRight":
+      return addDays(date, 1);
+    case "ArrowUp":
+      return addDays(date, -7);
+    case "ArrowDown":
+      return addDays(date, 7);
+    case "Home":
+      return startOfWeek(date, weekStart);
+    case "End":
+      return addDays(startOfWeek(date, weekStart), 6);
+    case "PageUp":
+      return shiftMonths(date, shift ? -12 : -1);
+    case "PageDown":
+      return shiftMonths(date, shift ? 12 : 1);
+    default:
+      return null;
+  }
+}
+
+/** 날짜 선택기의 날짜 칸 아래에 찍는 점 하나다. 그날의 할 일이나 일정 하나다. */
+export interface DayMark {
+  color: NoteColor;
+  /** 끝낸 할 일이면 점을 흐리게 찍는다. */
+  done: boolean;
+}
+
+/** 한 칸에 찍는 점의 최대 수다. 칸의 너비에 넘치지 않는 수다. */
+export const DAY_MARK_LIMIT = 3;
+
+/** 캘린더의 항목을 날짜별 점으로 묶는다. 한 날짜에 점은 `limit`개까지이고 항목의 차례를 지킨다. */
+export function dayMarks(
+  items: readonly { date: DateString; color: NoteColor; done: boolean | null }[],
+  limit: number = DAY_MARK_LIMIT,
+): Map<DateString, DayMark[]> {
+  const marks = new Map<DateString, DayMark[]>();
+  for (const item of items) {
+    const list = marks.get(item.date) ?? [];
+    if (list.length >= limit) continue;
+    list.push({ color: item.color, done: item.done === true });
+    marks.set(item.date, list);
+  }
+  return marks;
+}
+
+/**
+ * 창이 좁아 날짜 선택기가 다 들어가지 않을 때 줄이는 비율이다. 들어가면 1이다.
+ * 모양을 그대로 두고 크기만 줄여서 시안의 배치가 흐트러지지 않게 한다.
+ */
+export function fitScale(width: number, height: number, availableWidth: number, availableHeight: number): number {
+  if (width <= 0 || height <= 0) return 1;
+  const scale = Math.min(1, availableWidth / width, availableHeight / height);
+  return Math.max(0.1, Math.floor(scale * 1000) / 1000);
 }

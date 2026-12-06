@@ -1,8 +1,8 @@
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Selection, type Transaction } from "@tiptap/pm/state";
 import { ReplaceAroundStep } from "@tiptap/pm/transform";
-import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view";
 
 import {
   dueState,
@@ -16,6 +16,12 @@ import { slideFrom, springPop } from "../motion/transitions";
 
 /** 체크박스와 마감일을 가질 수 있는 노드 유형이다. */
 const META_NODE = "paragraph";
+/** 체크박스나 마감일이 있는 문단의 바깥 요소에 붙는 클래스다. */
+export const META_BLOCK_CLASS = "pn-block";
+/** Backspace를 누르면 마감일이 지워지는 상태의 문단에 붙는 클래스다. 마감일 알약에 테를 두른다. */
+export const DUE_ARMED_CLASS = "pn-due-armed";
+/** 그 문단에서 본문이 들어가는 요소에 붙는 클래스다. */
+export const META_CONTENT_CLASS = "pn-content";
 
 /**
  * 문단의 체크박스 상태다.
@@ -84,6 +90,42 @@ function paragraphsInSelection(tr: Transaction): MetaParagraph[] {
 
 function hasMeta(node: ProseMirrorNode): boolean {
   return node.attrs.checked !== null || node.attrs.due !== null;
+}
+
+/** 커서가 마감일이 있는 문단의 맨 끝에 있으면 그 문단의 위치, 아니면 `null`이다. */
+export function dueParagraphAtEnd(selection: Selection): number | null {
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  const { $from } = selection;
+  const paragraph = $from.parent;
+  if (paragraph.type.name !== META_NODE || paragraph.attrs.due === null) return null;
+  if ($from.parentOffset !== paragraph.content.size) return null;
+  return $from.before();
+}
+
+/**
+ * 마감일을 Backspace로 지울 수 있는 상태인지 정한다. 마감일 알약은 줄 끝에 붙어 있다.
+ * 커서를 눌러서나 방향키로 줄 끝에 옮기면 알약을 지울 수 있게 되고, 글자를 치거나 다른 곳으로 옮기면 풀린다.
+ * 줄 끝에서 글자를 치다가 Backspace로 고칠 때 마감일이 지워지지 않게 하려는 것이다.
+ */
+export function nextDueArmed(tr: Transaction, previous: number | null): number | null {
+  if (tr.docChanged) return null;
+  if (!tr.selectionSet) return previous;
+  if (tr.getMeta(KEEP_DUE) === true) return null;
+  return dueParagraphAtEnd(tr.selection);
+}
+
+/**
+ * 이 메타를 단 선택 변경은 마감일을 지울 수 있게 하지 않는다. 메모를 열며 커서를 본문 끝에 둘 때 쓴다.
+ * 사용자가 옮긴 커서가 아니므로, 열자마자 누른 Backspace가 마감일을 지우지 않게 한다.
+ */
+export const KEEP_DUE = "pangnoteKeepDue";
+
+function dueArmed(state: EditorState): number | null {
+  return (blockMetaKey.getState(state) as number | null | undefined) ?? null;
+}
+
+function removeDue(state: EditorState, pos: number): Transaction {
+  return state.tr.setNodeAttribute(pos, "due", null);
 }
 
 /**
@@ -159,14 +201,14 @@ class MetaParagraphView implements NodeView {
     }
 
     this.dom = document.createElement("div");
-    this.dom.className = "pn-block";
+    this.dom.className = META_BLOCK_CLASS;
     this.gutter = document.createElement("span");
     this.gutter.className = "pn-gutter";
     this.gutter.contentEditable = "false";
     this.trail = document.createElement("span");
     this.trail.className = "pn-trail";
     this.trail.contentEditable = "false";
-    this.contentDOM.className = "pn-content";
+    this.contentDOM.className = META_CONTENT_CLASS;
     this.dom.append(this.gutter, this.contentDOM, this.trail);
     this.render();
     this.registry.add(this);
@@ -283,9 +325,15 @@ class MetaParagraphView implements NodeView {
       this.dueDday = null;
     } else {
       if (!this.dueChip || !this.dueDate || !this.dueDday) {
-        this.dueChip = this.createButton("pn-due", () => {
+        const request = (): void => {
           const pos = this.getPos();
           if (pos !== undefined) this.options.onRequestDueDate?.(pos);
+        };
+        this.dueChip = this.createButton("pn-due", request);
+        // 링크 알약처럼 오른쪽 클릭으로도 다룰 수 있다. 달력에 바꾸기와 삭제가 있다.
+        this.dueChip.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+          request();
         });
         this.dueDate = document.createElement("span");
         this.dueDate.className = "pn-due-date";
@@ -334,7 +382,7 @@ class MetaParagraphView implements NodeView {
 }
 
 
-const blockMetaKey = new PluginKey("blockMeta");
+const blockMetaKey = new PluginKey<number | null>("blockMeta");
 
 /**
  * 문단의 체크박스와 마감일을 노드 속성으로 관리한다.
@@ -509,6 +557,13 @@ export const BlockMeta = Extension.create<
         const { selection } = editor.state;
         if (!(selection instanceof TextSelection) || !selection.empty) return false;
         const { $from } = selection;
+        // 줄 끝을 눌러 커서를 둔 상태(알약에 테가 보인다)에서는 줄 끝의 마감일을 먼저 지운다.
+        // 줄 맨 앞의 체크박스를 Backspace로 먼저 해제하는 것과 같은 규칙이다.
+        const armed = dueArmed(editor.state);
+        if (armed !== null && armed === dueParagraphAtEnd(selection) && $from.parent.content.size > 0) {
+          editor.view.dispatch(removeDue(editor.state, armed));
+          return true;
+        }
         if ($from.parentOffset !== 0) return false;
         const paragraph = $from.parent;
         if (paragraph.type.name !== META_NODE || paragraph.attrs.checked === null) return false;
@@ -518,6 +573,14 @@ export const BlockMeta = Extension.create<
           tr.setNodeAttribute($from.before(), "checked", null);
           return true;
         });
+      },
+
+      // 줄 끝에서 Delete를 누르면 커서 바로 뒤에 있는 마감일을 지운다. 다음 줄과 합치는 것은 그다음이다.
+      Delete: ({ editor }) => {
+        const pos = dueParagraphAtEnd(editor.state.selection);
+        if (pos === null) return false;
+        editor.view.dispatch(removeDue(editor.state, pos));
+        return true;
       },
 
       "Mod-Enter": ({ editor }) => {
@@ -545,7 +608,18 @@ export const BlockMeta = Extension.create<
       new Plugin({
         key: blockMetaKey,
         filterTransaction: (tr) => !dropsMeta(tr),
+        state: {
+          init: (): number | null => null,
+          apply: (tr, previous: number | null) => nextDueArmed(tr, previous),
+        },
         props: {
+          // 마감일을 Backspace로 지울 수 있을 때 그 문단에 표시를 붙인다. 문단 하나에만 붙는다.
+          decorations: (state) => {
+            const pos = dueArmed(state);
+            const node = pos === null ? null : state.doc.nodeAt(pos);
+            if (pos === null || !node) return null;
+            return DecorationSet.create(state.doc, [Decoration.node(pos, pos + node.nodeSize, { class: DUE_ARMED_CLASS })]);
+          },
           nodeViews: {
             [META_NODE]: (node, view, getPos) =>
               new MetaParagraphView(node, view, getPos, options, storage.views, storage.motion),

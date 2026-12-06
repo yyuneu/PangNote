@@ -20,7 +20,8 @@ export interface SaveResponse {
  * - `error`: 마지막 저장이 실패했다. 내용은 유지하며 재시도한다.
  * - `conflict`: 다른 곳에서 먼저 저장되어 기준 리비전이 맞지 않는다. 자동으로 덮어쓰지 않는다.
  */
-export type SaveState = "saved" | "saving" | "error" | "conflict";
+/** `gone`은 메모가 지워져 더는 저장할 수 없는 상태다. `conflict`처럼 멈추고 다시 보내지 않는다. */
+export type SaveState = "saved" | "saving" | "error" | "conflict" | "gone";
 
 export interface SaveClientOptions {
   noteId: string;
@@ -28,6 +29,8 @@ export interface SaveClientOptions {
   save: (request: SaveRequest) => Promise<SaveResponse>;
   /** 저장 실패가 리비전 충돌인지 판별한다. */
   isConflict: (error: unknown) => boolean;
+  /** 저장 실패가 메모가 없어서인지 판별한다. 지운 메모에는 다시 보내도 저장되지 않으므로 재시도하지 않는다. */
+  isGone?: (error: unknown) => boolean;
   onStateChange: (state: SaveState) => void;
   /** 저장 실패 후 첫 재시도까지의 대기 시간(ms)이다. 실패가 이어지면 두 배씩 늘어난다. */
   retryDelayMs?: number;
@@ -77,7 +80,7 @@ export class SaveClient {
 
   /** 변경이 발생했음을 알린다. 진행 중인 요청이 없으면 즉시 저장한다. */
   update(getSnapshot: () => NoteSnapshot): void {
-    if (this.disposed || this.state === "conflict") return;
+    if (this.disposed || this.state === "conflict" || this.state === "gone") return;
     this.pending = getSnapshot;
     this.clearRetryTimer();
     this.setState("saving");
@@ -142,6 +145,10 @@ export class SaveClient {
           if (this.options.isConflict(error)) {
             this.pending = null;
             this.setState("conflict");
+          } else if (this.options.isGone?.(error)) {
+            // 되돌린 뒤에 늦은 재시도가 저장되면 새로 연 편집기와 리비전이 어긋난다. 보류분을 버리고 멈춘다.
+            this.pending = null;
+            this.setState("gone");
           } else {
             // 실패한 내용을 버리지 않는다. 그동안 더 새로운 변경이 들어왔다면 그것을 보낸다.
             this.pending ??= () => snapshot;

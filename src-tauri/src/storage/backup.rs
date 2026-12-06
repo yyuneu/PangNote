@@ -2,8 +2,9 @@
 //!
 //! 사본은 SQLite Online Backup API로 만든다 (D-08). WAL을 쓰는 DB 파일을 그대로 복사하면 일관되지 않은
 //! 사본이 생길 수 있기 때문이다. 백업과 복원은 쓰기 스레드 안에서 실행하여 다른 쓰기와 섞이지 않는다.
-//! 만든 사본은 무결성을 확인한 뒤에만 백업으로 남긴다.
+//! 정기 백업은 무결성을 확인한 뒤에만 남긴다. 복원 직전과 업데이트 직전의 사본은 확인하지 않고 남긴다.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -12,20 +13,28 @@ use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
+use super::dates::Date;
 use super::db;
 use super::error::StorageError;
+use super::notes;
 
 /// 자동 백업 파일의 이름 앞부분이다. 지금 백업하기로 만든 백업도 같은 이름을 쓴다.
 const BACKUP_PREFIX: &str = "pangnote-";
 /// 복원하기 직전의 내용을 남긴 백업의 이름 앞부분이다.
 const BEFORE_RESTORE_PREFIX: &str = "before-restore-";
+/// 업데이트한 앱이 DB 구조를 올리기 직전의 내용을 남긴 백업의 이름 앞부분이다.
+const BEFORE_UPDATE_PREFIX: &str = "before-update-";
 const BACKUP_SUFFIX: &str = ".db";
 const TEMP_SUFFIX: &str = ".tmp";
 
-/// 보관하는 백업의 수다. 하루 한 번 만들므로 7일치다.
+/// 늘 남기는 최근 정기 백업의 수다. 하루 한 번 만들므로 7일치다.
 pub const KEEP_BACKUPS: usize = 7;
-/// 보관하는 복원 직전 백업의 수다.
+/// 늘 남기는 최근 복원 직전 백업의 수다. 업데이트 직전 백업도 같은 수를 따로 남긴다.
 const KEEP_BEFORE_RESTORE: usize = 3;
+/// 개수와 상관없이 백업을 남기는 날수다. 정기 백업은 이 기간의 날마다 가장 늦은 것을, 복원 직전과
+/// 업데이트 직전 백업은 이 기간에 만든 것을 모두 남긴다.
+const KEEP_DAYS: u64 = 7;
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// 자동 백업의 간격이다.
 pub const BACKUP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -40,6 +49,8 @@ pub enum BackupKind {
     Regular,
     /// 복원하기 직전의 내용
     BeforeRestore,
+    /// 업데이트한 앱이 DB 구조를 올리기 직전의 내용
+    BeforeUpdate,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -54,9 +65,16 @@ pub struct BackupInfo {
 
 /// 백업 파일의 이름이 이 앱이 만든 형식인지 확인한다. 경로 구분자 등이 들어간 이름은 거부한다.
 fn kind_of(file_name: &str) -> Option<BackupKind> {
+    parse_name(file_name).map(|(kind, _)| kind)
+}
+
+/// 백업 파일의 이름을 종류와 이름 속 시각(`YYYYMMDD-HHMMSS-mmm`)으로 나눈다.
+fn parse_name(file_name: &str) -> Option<(BackupKind, &str)> {
     let stem = file_name.strip_suffix(BACKUP_SUFFIX)?;
     let (kind, stamp) = if let Some(stamp) = stem.strip_prefix(BEFORE_RESTORE_PREFIX) {
         (BackupKind::BeforeRestore, stamp)
+    } else if let Some(stamp) = stem.strip_prefix(BEFORE_UPDATE_PREFIX) {
+        (BackupKind::BeforeUpdate, stamp)
     } else {
         (BackupKind::Regular, stem.strip_prefix(BACKUP_PREFIX)?)
     };
@@ -66,7 +84,36 @@ fn kind_of(file_name: &str) -> Option<BackupKind> {
             8 | 15 => b == b'-',
             _ => b.is_ascii_digit(),
         });
-    valid.then_some(kind)
+    valid.then_some((kind, stamp))
+}
+
+/// 이름 속 시각(UTC)을 유닉스 시간의 밀리초로 바꾼다. 날짜나 시각이 올바르지 않으면 `None`이다.
+fn stamp_ms(stamp: &str) -> Option<u64> {
+    let number = |range: std::ops::Range<usize>| stamp.get(range)?.parse::<u32>().ok();
+    let date = Date::new(
+        i32::try_from(number(0..4)?).ok()?,
+        number(4..6)?,
+        number(6..8)?,
+    )?;
+    let (hour, minute, second, milli) = (
+        number(9..11)?,
+        number(11..13)?,
+        number(13..15)?,
+        number(16..19)?,
+    );
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let days = u64::try_from(date.to_days()).ok()?;
+    let seconds = u64::from(hour * 3600 + minute * 60 + second);
+    Some(days * DAY_MS + seconds * 1000 + u64::from(milli))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 fn backup_name(conn: &Connection, prefix: &str) -> Result<String, StorageError> {
@@ -79,14 +126,20 @@ fn backup_name(conn: &Connection, prefix: &str) -> Result<String, StorageError> 
     Ok(format!("{prefix}{stamp}{BACKUP_SUFFIX}"))
 }
 
-/// 열린 DB의 사본을 만든다. 사본의 무결성을 확인한 뒤 이름을 바꾸어 남긴다.
-fn copy_database(source: &Connection, target: &Path) -> Result<(), StorageError> {
+/// 열린 DB의 사본을 임시 파일에 만든 뒤 이름을 바꾸어 남긴다.
+/// `verify`이면 사본의 무결성을 확인하고, 손상되어 있으면 남기지 않는다.
+fn copy_database(source: &Connection, target: &Path, verify: bool) -> Result<(), StorageError> {
     let temp = target.with_extension(format!("db{TEMP_SUFFIX}"));
     let result = (|| {
         let _ = std::fs::remove_file(&temp);
         let mut destination = Connection::open(&temp)?;
         run_backup(source, &mut destination)?;
-        check_integrity(&destination)?;
+        if verify && !is_intact(&destination) {
+            return Err(StorageError::Other(
+                "메모 저장소에 손상된 부분이 있어 백업하지 못했어요. 이전 백업은 그대로 있어요."
+                    .into(),
+            ));
+        }
         drop(destination);
         std::fs::rename(&temp, target)?;
         Ok(())
@@ -120,39 +173,36 @@ fn run_backup(source: &Connection, destination: &mut Connection) -> Result<(), S
     }
 }
 
-fn check_integrity(conn: &Connection) -> Result<(), StorageError> {
-    let result: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-    if result == "ok" {
-        Ok(())
-    } else {
-        Err(StorageError::Other(
-            "백업 파일이 손상되어 있어요. 다른 백업을 골라 주세요.".into(),
-        ))
-    }
+/// 무결성 검사를 통과하는지 확인한다. 검사 자체가 실패해도 손상된 것으로 본다.
+fn is_intact(conn: &Connection) -> bool {
+    conn.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
+        .is_ok_and(|result| result == "ok")
 }
 
 /// 백업을 만든다. 쓰기 연결에서 호출한다.
 pub fn create(conn: &Connection, dir: &Path) -> Result<BackupInfo, StorageError> {
-    create_with_prefix(conn, dir, BACKUP_PREFIX)
+    let target = create_copy(conn, dir, BACKUP_PREFIX, true)?;
+    prune(dir, &[&target]);
+    info(&target)
 }
 
-fn create_with_prefix(
+fn create_copy(
     conn: &Connection,
     dir: &Path,
     prefix: &str,
-) -> Result<BackupInfo, StorageError> {
+    verify: bool,
+) -> Result<PathBuf, StorageError> {
     std::fs::create_dir_all(dir)?;
-    let name = backup_name(conn, prefix)?;
-    let target = dir.join(&name);
-    copy_database(conn, &target)?;
-    prune(dir)?;
-    info(&target)
+    let target = dir.join(backup_name(conn, prefix)?);
+    copy_database(conn, &target, verify)?;
+    Ok(target)
 }
 
 /// 백업으로 되돌린다. 쓰기 연결에서 호출한다.
 ///
 /// 백업 파일의 무결성을 먼저 확인하고, 지금 내용을 복원 직전 백업으로 남긴 뒤 덮어쓴다.
-/// 백업이 이전 버전의 앱에서 만들어졌을 수 있으므로 덮어쓴 뒤 마이그레이션을 적용한다.
+/// 지금 DB가 손상되었을 때도 되돌릴 수 있도록 복원 직전 백업은 무결성을 따지지 않는다. 그 사본을 만들지
+/// 못하면 덮어쓰지 않는다. 백업이 이전 버전의 앱에서 만들어졌을 수 있으므로 덮어쓴 뒤 마이그레이션을 적용한다.
 pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(), StorageError> {
     if kind_of(file_name).is_none() {
         return Err(StorageError::Other("백업 파일을 찾을 수 없어요.".into()));
@@ -162,12 +212,32 @@ pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(),
         return Err(StorageError::NotFound);
     }
     let source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    check_integrity(&source)?;
+    if !is_intact(&source) {
+        return Err(StorageError::Other(
+            "백업 파일이 손상되어 있어요. 다른 백업을 골라 주세요.".into(),
+        ));
+    }
 
-    create_with_prefix(conn, dir, BEFORE_RESTORE_PREFIX)?;
+    let saved = create_copy(conn, dir, BEFORE_RESTORE_PREFIX, false)?;
     run_backup(&source, conn)?;
     drop(source);
     db::migrate(conn)?;
+    notes::renew_purge_after_restore(conn)?;
+    // 되돌린 백업 파일과 방금 남긴 사본은 지우지 않는다. 원본을 닫은 뒤에 정리한다.
+    prune(dir, &[&path, &saved]);
+    Ok(())
+}
+
+/// 업데이트한 앱이 처음 DB를 열 때 구조를 올리기 직전의 내용을 남긴다. 쓰기 연결에서 마이그레이션 전에 호출한다.
+///
+/// 올릴 구조가 없거나 새로 만든 DB이면 아무것도 하지 않는다. 손상된 DB도 남길 수 있도록 무결성을 따지지
+/// 않는다. 사본을 만들지 못하면 오류를 돌려주어, 백업 없이 구조를 올리지 않게 한다.
+pub fn before_update(conn: &Connection, dir: &Path) -> Result<(), StorageError> {
+    if !db::needs_upgrade(conn)? {
+        return Ok(());
+    }
+    let saved = create_copy(conn, dir, BEFORE_UPDATE_PREFIX, false)?;
+    prune(dir, &[&saved]);
     Ok(())
 }
 
@@ -196,31 +266,77 @@ pub fn list(dir: &Path) -> Result<Vec<BackupInfo>, StorageError> {
 }
 
 /// 가장 최근 정기 백업에서 지난 시간이다. 백업이 없으면 `None`이다.
+///
+/// 시계가 잘못 맞춰져 있던 때에 만든 미래 시각의 백업은 보지 않는다. 그 백업 때문에 자동 백업이
+/// 그 시각까지 멈추지 않게 한다.
 pub fn since_last(dir: &Path) -> Result<Option<Duration>, StorageError> {
+    let now = now_ms();
     let latest = list(dir)?
         .into_iter()
-        .find(|backup| backup.kind == BackupKind::Regular);
-    Ok(latest.map(|backup| {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
-        Duration::from_millis(now.saturating_sub(backup.created_ms))
-    }))
+        .find(|backup| backup.kind == BackupKind::Regular && backup.created_ms <= now);
+    Ok(latest.map(|backup| Duration::from_millis(now - backup.created_ms)))
 }
 
-/// 보관 개수를 넘는 오래된 백업과 남은 임시 파일을 지운다. 이 앱이 만든 이름의 파일만 지운다.
-fn prune(dir: &Path) -> Result<(), StorageError> {
-    let backups = list(dir)?;
-    for (kind, keep) in [
-        (BackupKind::Regular, KEEP_BACKUPS),
-        (BackupKind::BeforeRestore, KEEP_BEFORE_RESTORE),
-    ] {
-        for old in backups.iter().filter(|b| b.kind == kind).skip(keep) {
-            std::fs::remove_file(dir.join(&old.file_name))?;
+/// 보관 기준을 넘은 오래된 백업과 남은 임시 파일을 지운다. 이 앱이 만든 이름의 파일만 지운다.
+///
+/// - 정기 백업: 최근 7개와, 최근 7일의 날마다 가장 늦은 백업을 남긴다. 지금 백업하기를 여러 번 눌러도
+///   앞선 날의 백업이 밀려나지 않는다.
+/// - 복원 직전 백업: 최근 3개와, 최근 7일 안에 만든 것을 남긴다. 여러 번 이어서 되돌려도 처음 되돌리기
+///   직전의 내용이 남는다.
+/// - 업데이트 직전 백업: 복원 직전 백업과 같은 기준을 따로 센다.
+///
+/// `protect`의 파일은 지우지 않는다. 정리는 백업의 성공과 상관이 없으므로 지우지 못한 파일은 건너뛴다.
+fn prune(dir: &Path, protect: &[&Path]) {
+    let Ok(backups) = list(dir) else {
+        return;
+    };
+    let today = now_ms() / DAY_MS;
+    let mut days = HashSet::new();
+    let (mut regular, mut before_restore, mut before_update) = (0, 0, 0);
+    for backup in &backups {
+        let day = backup.created_ms / DAY_MS;
+        // 미래 시각의 백업도 최근 것으로 본다.
+        let recent = today.saturating_sub(day) < KEEP_DAYS;
+        let keep = match backup.kind {
+            BackupKind::Regular => {
+                regular += 1;
+                let latest_of_day = days.insert(day);
+                regular <= KEEP_BACKUPS || (recent && latest_of_day)
+            }
+            BackupKind::BeforeRestore => {
+                before_restore += 1;
+                before_restore <= KEEP_BEFORE_RESTORE || recent
+            }
+            BackupKind::BeforeUpdate => {
+                before_update += 1;
+                before_update <= KEEP_BEFORE_RESTORE || recent
+            }
+        };
+        let path = dir.join(&backup.file_name);
+        if !keep && !protect.contains(&path.as_path()) {
+            let _ = std::fs::remove_file(&path);
         }
     }
-    Ok(())
+    remove_leftover_temps(dir);
+}
+
+/// 사본을 만들다 앱이 끝나 남은 임시 파일을 지운다. 정리는 쓰기 스레드에서 사본을 다 만든 뒤에 하므로
+/// 이때 남아 있는 임시 파일은 쓰이지 않는다.
+fn remove_leftover_temps(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_temp = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(TEMP_SUFFIX))
+            .and_then(kind_of)
+            .is_some();
+        if is_temp {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn info(path: &Path) -> Result<BackupInfo, StorageError> {
@@ -229,14 +345,15 @@ fn info(path: &Path) -> Result<BackupInfo, StorageError> {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_owned();
-    let kind = kind_of(&file_name)
+    let (kind, stamp) = parse_name(&file_name)
         .ok_or_else(|| StorageError::Other("백업 파일을 찾을 수 없어요.".into()))?;
     let metadata = std::fs::metadata(path)?;
-    let created_ms = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as u64)
+    // 만든 시각은 이름의 시각이다. 파일을 옮기거나 복사해 수정 시각이 바뀌어도 그대로다.
+    let created_ms = stamp_ms(stamp)
+        .or_else(|| {
+            let modified = metadata.modified().ok()?;
+            Some(modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+        })
         .unwrap_or_default();
     Ok(BackupInfo {
         file_name,
@@ -268,9 +385,22 @@ mod tests {
             kind_of("before-restore-20261129-221530-123.db"),
             Some(BackupKind::BeforeRestore)
         );
+        assert_eq!(
+            kind_of("before-update-20261129-221530-123.db"),
+            Some(BackupKind::BeforeUpdate)
+        );
         assert_eq!(kind_of("pangnote.db"), None);
         assert_eq!(kind_of("pangnote-20261129-221530-123.db.tmp"), None);
         assert_eq!(kind_of("../pangnote-20261129-221530-123.db"), None);
         assert_eq!(kind_of("pangnote-2026112a-221530-123.db"), None);
+    }
+
+    #[test]
+    fn 이름의_시각을_밀리초로_읽는다() {
+        // 2026-11-29T22:15:30.123Z
+        assert_eq!(stamp_ms("20261129-221530-123"), Some(1_795_990_530_123));
+        assert_eq!(stamp_ms("19700101-000000-000"), Some(0));
+        assert_eq!(stamp_ms("20261332-221530-123"), None);
+        assert_eq!(stamp_ms("20261129-246030-123"), None);
     }
 }

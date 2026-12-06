@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::error::StorageError;
-use super::notes::{NOTE_COLORS, changed_one};
+use super::notes::{PRESET_COLORS, changed_one};
 
 /// 폴더 이름의 최대 글자 수다.
 pub const MAX_FOLDER_NAME_CHARS: usize = 40;
@@ -16,7 +16,7 @@ pub struct Folder {
     pub name: String,
     pub color: String,
     pub position: i64,
-    /// 휴지통에 없는 메모의 수다.
+    /// 지우지 않은 메모의 수다.
     pub note_count: i64,
 }
 
@@ -25,16 +25,16 @@ fn clean_name(name: &str) -> Result<String, StorageError> {
     let name = name.trim();
     let length = name.chars().count();
     if length == 0 || length > MAX_FOLDER_NAME_CHARS || name.chars().any(char::is_control) {
-        return Err(StorageError::Other("폴더 이름이 올바르지 않다".into()));
+        return Err(StorageError::Other("폴더 이름이 올바르지 않아요.".into()));
     }
     Ok(name.to_owned())
 }
 
 fn check_color(color: &str) -> Result<(), StorageError> {
-    if NOTE_COLORS.contains(&color) {
+    if PRESET_COLORS.contains(&color) {
         Ok(())
     } else {
-        Err(StorageError::Other("폴더 색상이 올바르지 않다".into()))
+        Err(StorageError::Other("폴더 색이 올바르지 않아요.".into()))
     }
 }
 

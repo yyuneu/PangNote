@@ -5,6 +5,11 @@
 
 :root {
   /* 시안의 Color Tokens */
+  /* 파일·폴더 링크의 아이콘이다. Lucide의 file-text, folder, network, external-link와 같은 모양이며 mask로 색을 입힌다. */
+  --pn-icon-file: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M6%2022a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h8a2.4%202.4%200%200%201%201.704.706l3.588%203.588A2.4%202.4%200%200%201%2020%208v12a2%202%200%200%201-2%202z'%2F%3E%3Cpath%20d%3D'M14%202v5a1%201%200%200%200%201%201h5'%2F%3E%3Cpath%20d%3D'M10%209H8'%2F%3E%3Cpath%20d%3D'M16%2013H8'%2F%3E%3Cpath%20d%3D'M16%2017H8'%2F%3E%3C%2Fsvg%3E");
+  --pn-icon-folder: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M20%2020a2%202%200%200%200%202-2V8a2%202%200%200%200-2-2h-7.9a2%202%200%200%201-1.69-.9L9.6%203.9A2%202%200%200%200%207.93%203H4a2%202%200%200%200-2%202v13a2%202%200%200%200%202%202Z'%2F%3E%3C%2Fsvg%3E");
+  --pn-icon-network: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Crect%20x%3D'16'%20y%3D'16'%20width%3D'6'%20height%3D'6'%20rx%3D'1'%2F%3E%3Crect%20x%3D'2'%20y%3D'16'%20width%3D'6'%20height%3D'6'%20rx%3D'1'%2F%3E%3Crect%20x%3D'9'%20y%3D'2'%20width%3D'6'%20height%3D'6'%20rx%3D'1'%2F%3E%3Cpath%20d%3D'M5%2016v-3a1%201%200%200%201%201-1h12a1%201%200%200%201%201%201v3'%2F%3E%3Cpath%20d%3D'M12%2012V8'%2F%3E%3C%2Fsvg%3E");
+  --pn-icon-external: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M15%203h6v6'%2F%3E%3Cpath%20d%3D'M10%2014%2021%203'%2F%3E%3Cpath%20d%3D'M18%2013v6a2%202%200%200%201-2%202H5a2%202%200%200%201-2-2V8a2%202%200%200%201%202-2h6'%2F%3E%3C%2Fsvg%3E");
   --pn-bg: #f8f5fe;
   --pn-surface: #ffffff;
   --pn-border: #e7def7;
@@ -30,6 +35,39 @@
   --pn-hover: #f1ebfc;
   --pn-danger: #a8443d;
   --pn-danger-soft: #fbecea;
+  /* 위험 버튼을 누를 때와 그 위의 글자다. 테마와 관계없이 그대로다. */
+  --pn-danger-strong: #933a34;
+  --pn-on-danger: #ffffff;
+  /* 복원 전 백업처럼 주의를 끄는 표시다. 테마와 관계없이 그대로다. */
+  --pn-warning: #8a5414;
+  --pn-warning-soft: #fbe8d4;
+  /* Windows 로고의 색이다. 작업표시줄 미리보기의 시작 단추에만 쓰고 테마와 관계없이 그대로다. */
+  --pn-windows: #2f9bea;
+  /* 의미가 있는 색이다. 테마와 관계없이 그대로다. */
+  --pn-star: #e2b93b;
+  --pn-sunday: #c4566a;
+  --pn-saturday: #5b6fc4;
+  --pn-close: #e2574c;
+  /* 대화 상자 뒤를 덮는 색이다. */
+  --pn-scrim: rgba(38, 30, 56, 0.4);
+  /* 사용법 안내의 어두운 막과, 막 위에서 강조색을 밝힐 때 섞는 색이다. 안내는 여기에 테마의 강조색을 섞어 쓴다. */
+  --pn-coach-dim: rgba(18, 14, 26, 0.8);
+  --pn-coach-light: #ffffff;
+  /* 강조색 위의 글자다. 밝은 강조색이면 테마가 어두운 글자로 바꾼다. */
+  --pn-on-accent: #ffffff;
+
+  /* 앱 화면의 색이다. 원래 디자인의 값이며, 사용자가 앱 색을 바꾸면 테마가 같은 이름으로 덮어쓴다. */
+  --pn-app-sidebar: #f4effc;
+  --pn-app-list: #f8f5fe;
+  --pn-app-pane: #fbf9ff;
+  --pn-app-selected: #e6dcf8;
+  --pn-app-selected-list: #e9e0f8;
+  --pn-app-badge: rgba(155, 126, 219, 0.16);
+  --pn-app-badge-active: rgba(155, 126, 219, 0.26);
+  --pn-app-titlebar-hover: rgba(155, 126, 219, 0.16);
+  --pn-app-control: #d9d0ea;
+  --pn-app-titlebar-from: #f3edfc;
+  --pn-app-titlebar-to: #efe8fa;
 
   --pn-radius-sm: 8px;
   --pn-radius-md: 12px;
@@ -45,102 +83,19 @@
   --pn-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --pn-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  font-family:
-    "Pretendard Variable",
-    Pretendard,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  /* 앱의 기본 글꼴이다. 메모별 글꼴이 PC에 없을 때 본문도 이 글꼴로 보인다. */
+  --pn-font: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", sans-serif;
+  /* 메모 본문의 글꼴이다. 설정에서 기본 글꼴을 고르면 문서 뿌리에서 이 값을 덮는다. */
+  --pn-body-font: var(--pn-font);
+
+  font-family: var(--pn-font);
   color: var(--pn-text);
   background: var(--pn-bg);
 }
 
-/* 메모 색상: 에셋 시트의 여섯 가지다. 독립 메모 창의 머리띠와 바탕, 목록의 색 점에 쓴다.
-   강조색도 함께 바꾼다. 메모 관리 창의 편집 영역과 메모 창 안의 버튼, 체크박스, 마감일 배지, 달력, 테두리가
-   메모 색상을 따른다. 사이드바와 메모 목록은 앱의 색(라벤더)을 유지한다. */
-[data-note-color="lavender"] {
-  --note-head: #e9defb;
-  --note-body: #f7f2fe;
-  --note-line: #dccdf5;
-  --note-dot: #c8b6e6;
-  --pn-accent: #9b7edb;
-  --pn-accent-strong: #8767cf;
-  --pn-accent-text: #6b4fc0;
-  --pn-accent-soft: #ede6fb;
-  --pn-accent-line: #c8b6e6;
-  --pn-hover: #efe8fc;
-  --pn-border: #e7def7;
-}
-
-[data-note-color="rose"] {
-  --note-head: #fbd2dc;
-  --note-body: #fdebef;
-  --note-line: #f4c0cd;
-  --note-dot: #f3b6b4;
-  --pn-accent: #cf6680;
-  --pn-accent-strong: #bd5470;
-  --pn-accent-text: #9a3450;
-  --pn-accent-soft: #fbe1e8;
-  --pn-accent-line: #eeb0bf;
-  --pn-hover: #fadbe3;
-  --pn-border: #f3d6de;
-}
-
-[data-note-color="butter"] {
-  --note-head: #fae9b4;
-  --note-body: #fdf6dc;
-  --note-line: #eedb9b;
-  --note-dot: #f6dc8e;
-  --pn-accent: #b07f12;
-  --pn-accent-strong: #99690b;
-  --pn-accent-text: #6e4e08;
-  --pn-accent-soft: #f9edc9;
-  --pn-accent-line: #e5c97a;
-  --pn-hover: #f8e9bd;
-  --pn-border: #efe0b4;
-}
-
-[data-note-color="sage"] {
-  --note-head: #d6eecf;
-  --note-body: #edf7e9;
-  --note-line: #c1e0b9;
-  --note-dot: #b8d7bc;
-  --pn-accent: #5e9e6b;
-  --pn-accent-strong: #4c8a59;
-  --pn-accent-text: #35704a;
-  --pn-accent-soft: #dff0e2;
-  --pn-accent-line: #a7d0ae;
-  --pn-hover: #d9ecdb;
-  --pn-border: #d1e7d4;
-}
-
-[data-note-color="sky"] {
-  --note-head: #cee2f9;
-  --note-body: #e9f2fd;
-  --note-line: #b8d3f2;
-  --note-dot: #a8cbef;
-  --pn-accent: #5b8fd6;
-  --pn-accent-strong: #4679c2;
-  --pn-accent-text: #2f5f9e;
-  --pn-accent-soft: #dfeafb;
-  --pn-accent-line: #a7c4ec;
-  --pn-hover: #d8e6fa;
-  --pn-border: #d1e0f5;
-}
-
-[data-note-color="white"] {
-  --note-head: #f3f0f8;
-  --note-body: #ffffff;
-  --note-line: #e7def7;
-  --note-dot: #ffffff;
-  --pn-accent: #9b7edb;
-  --pn-accent-strong: #8767cf;
-  --pn-accent-text: #6b4fc0;
-  --pn-accent-soft: #ede6fb;
-  --pn-accent-line: #c8b6e6;
-  --pn-hover: #f3eefc;
-  --pn-border: #e7def7;
-}
+/* 메모 색의 변수([data-note-color])는 src/lib/theme/theme.ts가 만들어 <style id="pn-theme">에 넣는다.
+   사용자가 바꾼 색과 파생 색(글자, 테두리, 올림, 선택)을 함께 계산한다. 메모 창, 색 점, 색 버튼에 쓴다.
+   메모 관리 창은 편집 영역까지 모두 :root의 앱 색을 쓴다. */
 
 html,
 body,
@@ -174,7 +129,7 @@ input {
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 999px;
-  background: var(--pn-lavender);
+  background: var(--pn-accent-line);
   background-clip: content-box;
 }
 
@@ -199,7 +154,7 @@ input {
   border-radius: var(--pn-radius-sm);
   background: linear-gradient(180deg, var(--pn-accent), var(--pn-accent-strong));
   box-shadow: var(--pn-shadow-sm);
-  color: #ffffff;
+  color: var(--pn-on-accent);
   font-weight: 600;
   cursor: pointer;
   transition: scale 300ms var(--pn-ease-spring);
@@ -313,6 +268,100 @@ input {
   line-height: 1.5;
   text-align: center;
   white-space: nowrap;
+}
+
+/* 날짜 선택기의 결을 따르는 부드러운 면이다. 날짜 선택기, 링크 메뉴, 링크 대화 상자가 같이 쓴다.
+   색은 테마의 변수에서 섞어 만들므로 메모 색, 앱 색, 어두운 바탕을 따라간다.
+   이 클래스를 단 요소의 테마 변수로 계산되므로 메모 색이 정해진 요소(또는 그 안)에 단다. */
+.pn-soft {
+  --pn-soft-card: color-mix(in srgb, var(--pn-surface) 80%, var(--pn-accent-soft));
+  --pn-soft-tint: color-mix(in srgb, var(--pn-accent-soft) 72%, var(--pn-surface));
+  --pn-soft-hover: color-mix(in srgb, var(--pn-accent-soft) 80%, var(--pn-surface));
+  --pn-soft-badge: color-mix(in srgb, var(--pn-accent) 32%, var(--pn-surface));
+  --pn-soft-neutral: color-mix(in srgb, var(--pn-text) 6%, var(--pn-surface));
+  --pn-soft-ink: color-mix(in srgb, var(--pn-text) 72%, var(--pn-accent-text));
+  --pn-soft-divider: color-mix(in srgb, var(--pn-border) 80%, var(--pn-surface));
+  --pn-soft-edge: color-mix(in srgb, var(--pn-border) 55%, transparent);
+  --pn-soft-shadow:
+    0 20px 48px color-mix(in srgb, var(--pn-accent) 20%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pn-accent) 10%, transparent);
+}
+
+/* 부드러운 면 위의 단추다. 테두리 없이 옅은 바탕만 있고, 올리면 살짝 커지고 누르면 줄어든다.
+   tint는 강조색 계열, neutral은 무채색, danger는 삭제, primary는 주 동작이다. */
+.pn-soft-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 200ms var(--pn-ease-soft),
+    scale 300ms var(--pn-ease-spring);
+}
+
+.pn-soft-button:hover:not(:disabled) {
+  scale: 1.04;
+}
+
+.pn-soft-button:active:not(:disabled) {
+  scale: 0.95;
+}
+
+.pn-soft-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pn-soft-button:focus-visible {
+  outline: 2px solid var(--pn-accent);
+  outline-offset: 2px;
+}
+
+.pn-soft-button.tint {
+  background: var(--pn-soft-tint);
+  color: var(--pn-accent-text);
+}
+
+.pn-soft-button.tint > svg {
+  color: var(--pn-accent);
+}
+
+.pn-soft-button.tint:hover:not(:disabled) {
+  background: var(--pn-soft-hover);
+}
+
+.pn-soft-button.danger {
+  background: var(--pn-danger-soft);
+  color: var(--pn-danger);
+}
+
+.pn-soft-button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pn-danger) 14%, var(--pn-surface));
+}
+
+.pn-soft-button.neutral {
+  background: var(--pn-soft-neutral);
+  color: var(--pn-text-subtle);
+}
+
+.pn-soft-button.neutral:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pn-text) 10%, var(--pn-surface));
+}
+
+.pn-soft-button.primary {
+  gap: 8px;
+  padding: 0 18px 0 15px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pn-accent) 88%, var(--pn-surface)), var(--pn-accent));
+  color: var(--pn-on-accent);
 }
 
 /* 등장 애니메이션이다. fill-mode는 backwards로 쓴다. both는 끝난 뒤에도 transform·filter가 남아 자식의 위치와 잘림이 틀어진다. */

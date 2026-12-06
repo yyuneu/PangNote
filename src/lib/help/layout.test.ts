@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findFreeSpot, layoutCoachMarks, leaderPath, type CoachMark, type CoachTarget } from "./layout";
+import { layoutCoachMarks, leaderPath, type CoachMark, type CoachTarget } from "./layout";
 
 const VIEWPORT = { width: 900, height: 680 };
 const LABEL = { labelWidth: 170, labelHeight: 44, nameCenterY: 32 };
@@ -205,7 +205,36 @@ describe("layoutCoachMarks", () => {
   });
 
   it("요소가 없으면 아무것도 표시하지 않는다", () => {
-    expect(layoutCoachMarks([], VIEWPORT)).toEqual({ marks: [], obstacles: [], overflow: false });
+    expect(layoutCoachMarks([], VIEWPORT)).toEqual({ marks: [], overflow: false });
+  });
+
+  it("비워 둔 자리에는 설명 글을 두지 않는다", () => {
+    // 아래쪽 요소의 설명 글이 층을 쌓아 올라가다 비워 둔 자리에 닿으면 넘친 것으로 본다.
+    const low = { width: 900, height: 300 };
+    const stacked = [target("a", 100, 250), target("b", 110, 250), target("c", 120, 250)];
+    const dock = { left: 80, top: 0, width: 300, height: 120 };
+    expect(layoutCoachMarks(stacked, low).overflow).toBe(false);
+    expect(layoutCoachMarks(stacked, low, { reserved: [dock] }).overflow).toBe(true);
+    // 가로로 떨어진 자리는 막지 않는다.
+    expect(layoutCoachMarks(stacked, low, { reserved: [{ ...dock, left: 600 }] }).overflow).toBe(false);
+
+    // 옆 설명 글은 비워 둔 자리를 피해 옮겨 놓는다.
+    const newNote = { ...target("new-note", 12, 40, 184, 40), beside: true };
+    const [mark] = layoutCoachMarks([newNote], VIEWPORT, {
+      reserved: [{ left: 200, top: 0, width: 300, height: 90 }],
+    }).marks;
+    expect(mark.labelTop).toBeGreaterThanOrEqual(90);
+  });
+
+  it("위쪽과 아래쪽의 설명 글이 같은 높이에 있어도 가로로 떨어져 있으면 넘치지 않는다", () => {
+    const low = { width: 900, height: 200 };
+    const left = target("left", 40, 20);
+    const right = target("right", 700, 150);
+    const { marks, overflow } = layoutCoachMarks([left, right], low);
+    expect(overflow).toBe(false);
+    // 설명 글이 서로 겹치는 높이에 있다.
+    const [a, b] = marks.map(labelBox);
+    expect(a.bottom > b.top).toBe(true);
   });
 
   it("요소마다 테두리의 간격을 다르게 줄 수 있다", () => {
@@ -231,36 +260,6 @@ describe("layoutCoachMarks", () => {
       item.rect.top === 300 ? { ...item, rect: { ...item.rect, top: 360 } } : item,
     );
     expect(layoutCoachMarks(shortRoomy, { width: 900, height: 420 }).overflow).toBe(false);
-  });
-});
-
-describe("findFreeSpot", () => {
-  it("막는 것이 없으면 화면 가운데에 놓는다", () => {
-    const spot = findFreeSpot([], { width: 300, height: 200 }, VIEWPORT)!;
-    expect(Math.abs(spot.left - 300)).toBeLessThanOrEqual(8);
-    expect(Math.abs(spot.top - 240)).toBeLessThanOrEqual(8);
-  });
-
-  it("설명 글과 연결선을 피해 놓는다", () => {
-    const { obstacles } = layoutCoachMarks([...HEADER, ...TOOLBAR], VIEWPORT);
-    const size = { width: 340, height: 250 };
-    const spot = findFreeSpot(obstacles, size, VIEWPORT)!;
-
-    expect(spot).not.toBeNull();
-    for (const box of obstacles) {
-      const apart =
-        spot.left >= box.left + box.width ||
-        spot.left + size.width <= box.left ||
-        spot.top >= box.top + box.height ||
-        spot.top + size.height <= box.top;
-      expect(apart).toBe(true);
-    }
-  });
-
-  it("놓을 자리가 없으면 null을 반환한다", () => {
-    const wall = [{ left: 0, top: 0, width: 900, height: 680 }];
-    expect(findFreeSpot(wall, { width: 100, height: 40 }, VIEWPORT)).toBeNull();
-    expect(findFreeSpot([], { width: 1000, height: 40 }, VIEWPORT)).toBeNull();
   });
 });
 

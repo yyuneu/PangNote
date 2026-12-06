@@ -47,9 +47,7 @@ export interface CoachMark {
 
 export interface CoachLayout {
   marks: CoachMark[];
-  /** 테두리, 연결선, 설명 글이 차지하는 영역이다. 다른 내용을 놓을 빈자리를 찾을 때 쓴다. */
-  obstacles: Box[];
-  /** 설명 글이 화면 밖으로 나가거나 위쪽과 아래쪽의 설명 글이 서로 만나는지 여부다. */
+  /** 설명 글이 화면 밖이나 비워 둘 자리로 나가거나, 위쪽 요소와 아래쪽 요소의 설명 글과 연결선이 서로 만나는지 여부다. */
   overflow: boolean;
 }
 
@@ -264,16 +262,18 @@ function arrange(targets: CoachTarget[], viewportWidth: number): Arrangement {
  * UI 요소마다 테두리, 연결선, 설명 글의 위치를 계산한다.
  *
  * 화면의 위쪽 절반에 있는 요소는 설명을 아래에, 아래쪽 절반에 있는 요소는 설명을 위에 둔다.
+ * `reserved`에는 설명 글을 두지 않는다. 안내의 단추 줄처럼 다른 것을 둘 자리를 비워 둔다.
  */
 export function layoutCoachMarks(
   targets: CoachTarget[],
   viewport: { width: number; height: number },
+  { reserved = [] }: { reserved?: Box[] } = {},
 ): CoachLayout {
   const marks: CoachMark[] = [];
-  const obstacles: Box[] = [];
-  // 위쪽 요소의 설명 글 가운데 가장 아래와, 아래쪽 요소의 설명 글 가운데 가장 위다.
-  let lowestBelow = -Infinity;
-  let highestAbove = Infinity;
+  /** 테두리, 연결선, 설명 글, 비워 둘 자리다. 옆 설명 글이 겹치지 않을 자리를 찾을 때 쓴다. */
+  const obstacles: Box[] = [...reserved];
+  /** 아래에 설명을 둔 요소(0)와 위에 설명을 둔 요소(1)의 설명 글과 연결선이 차지하는 영역이다. */
+  const sideAreas: [Box[], Box[]] = [[], []];
   let outside = false;
 
   // 옆에 설명을 두는 요소의 테두리를 먼저 모아 둔다. 옆 설명 글이 다른 요소의 테두리를 피하는 데 쓴다.
@@ -312,10 +312,19 @@ export function layoutCoachMarks(
       const lineX = target.rect.left + target.rect.width / 2;
       const fromY = above ? outline.top : outline.top + outline.height;
 
-      const labelBottom = labelTop + target.labelHeight;
-      if (above) highestAbove = Math.min(highestAbove, labelTop);
-      else lowestBelow = Math.max(lowestBelow, labelBottom);
-      if (labelTop < MARGIN || labelBottom > viewport.height - MARGIN) outside = true;
+      const labelBox: Box = {
+        left: option.labelLeft,
+        top: labelTop,
+        width: target.labelWidth,
+        height: target.labelHeight,
+      };
+      if (
+        labelTop < MARGIN ||
+        labelTop + target.labelHeight > viewport.height - MARGIN ||
+        reserved.some((box) => meets(labelBox, box, 0))
+      ) {
+        outside = true;
+      }
 
       let dotX = lineX;
       let dotY: number;
@@ -338,20 +347,16 @@ export function layoutCoachMarks(
         above,
       });
 
-      obstacles.push(outline, {
-        left: option.labelLeft,
-        top: labelTop,
-        width: target.labelWidth,
-        height: target.labelHeight,
-      });
       const lineTop = Math.min(fromY, dotY);
       const lineLeft = Math.min(lineX, dotX);
-      obstacles.push({
+      const lineBox: Box = {
         left: lineLeft,
         top: lineTop,
         width: Math.max(lineX, dotX) - lineLeft,
         height: Math.max(fromY, dotY) - lineTop,
-      });
+      };
+      obstacles.push(outline, labelBox, lineBox);
+      sideAreas[above ? 1 : 0].push(labelBox, lineBox);
     });
   }
 
@@ -404,7 +409,19 @@ export function layoutCoachMarks(
     }
   }
 
-  return { marks, obstacles, overflow: outside || lowestBelow + ROW_GAP > highestAbove };
+  // 위쪽 요소와 아래쪽 요소의 설명이 같은 높이까지 와도 가로로 떨어져 있으면 괜찮다. 실제로 만날 때만 넘친 것으로 본다.
+  const sidesMeet = sideAreas[0].some((box) => sideAreas[1].some((other) => meets(box, other, ROW_GAP)));
+  return { marks, overflow: outside || sidesMeet };
+}
+
+/** 두 영역이 겹치거나 위아래로 `gap`보다 가까운지 여부다. 너비가 0인 세로 연결선도 다룬다. */
+function meets(a: Box, b: Box, gap: number): boolean {
+  return (
+    a.left < b.left + b.width &&
+    a.left + a.width > b.left &&
+    a.top < b.top + b.height + gap &&
+    a.top + a.height + gap > b.top
+  );
 }
 
 /** 옆 설명을 옮겨 볼 최대 거리다. */
@@ -451,44 +468,5 @@ function besideLabelTop(
   return preferred;
 }
 
-/** 빈자리를 찾을 때 위치를 옮겨 보는 간격이다. */
+/** 옆 설명 글의 높이를 옮겨 보는 간격이다. */
 const SPOT_STEP = 8;
-
-/**
- * 주어진 크기의 상자를 다른 영역과 겹치지 않게 놓을 수 있는 자리를 찾는다.
- * 여러 곳에 놓을 수 있으면 화면 가운데에 가장 가까운 자리를 고른다. 자리가 없으면 `null`이다.
- */
-export function findFreeSpot(
-  obstacles: Box[],
-  size: { width: number; height: number },
-  viewport: { width: number; height: number },
-  gap = 16,
-): { left: number; top: number } | null {
-  const maxLeft = viewport.width - MARGIN - size.width;
-  const maxTop = viewport.height - MARGIN - size.height;
-  if (maxLeft < MARGIN || maxTop < MARGIN) return null;
-
-  const idealLeft = (viewport.width - size.width) / 2;
-  const idealTop = (viewport.height - size.height) / 2;
-  let best: { left: number; top: number } | null = null;
-  let bestDistance = Infinity;
-
-  for (let top = MARGIN; top <= maxTop; top += SPOT_STEP) {
-    for (let left = MARGIN; left <= maxLeft; left += SPOT_STEP) {
-      const distance = (left - idealLeft) ** 2 + (top - idealTop) ** 2;
-      if (distance >= bestDistance) continue;
-      const blocked = obstacles.some(
-        (box) =>
-          left < box.left + box.width + gap &&
-          left + size.width > box.left - gap &&
-          top < box.top + box.height + gap &&
-          top + size.height > box.top - gap,
-      );
-      if (!blocked) {
-        best = { left, top };
-        bestDistance = distance;
-      }
-    }
-  }
-  return best;
-}

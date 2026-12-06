@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveClient, type SaveRequest, type SaveResponse, type SaveState } from "./saveClient";
 
 class Conflict extends Error {}
+class Gone extends Error {}
 
 interface PendingCall {
   request: SaveRequest;
@@ -43,6 +44,7 @@ function createClient(backend: ReturnType<typeof createBackend>, revision = 0) {
     revision,
     save: backend.save,
     isConflict: (error) => error instanceof Conflict,
+    isGone: (error) => error instanceof Gone,
     onStateChange: (state) => states.push(state),
     retryDelayMs: 1000,
     maxRetryDelayMs: 4000,
@@ -286,6 +288,26 @@ describe("SaveClient", () => {
 
     expect(backend.calls).toHaveLength(1);
     expect(client.currentState).toBe("conflict");
+  });
+
+  it("메모가 없어서 실패하면 재시도하지 않고 flush는 false를 반환한다", async () => {
+    const backend = createBackend();
+    const client = createClient(backend);
+
+    client.update(snapshot("가"));
+    backend.calls[0].reject(new Gone());
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(backend.calls).toHaveLength(1);
+    expect(client.currentState).toBe("gone");
+    expect(await client.flush()).toBe(false);
+    expect(backend.calls).toHaveLength(1);
+
+    // 이후의 변경도 보내지 않는다
+    client.update(snapshot("나"));
+    expect(await client.flush()).toBe(false);
+    expect(backend.calls).toHaveLength(1);
   });
 
   it("flush는 진행 중인 요청과 보류분이 모두 저장될 때까지 기다린다", async () => {

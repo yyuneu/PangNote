@@ -1,0 +1,28 @@
+# GitHub 릴리스의 "Generate release notes"가 PR을 묶는 기준이다.
+# PR 제목의 타입(feat, fix 등)과 같은 이름의 라벨을 달면 아래 분류로 들어간다.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: 새 기능
+      labels:
+        - feat
+    - title: 버그 수정
+      labels:
+        - fix
+    - title: 성능 개선
+      labels:
+        - perf
+    - title: 화면과 디자인
+      labels:
+        - style
+    - title: 코드 정리
+      labels:
+        - refactor
+    - title: 문서
+      labels:
+        - docs
+    - title: 기타
+      labels:
+        - "*"

@@ -2,7 +2,10 @@ mod autostart;
 #[cfg(feature = "bench")]
 mod bench;
 mod commands;
+mod fonts;
+mod links;
 pub mod storage;
+mod taskbar;
 mod tray;
 
 use std::time::Duration;
@@ -27,6 +30,7 @@ macro_rules! app_commands {
         tauri::generate_handler![
             commands::create_note,
             commands::get_note,
+            commands::get_note_summary,
             commands::list_notes,
             commands::set_note_folder,
             commands::list_folders,
@@ -47,9 +51,13 @@ macro_rules! app_commands {
             commands::save_note,
             commands::set_note_favorite,
             commands::set_note_color,
-            commands::trash_note,
-            commands::restore_note,
-            commands::purge_note,
+            commands::set_note_font,
+            commands::list_fonts,
+            commands::delete_notes,
+            commands::restore_notes,
+            commands::deleted_notes,
+            commands::restore_deleted_notes,
+            commands::purge_deleted_notes,
             commands::open_note_window,
             commands::list_note_windows,
             commands::note_window_state,
@@ -57,8 +65,39 @@ macro_rules! app_commands {
             commands::save_note_window_geometry,
             commands::mark_note_window_closed,
             commands::open_main_window,
+            commands::open_calendar_widget,
+            commands::widget_window_state,
+            commands::set_widget_window_pinned,
+            commands::save_widget_window_geometry,
+            commands::resize_widget_window,
+            commands::expand_widget_window,
+            commands::restore_widget_window,
+            commands::mark_widget_window_closed,
+            commands::open_seneca_widget,
+            commands::seneca_load,
+            commands::seneca_save_paper,
+            commands::seneca_delete_paper,
+            commands::seneca_save_preset,
+            commands::seneca_delete_preset,
+            commands::seneca_set_favorite,
+            commands::seneca_touch_recent,
+            commands::seneca_add_history,
+            commands::seneca_rename_history,
+            commands::seneca_set_history_favorite,
+            commands::seneca_delete_history,
+            commands::open_link,
+            commands::pick_link_path,
             commands::get_setting,
             commands::set_setting,
+            commands::get_taskbar_policy,
+            commands::set_taskbar_policy,
+            commands::set_taskbar_icon,
+            commands::list_calendar,
+            commands::get_event,
+            commands::create_event,
+            commands::update_event,
+            commands::delete_event,
+            commands::change_task,
             $($extra),*
         ]
     };
@@ -79,11 +118,21 @@ pub fn run() {
         }))
         .setup(move |app| {
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
-            let data_dir = data_dir(app)?;
-            let storage = Storage::open(&data_dir.join(DB_FILE_NAME))?;
+            let opened = data_dir(app).and_then(|dir| {
+                Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())
+            });
+            let storage = match opened {
+                Ok(storage) => storage,
+                Err(error) => {
+                    show_startup_error(&error.to_string());
+                    return Err(error);
+                }
+            };
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
+            app.manage(taskbar::TaskbarIcons::default());
+            app.manage(commands::WidgetRoom::default());
             let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()
@@ -101,11 +150,32 @@ pub fn run() {
                     .is_ok()
                 })
                 .count();
+            // 지난 실행에서 닫지 않은 캘린더 위젯을 다시 연다.
+            let widget_restored = storage
+                .get_widget_window(storage::CALENDAR_WIDGET)
+                .is_ok_and(|state| {
+                    state.is_open
+                        && commands::open_calendar_widget_for(
+                            app.handle(),
+                            &state,
+                            commands::WidgetStart::Restore,
+                        )
+                        .is_ok()
+                });
+
+            // 지난 실행에서 닫지 않은 세네카 계산기를 다시 연다.
+            let seneca_restored =
+                storage
+                    .get_widget_window(storage::SENECA_WIDGET)
+                    .is_ok_and(|state| {
+                        state.is_open
+                            && commands::open_seneca_widget_for(app.handle(), &state).is_ok()
+                    });
 
             if !autostarted {
                 commands::show_main_window(app.handle())?;
-            } else if restored == 0 {
-                // 띄워 둔 메모가 없으면 보여 줄 창이 없으므로 종료한다.
+            } else if restored == 0 && !widget_restored && !seneca_restored {
+                // 띄워 둔 메모와 위젯이 없으면 보여 줄 창이 없으므로 종료한다.
                 app.handle().exit(0);
             }
 
@@ -134,6 +204,7 @@ pub fn run() {
             event: WindowEvent::Destroyed,
             ..
         } => {
+            taskbar::forget_icon(app_handle, &label);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 // 메모 관리 창이 이미 닫힌 경우의 전송 실패는 무시한다.
                 let _ = app_handle.emit_to(MAIN_WINDOW, NOTE_WINDOW_CLOSED, note_id);
@@ -149,10 +220,37 @@ pub fn run() {
     });
 }
 
-/// 하루에 한 번 자동 백업을 만든다.
+/// 메모 저장소를 열지 못해 시작하지 못했음을 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
+/// 오류 문구에는 메모 내용이 들어가지 않는다.
+#[cfg(windows)]
+fn show_startup_error(detail: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+
+    let text = HSTRING::from(format!(
+        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{detail}"
+    ));
+    // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
+    unsafe {
+        MessageBoxW(
+            None,
+            &text,
+            &HSTRING::from("pangnote"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error(_detail: &str) {}
+
+/// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
 /// 한 시간마다 마지막 백업이 하루보다 오래되었는지 확인하고, 그럴 때만 백업한다. 앱을 시작한 직후에는
 /// 시작을 느리게 하지 않도록 잠시 기다린다. 백업에 실패하면 다음 확인 때 다시 시도한다.
+/// 지운 메모의 정리는 백업 확인 뒤에 한다. 같은 확인에서 백업했다면 그 백업에 정리 전의 내용이 들어 있다.
+/// 백업을 만들지 못했거나 마지막 백업을 확인하지 못한 때에는 정리하지 않는다.
 fn start_backup_schedule(app: AppHandle) {
     let _ = std::thread::Builder::new()
         .name("pangnote-backup".into())
@@ -160,11 +258,22 @@ fn start_backup_schedule(app: AppHandle) {
             std::thread::sleep(BACKUP_FIRST_CHECK);
             loop {
                 if let Some(storage) = app.try_state::<Storage>() {
-                    let due = storage
-                        .since_last_backup()
+                    let since = storage.since_last_backup();
+                    let due = since
+                        .as_ref()
                         .is_ok_and(|since| since.is_none_or(|elapsed| elapsed >= BACKUP_INTERVAL));
-                    if due {
-                        let _ = tauri::async_runtime::block_on(storage.create_backup());
+                    // 정리 전의 내용이 담긴 하루 안의 백업이 있을 때만 지운다.
+                    let backed_up = if due {
+                        tauri::async_runtime::block_on(storage.create_backup()).is_ok()
+                    } else {
+                        since.is_ok()
+                    };
+                    let purged = backed_up
+                        && tauri::async_runtime::block_on(storage.purge_expired_notes())
+                            .is_ok_and(|count| count > 0);
+                    if purged {
+                        // 지운 메모에 연결되어 있던 일정은 연결만 끊긴다.
+                        commands::notify_calendar(&app);
                     }
                 }
                 std::thread::sleep(BACKUP_CHECK_INTERVAL);

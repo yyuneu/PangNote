@@ -114,6 +114,290 @@ fn 이전_형식의_빈_문서를_빈_문단이_있는_문서로_바꾼다() {
     assert!(doc("with-text").contains("내용"));
 }
 
+/// 다섯 번째 마이그레이션까지 적용된 DB를 만든다. 내 색 칸이 생기기 전의 형식이다.
+fn version_5_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_1_db(path);
+    for (version, sql) in [
+        (2, include_str!("../migrations/0002_empty_doc.sql")),
+        (3, include_str!("../migrations/0003_settings.sql")),
+        (4, include_str!("../migrations/0004_note_index.sql")),
+        (
+            5,
+            include_str!("../migrations/0005_folders_versions_search.sql"),
+        ),
+    ] {
+        conn.execute_batch(sql).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 't')",
+            [version],
+        )
+        .unwrap();
+    }
+    conn
+}
+
+#[test]
+fn 내_색_칸을_더해도_기존_메모와_버전_기록과_창_상태가_남는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_5_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, folder_id) VALUES
+            ('a', '첫째', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 4, 't', 't', 1, 'sage', 'f');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '첫째', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    // 색과 내용, 리비전, 폴더는 그대로다.
+    assert_eq!(note.color, "sage");
+    assert_eq!(note.revision, 4);
+    assert!(note.favorite);
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.doc.contains("내용"));
+    // 올린 뒤에는 내 색 칸을 정할 수 있다.
+    block_on(storage.set_note_color("a".into(), "custom1".into())).unwrap();
+    assert_eq!(storage.get_note("a").unwrap().color, "custom1");
+    storage.shutdown();
+}
+
+/// 여섯 번째 마이그레이션까지 적용된 DB를 만든다. 메모별 글꼴이 생기기 전의 형식이다.
+fn version_6_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_5_db(path);
+    conn.execute_batch(include_str!("../migrations/0006_note_custom_color.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (6, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 글꼴_열을_더해도_기존_메모와_버전_기록과_창_상태가_남는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_6_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, custom_color, folder_id) VALUES
+            ('a', '첫째', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 4, 't', 'u', 1, 'sage', 'custom2', 'f');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '첫째', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    // 기존 메모는 글꼴이 없고 나머지는 그대로다.
+    assert_eq!(note.font_family, None);
+    assert_eq!(note.color, "custom2");
+    assert_eq!(note.revision, 4);
+    assert_eq!(note.updated_at, "u");
+    assert!(note.favorite);
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.doc.contains("내용"));
+    storage.shutdown();
+}
+
+/// 일곱 번째 마이그레이션까지 적용된 DB를 만든다. 캘린더가 생기기 전의 형식이다.
+fn version_7_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_6_db(path);
+    conn.execute_batch(include_str!("../migrations/0007_note_font.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (7, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 캘린더를_더하면_기존_메모는_그대로이고_마감일_문단이_색인에_채워진다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_7_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, custom_color, folder_id, font_family) VALUES
+            ('a', '출간 준비', '{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"p1","checked":false,"due":"2026-12-18"},"content":[{"type":"text","text":"콘텐츠 정리"}]},
+                {"type":"paragraph","attrs":{"id":"p2","checked":true,"due":"2026-12-07"},"content":[{"type":"text","text":"자료 정리"}]},
+                {"type":"paragraph","attrs":{"id":"p3","checked":false,"due":null},"content":[{"type":"text","text":"마감일 없음"}]},
+                {"type":"paragraph","attrs":{"checked":false,"due":"2026-12-09"},"content":[{"type":"text","text":"식별자 없음"}]}]}', 4, 't', 'u', 1, 'sage', 'custom2', 'f', '나눔고딕'),
+            ('b', '빈 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 0, 't', 'u', 0, 'lavender', NULL, NULL, NULL);
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, deleted_at) VALUES
+            ('c', '휴지통', '{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"p9","checked":false,"due":"2026-12-20"},"content":[{"type":"text","text":"지운 메모의 할 일"}]}]}', 2, 't', 'u', 'd');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '출간 준비', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);
+           INSERT INTO settings (key, value) VALUES ('taskbar', '{"note":true,"grouping":"kind"}');"#,
+    )
+    .unwrap();
+    let doc_before: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 3);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    assert_eq!(count("settings"), 1);
+    // 일정과 위젯 창은 비어 있고, 색인에는 식별자와 마감일이 있는 문단만 들어간다. 지운 메모도 색인한다.
+    assert_eq!(count("events"), 0);
+    assert_eq!(count("event_exceptions"), 0);
+    assert_eq!(count("widget_windows"), 0);
+    assert_eq!(count("note_tasks"), 3);
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    // 문서는 바꾸지 않는다.
+    let doc_after: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(doc_after, doc_before);
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    let note = storage.get_note("a").unwrap();
+    assert_eq!(note.revision, 4);
+    assert_eq!(note.updated_at, "u");
+    assert_eq!(note.color, "custom2");
+    assert_eq!(note.font_family.as_deref(), Some("나눔고딕"));
+    assert_eq!(note.folder_id.as_deref(), Some("f"));
+    assert!(note.favorite);
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
+
+    // 지우지 않은 메모의 할 일만 캘린더에 보인다.
+    let items = storage.list_calendar("2026-12-01", "2026-12-31").unwrap();
+    let found: Vec<_> = items
+        .iter()
+        .map(|item| (item.date.as_str(), item.title.as_str(), item.done))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("2026-12-07", "자료 정리", Some(true)),
+            ("2026-12-18", "콘텐츠 정리", Some(false)),
+        ]
+    );
+    assert_eq!(items[0].color, "custom2");
+
+    // 지운 메모를 되돌리면 그 메모의 할 일도 보인다.
+    block_on(storage.restore_notes(vec!["c".into()])).unwrap();
+    assert_eq!(
+        storage
+            .list_calendar("2026-12-01", "2026-12-31")
+            .unwrap()
+            .len(),
+        3
+    );
+    storage.shutdown();
+}
+
+#[test]
+fn 메모의_글꼴은_메모마다_따로_저장되고_다시_열어도_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_note(None)).unwrap();
+    let second = block_on(storage.create_note(None)).unwrap();
+    assert_eq!(first.font_family, None);
+    block_on(storage.save_note(save_input(&first.id, first.revision, "본문"))).unwrap();
+    let before = storage.get_note(&first.id).unwrap();
+
+    let stored = block_on(storage.set_note_font(first.id.clone(), Some("  나눔고딕 ".into())));
+    assert_eq!(stored.unwrap().as_deref(), Some("나눔고딕"));
+
+    let after = storage.get_note(&first.id).unwrap();
+    assert_eq!(after.font_family.as_deref(), Some("나눔고딕"));
+    // 본문, 리비전, 수정 시각은 바뀌지 않는다.
+    assert_eq!(after.doc, before.doc);
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.updated_at, before.updated_at);
+    // 다른 메모에는 적용되지 않는다.
+    assert_eq!(storage.get_note(&second.id).unwrap().font_family, None);
+    storage.shutdown();
+
+    // 앱을 다시 켜도 남는다. PC에 없는 글꼴 이름이어도 지우지 않는다.
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(
+        storage.get_note(&first.id).unwrap().font_family.as_deref(),
+        Some("나눔고딕")
+    );
+    // 저장해도 글꼴은 그대로다.
+    block_on(storage.save_note(save_input(&first.id, before.revision, "고친 본문"))).unwrap();
+    assert_eq!(
+        storage.get_note(&first.id).unwrap().font_family.as_deref(),
+        Some("나눔고딕")
+    );
+
+    // 기본 글꼴로 되돌린다.
+    let cleared = block_on(storage.set_note_font(first.id.clone(), None)).unwrap();
+    assert_eq!(cleared, None);
+    assert_eq!(storage.get_note(&first.id).unwrap().font_family, None);
+
+    // 올바르지 않은 이름과 없는 메모는 거부한다.
+    assert!(block_on(storage.set_note_font(first.id.clone(), Some("a\nb".into()))).is_err());
+    assert!(matches!(
+        block_on(storage.set_note_font("없는-메모".into(), Some("Arial".into()))),
+        Err(StorageError::NotFound)
+    ));
+    storage.shutdown();
+}
+
 #[test]
 fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
     let (_dir, path) = temp_db();
@@ -337,6 +621,18 @@ fn 목록은_최근_수정순이며_본문을_포함하지_않는다() {
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].id, second.id);
 
+    // 목록이 읽지 않은 메모도 한 건의 요약으로 조회할 수 있다. 목록의 항목과 같은 값이다.
+    assert_eq!(storage.get_note_summary(&second.id).unwrap(), limited[0]);
+    assert!(matches!(
+        storage.get_note_summary("없는 메모"),
+        Err(StorageError::NotFound)
+    ));
+    block_on(storage.delete_notes(vec![second.id.clone()], vec![])).unwrap();
+    assert!(matches!(
+        storage.get_note_summary(&second.id),
+        Err(StorageError::NotFound)
+    ));
+
     storage.shutdown();
 }
 
@@ -439,7 +735,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
     let task = block_on(storage.create_note(None)).unwrap();
     let later = block_on(storage.create_note(None)).unwrap();
     let sooner = block_on(storage.create_note(None)).unwrap();
-    let trashed = block_on(storage.create_note(None)).unwrap();
+    let deleted = block_on(storage.create_note(None)).unwrap();
 
     save_doc(&storage, &task.id, 0, task_doc("false", "null", "할 일"));
     save_doc(
@@ -455,7 +751,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
         task_doc("false", r#""2026-12-01""#, "먼저"),
     );
     block_on(storage.set_note_favorite(plain.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+    block_on(storage.delete_notes(vec![deleted.id.clone()], vec![])).unwrap();
 
     let ids = |view: NoteView| -> Vec<String> {
         storage
@@ -466,7 +762,7 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
             .collect()
     };
     assert_eq!(ids(NoteView::All).len(), 4);
-    assert!(!ids(NoteView::All).contains(&trashed.id));
+    assert!(!ids(NoteView::All).contains(&deleted.id));
     let mut tasks = ids(NoteView::Tasks);
     tasks.sort();
     let mut expected = vec![task.id.clone(), sooner.id.clone()];
@@ -478,72 +774,14 @@ fn 목록의_종류에_따라_메모를_가려_조회하고_개수를_센다() {
         vec![sooner.id.clone(), later.id.clone()]
     );
     assert_eq!(ids(NoteView::Favorites), vec![plain.id.clone()]);
-    assert_eq!(ids(NoteView::Trash), vec![trashed.id.clone()]);
 
     let counts = storage.count_notes().unwrap();
     assert_eq!(
-        (
-            counts.all,
-            counts.tasks,
-            counts.scheduled,
-            counts.favorites,
-            counts.trash
-        ),
-        (4, 2, 2, 1, 1)
+        (counts.all, counts.tasks, counts.scheduled, counts.favorites),
+        (4, 2, 2, 1)
     );
-
-    storage.shutdown();
-}
-
-#[test]
-fn 휴지통으로_옮긴_메모는_내용이_남아_있고_되돌릴_수_있다() {
-    let (_dir, path) = temp_db();
-    let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note(None)).unwrap();
-    block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
-
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-
-    // 내용은 그대로 조회되고 휴지통에 있다는 표시가 붙는다.
-    let loaded = storage.get_note(&note.id).unwrap();
-    assert_eq!(loaded.title, "제목 지울 메모");
-    assert!(loaded.deleted_at.is_some());
-    // 휴지통의 메모는 저장하거나 다시 휴지통으로 옮길 수 없다.
-    let saved = block_on(storage.save_note(save_input(&note.id, 1, "덮어쓰기")));
-    assert!(matches!(saved, Err(StorageError::NotFound)));
-    let again = block_on(storage.trash_note(note.id.clone()));
-    assert!(matches!(again, Err(StorageError::NotFound)));
-
-    block_on(storage.restore_note(note.id.clone())).unwrap();
-    let restored = storage.get_note(&note.id).unwrap();
-    assert_eq!(restored.deleted_at, None);
-    assert_eq!(restored.title, "제목 지울 메모");
-    assert_eq!(restored.revision, 1);
-
-    storage.shutdown();
-}
-
-#[test]
-fn 완전히_지우는_것은_휴지통의_메모만_가능하다() {
-    let (_dir, path) = temp_db();
-    let storage = Storage::open(&path).unwrap();
-    let note = block_on(storage.create_note(None)).unwrap();
-
-    // 휴지통에 없는 메모는 지워지지 않는다.
-    let refused = block_on(storage.purge_note(note.id.clone()));
-    assert!(matches!(refused, Err(StorageError::NotFound)));
-    assert!(storage.get_note(&note.id).is_ok());
-
-    block_on(storage.set_note_window_pinned(note.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(note.id.clone())).unwrap();
-    block_on(storage.purge_note(note.id.clone())).unwrap();
-
-    assert!(matches!(
-        storage.get_note(&note.id),
-        Err(StorageError::NotFound)
-    ));
-    // 메모와 함께 창 상태도 지워진다.
-    assert_eq!(storage.get_note_window(&note.id).unwrap(), None);
+    // 지운 메모는 어느 목록에도 나오지 않고 보관 중인 메모로만 센다.
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
 
     storage.shutdown();
 }
@@ -567,6 +805,33 @@ fn 즐겨찾기와_색상은_리비전을_바꾸지_않는다() {
 
     let invalid = block_on(storage.set_note_color(note.id.clone(), "red".into()));
     assert!(invalid.is_err());
+    // 사용자가 만든 색을 담는 칸은 여섯 개다. 목록과 조회 모두 칸의 이름을 돌려준다.
+    block_on(storage.set_note_color(note.id.clone(), "custom6".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "custom6");
+    let list = storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap();
+    assert_eq!(list[0].color, "custom6");
+    assert!(block_on(storage.set_note_color(note.id.clone(), "custom7".into())).is_err());
+    // 기본 색을 고르면 칸에서 벗어난다.
+    block_on(storage.set_note_color(note.id.clone(), "sky".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "sky");
+    // 나중에 더한 기본 색도 고를 수 있다. 내 색 칸을 쓰던 메모는 칸에서 벗어난다.
+    block_on(storage.set_note_color(note.id.clone(), "custom3".into())).unwrap();
+    block_on(storage.set_note_color(note.id.clone(), "whiteblue".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "whiteblue");
+    let list = storage
+        .list_notes(&ListFilter::view(NoteView::All), 10, 0)
+        .unwrap();
+    assert_eq!(list[0].color, "whiteblue");
+    // 그 위에 내 색 칸을 정하면 칸의 색이 먼저다.
+    block_on(storage.set_note_color(note.id.clone(), "custom3".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "custom3");
+    // 처음부터 있던 기본 색을 고르면 둘 다 비운다.
+    block_on(storage.set_note_color(note.id.clone(), "rose".into())).unwrap();
+    assert_eq!(storage.get_note(&note.id).unwrap().color, "rose");
+    // 색을 바꿔도 리비전은 그대로다.
+    assert_eq!(storage.get_note(&note.id).unwrap().revision, 1);
     let missing = block_on(storage.set_note_favorite("없는-id".into(), true));
     assert!(matches!(missing, Err(StorageError::NotFound)));
 
@@ -579,7 +844,7 @@ fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회
     let storage = Storage::open(&path).unwrap();
     let open = block_on(storage.create_note(None)).unwrap();
     let closed = block_on(storage.create_note(None)).unwrap();
-    let trashed = block_on(storage.create_note(None)).unwrap();
+    let deleted = block_on(storage.create_note(None)).unwrap();
     let geometry = WindowGeometry {
         x: -1200,
         y: 80,
@@ -592,8 +857,8 @@ fn 독립_창의_상태를_항목별로_저장하고_열려_있던_창을_조회
     block_on(storage.set_note_window_geometry(open.id.clone(), geometry)).unwrap();
     block_on(storage.set_note_window_open(closed.id.clone(), true)).unwrap();
     block_on(storage.set_note_window_open(closed.id.clone(), false)).unwrap();
-    block_on(storage.set_note_window_open(trashed.id.clone(), true)).unwrap();
-    block_on(storage.trash_note(trashed.id.clone())).unwrap();
+    block_on(storage.set_note_window_open(deleted.id.clone(), true)).unwrap();
+    block_on(storage.delete_notes(vec![deleted.id.clone()], vec![])).unwrap();
 
     // 항목을 따로 저장해도 다른 항목이 지워지지 않는다.
     let state = storage.get_note_window(&open.id).unwrap().unwrap();
@@ -730,6 +995,9 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
     block_on(storage.set_folder_color(work.id.clone(), "sage".into())).unwrap();
     assert!(block_on(storage.rename_folder(work.id.clone(), "  ".into())).is_err());
     assert!(block_on(storage.set_folder_color(work.id.clone(), "red".into())).is_err());
+    // 폴더는 처음부터 있던 기본 색만 받는다.
+    assert!(block_on(storage.set_folder_color(work.id.clone(), "custom1".into())).is_err());
+    assert!(block_on(storage.set_folder_color(work.id.clone(), "whiteblue".into())).is_err());
     // 없는 폴더로는 옮기지 않는다
     assert!(block_on(storage.set_note_folder(loose.id.clone(), Some("없는-id".into()))).is_err());
 
@@ -743,7 +1011,7 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
 }
 
 #[test]
-fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지_않는다() {
+fn 덮어쓰기_전의_내용을_버전으로_남기고_짧은_간격의_저장은_남기지_않는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
     let note = block_on(storage.create_note(None)).unwrap();
@@ -751,9 +1019,34 @@ fn 처음_저장할_때_버전을_남기고_짧은_간격의_저장은_남기지
     let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
     save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
 
+    // 막 만든 빈 메모는 남기지 않고, 첫 내용을 덮어쓸 때 그 내용을 남긴다
     let versions = storage.list_note_versions(&note.id).unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].preview, "첫 내용");
+    storage.shutdown();
+}
+
+#[test]
+fn 오래_지나_고치면_고치기_전의_내용을_버전으로_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "어제 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "어제 마지막 내용");
+    // 마지막 버전을 오래전에 남긴 것으로 바꾼다
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE note_versions SET created_at = '2000-01-01T00:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+
+    save_text(&storage, &note.id, r2, "제목", "실수로 덮어쓴 내용");
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].preview, "어제 마지막 내용");
+    assert_eq!(versions[0].revision, r2);
     storage.shutdown();
 }
 
@@ -838,5 +1131,561 @@ fn 백업은_정해진_개수만_남긴다() {
         .filter(|b| b.kind == BackupKind::Regular)
         .count();
     assert_eq!(regular, KEEP_BACKUPS);
+    storage.shutdown();
+}
+
+/// 지금으로부터 `modifier`(SQLite 날짜 수정자)만큼 떨어진 시각을 백업 이름의 시각 형식(UTC)으로 만든다.
+fn backup_stamp(modifier: &str) -> String {
+    rusqlite::Connection::open_in_memory()
+        .unwrap()
+        .query_row(
+            "SELECT strftime('%Y%m%d-%H%M%S-000', 'now', ?1)",
+            [modifier],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// 이미 있는 백업 파일을 다른 이름으로 복사해 백업 폴더에 둔다. 앞선 날이나 미래에 만든 백업을 흉내 낸다.
+fn plant_backup(storage: &Storage, source: &str, name: &str) {
+    let dir = storage.backup_dir();
+    std::fs::copy(dir.join(source), dir.join(name)).unwrap();
+}
+
+fn backup_names(storage: &Storage, kind: BackupKind) -> Vec<String> {
+    storage
+        .list_backups()
+        .unwrap()
+        .into_iter()
+        .filter(|b| b.kind == kind)
+        .map(|b| b.file_name)
+        .collect()
+}
+
+#[test]
+fn 지금_백업을_여러_번_해도_앞선_날의_백업은_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_backup()).unwrap().file_name;
+    let earlier: Vec<String> = ["-1 days", "-2 days", "-3 days"]
+        .iter()
+        .map(|days| format!("pangnote-{}.db", backup_stamp(days)))
+        .collect();
+    let too_old = format!("pangnote-{}.db", backup_stamp("-10 days"));
+    for name in earlier.iter().chain([&too_old]) {
+        plant_backup(&storage, &first, name);
+    }
+
+    for _ in 0..=KEEP_BACKUPS {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        block_on(storage.create_backup()).unwrap();
+    }
+
+    let names = backup_names(&storage, BackupKind::Regular);
+    // 오늘의 최근 7개와 앞선 세 날의 백업이 남고, 7일보다 오래된 백업과 오늘의 오래된 백업은 지운다
+    assert_eq!(names.len(), KEEP_BACKUPS + earlier.len());
+    for name in &earlier {
+        assert!(names.contains(name), "{name}이 남아 있어야 한다");
+    }
+    assert!(!names.contains(&too_old));
+    assert!(!names.contains(&first));
+    storage.shutdown();
+}
+
+#[test]
+fn 여러_번_이어서_되돌려도_처음_되돌리기_직전의_내용이_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &note.id, 0, "원래", "원래 내용");
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        block_on(storage.restore_backup(made.clone())).unwrap();
+    }
+    assert_eq!(backup_names(&storage, BackupKind::BeforeRestore).len(), 4);
+
+    // 오래되어 정리 대상인 복원 직전 백업으로 되돌린다. 되돌리는 동안 그 파일을 지우려다 실패하지 않는다
+    let old = format!("before-restore-{}.db", backup_stamp("-10 days"));
+    plant_backup(&storage, &made, &old);
+    block_on(storage.restore_backup(old.clone())).unwrap();
+    assert!(storage.backup_dir().join(&old).is_file());
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "원래");
+    storage.shutdown();
+}
+
+#[test]
+fn 미래_시각의_백업은_마지막_백업으로_보지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    let future = format!("pangnote-{}.db", backup_stamp("+1 years"));
+    plant_backup(&storage, &made, &future);
+    std::fs::remove_file(storage.backup_dir().join(&made)).unwrap();
+
+    assert_eq!(storage.since_last_backup().unwrap(), None);
+    block_on(storage.create_backup()).unwrap();
+    let elapsed = storage.since_last_backup().unwrap().unwrap();
+    assert!(elapsed < std::time::Duration::from_secs(60));
+    storage.shutdown();
+}
+
+#[test]
+fn 백업할_때_남은_임시_파일만_지운다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    let leftover = dir.join("pangnote-20200101-000000-000.db.tmp");
+    let other = dir.join("메모.txt");
+    std::fs::write(&leftover, b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+
+    block_on(storage.create_backup()).unwrap();
+    assert!(!leftover.exists());
+    assert!(other.exists());
+    storage.shutdown();
+}
+
+#[test]
+fn 되돌린_뒤에는_휴지통의_메모를_바로_완전히_지우지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    // 백업 안의 지운 메모는 보관 기간이 이미 지났다
+    rusqlite::Connection::open(storage.backup_dir().join(&made))
+        .unwrap()
+        .execute("UPDATE notes SET purge_at = '2000-01-01T00:00:00.000Z'", [])
+        .unwrap();
+
+    block_on(storage.restore_backup(made)).unwrap();
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+    assert_eq!(storage.deleted_notes().unwrap().total, 1);
+    storage.shutdown();
+}
+
+/// 여덟 번째 마이그레이션까지 적용된 DB를 만든다. 휴지통 화면이 있던 때의 형식이다.
+fn version_8_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_7_db(path);
+    conn.execute_batch(include_str!("../migrations/0008_calendar.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (8, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 휴지통을_없애도_휴지통에_있던_메모는_남고_자동으로_지워지지_않는다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_8_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('a', '남은 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 1, 't', 'u');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, deleted_at) VALUES
+            ('c', '오래전에 버린 메모', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 3, 't', 'u', '2020-01-01T00:00:00.000Z');
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('c', 2, '오래전에 버린 메모', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');"#,
+    )
+    .unwrap();
+    db::migrate(&mut conn).unwrap();
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    // 휴지통에 있던 메모는 보관 중인 메모로 남고, 완전히 지울 시각이 없다.
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (1, 1));
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+    let note = storage.get_note("c").unwrap();
+    assert_eq!(note.title, "오래전에 버린 메모");
+    assert_eq!(note.revision, 3);
+    assert!(note.doc.contains("내용"));
+    assert_eq!(storage.list_note_versions("c").unwrap().len(), 1);
+
+    // 모두 되돌리면 목록에 다시 나온다.
+    assert_eq!(
+        block_on(storage.restore_deleted_notes()).unwrap(),
+        vec!["c".to_string()]
+    );
+    assert_eq!(storage.count_notes().unwrap().all, 2);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    storage.shutdown();
+}
+
+#[test]
+fn 메모를_지우면_내용은_남고_늦게_온_저장이_되살리지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.save_note(save_input(&note.id, 0, "지울 메모"))).unwrap();
+
+    block_on(storage.delete_notes(vec![note.id.clone()], vec![])).unwrap();
+
+    // 내용은 그대로 남고 목록에서만 빠진다.
+    let loaded = storage.get_note(&note.id).unwrap();
+    assert_eq!(loaded.title, "제목 지울 메모");
+    assert!(loaded.deleted_at.is_some());
+    assert_eq!(storage.count_notes().unwrap().all, 0);
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (1, 0));
+
+    // 지우기 전에 보낸 저장이 늦게 도착해도 메모를 되살리거나 내용을 바꾸지 않는다.
+    let late = block_on(storage.save_note(save_input(&note.id, 1, "늦은 저장")));
+    assert!(matches!(late, Err(StorageError::NotFound)));
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "제목 지울 메모");
+    assert_eq!(storage.count_notes().unwrap().all, 0);
+    // 이미 지운 메모는 다시 지울 수 없다.
+    let again = block_on(storage.delete_notes(vec![note.id.clone()], vec![]));
+    assert!(matches!(again, Err(StorageError::NotFound)));
+
+    // 되돌리면 지우기 전의 내용과 리비전 그대로이고, 이어서 저장할 수 있다.
+    assert_eq!(
+        block_on(storage.restore_notes(vec![note.id.clone()])).unwrap(),
+        vec![note.id.clone()]
+    );
+    let restored = storage.get_note(&note.id).unwrap();
+    assert_eq!(restored.deleted_at, None);
+    assert_eq!(restored.title, "제목 지울 메모");
+    assert_eq!(restored.revision, 1);
+    block_on(storage.save_note(save_input(&note.id, 1, "이어서 저장"))).unwrap();
+    // 같은 되돌리기를 다시 받아도 바뀌는 것이 없다.
+    assert!(
+        block_on(storage.restore_notes(vec![note.id.clone()]))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 여러_메모를_지울_때_하나라도_지울_수_없으면_아무것도_지우지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let first = block_on(storage.create_note(None)).unwrap();
+    let second = block_on(storage.create_note(None)).unwrap();
+    let third = block_on(storage.create_note(None)).unwrap();
+
+    // 없는 메모가 섞여 있으면 앞의 메모도 지우지 않는다.
+    let failed = block_on(storage.delete_notes(
+        vec![first.id.clone(), "없는-id".into(), second.id.clone()],
+        vec![],
+    ));
+    assert!(matches!(failed, Err(StorageError::NotFound)));
+    assert_eq!(storage.count_notes().unwrap().all, 3);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    assert!(block_on(storage.delete_notes(vec![], vec![])).is_err());
+
+    // 같은 식별자가 두 번 들어 있어도 한 번만 지운다.
+    block_on(storage.delete_notes(
+        vec![first.id.clone(), second.id.clone(), first.id.clone()],
+        vec![],
+    ))
+    .unwrap();
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+    assert_eq!(storage.deleted_notes().unwrap().total, 2);
+
+    // 이미 지운 메모가 섞여 있으면 남은 메모도 지우지 않는다.
+    let mixed = block_on(storage.delete_notes(vec![third.id.clone(), first.id.clone()], vec![]));
+    assert!(matches!(mixed, Err(StorageError::NotFound)));
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+
+    // 지운 메모 가운데 일부만 되돌릴 수 있다.
+    let restored =
+        block_on(storage.restore_notes(vec![second.id.clone(), third.id.clone()])).unwrap();
+    assert_eq!(restored, vec![second.id.clone()]);
+    assert_eq!(storage.count_notes().unwrap().all, 2);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 지우면서_닫은_메모_창은_되돌리면_다시_여는_창으로_남는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let floating = block_on(storage.create_note(None)).unwrap();
+    let stale = block_on(storage.create_note(None)).unwrap();
+    let geometry = WindowGeometry {
+        x: 40,
+        y: 60,
+        width: 420,
+        height: 520,
+    };
+    block_on(storage.set_note_window_geometry(floating.id.clone(), geometry)).unwrap();
+    block_on(storage.set_note_window_pinned(floating.id.clone(), true)).unwrap();
+    // 창을 닫으면 닫힌 것으로 기록된다. 지우는 명령은 창을 닫은 뒤에 저장소를 부른다.
+    block_on(storage.set_note_window_open(floating.id.clone(), false)).unwrap();
+    // 창이 없는데 열린 것으로 남아 있던 기록이다.
+    block_on(storage.set_note_window_open(stale.id.clone(), true)).unwrap();
+
+    block_on(storage.delete_notes(
+        vec![floating.id.clone(), stale.id.clone()],
+        vec![floating.id.clone()],
+    ))
+    .unwrap();
+    // 지운 메모의 창은 다음 실행 때 열지 않는다.
+    assert!(storage.list_open_note_windows().unwrap().is_empty());
+
+    block_on(storage.restore_notes(vec![floating.id.clone(), stale.id.clone()])).unwrap();
+    let reopened = storage.list_open_note_windows().unwrap();
+    assert_eq!(reopened.len(), 1);
+    assert_eq!(reopened[0].note_id, floating.id);
+    assert_eq!(reopened[0].geometry, Some(geometry));
+    assert!(reopened[0].pinned);
+
+    storage.shutdown();
+}
+
+#[test]
+fn 보관_기간이_지난_메모만_완전히_지운다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let expired = block_on(storage.create_note(None)).unwrap();
+    let recent = block_on(storage.create_note(None)).unwrap();
+    let legacy = block_on(storage.create_note(None)).unwrap();
+    let live = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.save_note(save_input(&expired.id, 0, "기한이 지난 메모"))).unwrap();
+    block_on(storage.set_note_window_pinned(expired.id.clone(), true)).unwrap();
+    block_on(storage.delete_notes(
+        vec![expired.id.clone(), recent.id.clone(), legacy.id.clone()],
+        vec![],
+    ))
+    .unwrap();
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    // 지운 때부터 30일 뒤가 완전히 지울 시각이다.
+    let days: f64 = conn
+        .query_row(
+            "SELECT julianday(purge_at) - julianday(deleted_at) FROM notes WHERE id = ?1",
+            [&recent.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!((days - 30.0).abs() < 0.001, "보관 기간 {days}일");
+    // 한 메모는 기한이 지난 것으로, 한 메모는 이전 휴지통의 메모처럼 기한이 없는 것으로 바꾼다.
+    conn.execute(
+        "UPDATE notes SET purge_at = '2020-01-01T00:00:00.000Z' WHERE id = ?1",
+        [&expired.id],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE notes SET deleted_at = '2019-01-01T00:00:00.000Z', purge_at = NULL WHERE id = ?1",
+        [&legacy.id],
+    )
+    .unwrap();
+    drop(conn);
+
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 1);
+    assert!(matches!(
+        storage.get_note(&expired.id),
+        Err(StorageError::NotFound)
+    ));
+    // 메모와 함께 버전 기록과 창 상태도 지워진다.
+    assert!(storage.list_note_versions(&expired.id).unwrap().is_empty());
+    assert_eq!(storage.get_note_window(&expired.id).unwrap(), None);
+    // 기한이 남은 메모와 기한이 없는 메모는 남는다.
+    let kept = storage.deleted_notes().unwrap();
+    assert_eq!((kept.total, kept.kept), (2, 1));
+    assert_eq!(block_on(storage.purge_expired_notes()).unwrap(), 0);
+
+    // 사용자가 확인하여 모두 지울 때도 지우지 않은 메모는 남는다.
+    assert_eq!(block_on(storage.purge_deleted_notes()).unwrap(), 2);
+    assert_eq!(storage.deleted_notes().unwrap().total, 0);
+    assert!(storage.get_note(&live.id).is_ok());
+    assert_eq!(storage.count_notes().unwrap().all, 1);
+
+    storage.shutdown();
+}
+
+/// 아홉 번째 마이그레이션까지 적용된 DB를 만든다. 세네카 계산기가 생기기 전의 형식이다.
+fn version_9_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_8_db(path);
+    conn.execute_batch(include_str!("../migrations/0009_note_purge.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (9, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 세네카_계산기의_표를_더해도_위젯_창의_상태와_메모는_그대로다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_9_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO notes (id, title, doc, revision, created_at, updated_at) VALUES
+            ('a', '남은 메모', '{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"p1","checked":false,"due":"2026-12-20"},"content":[{"type":"text","text":"할 일"}]}]}', 4, 't', 'u');
+           INSERT INTO note_tasks (note_id, block_id, position, title, due, checked) VALUES ('a', 'p1', 0, '할 일', '2026-12-20', 0);
+           INSERT INTO events (id, title, date, created_at, updated_at) VALUES ('e', '행사', '2026-12-24', 't', 'u');
+           INSERT INTO widget_windows (kind, x, y, width, height, pinned, is_open) VALUES ('calendar', -1200, 40, 420, 520, 1, 1);
+           INSERT INTO settings (key, value) VALUES ('calendar.widget', '{"type":"mini","opacity":80}');"#,
+    )
+    .unwrap();
+    let doc_before: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 1);
+    assert_eq!(count("note_tasks"), 1);
+    assert_eq!(count("events"), 1);
+    assert_eq!(count("settings"), 1);
+    assert_eq!(count("widget_windows"), 1);
+    for table in [
+        "seneca_papers",
+        "seneca_presets",
+        "seneca_favorites",
+        "seneca_recents",
+        "seneca_history",
+    ] {
+        assert_eq!(count(table), 0, "{table}");
+    }
+    let doc_after: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(doc_after, doc_before);
+    let revision: i64 = conn
+        .query_row("SELECT revision FROM notes WHERE id = 'a'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(revision, 4);
+    // 옮긴 표에도 종류 제약이 있다. 모르는 종류는 받지 않는다.
+    assert!(
+        conn.execute("INSERT INTO widget_windows (kind) VALUES ('other')", [])
+            .is_err()
+    );
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    // 캘린더 위젯의 위치, 크기, 고정, 열림 상태가 그대로다.
+    let calendar = storage.get_widget_window("calendar").unwrap();
+    assert_eq!(
+        calendar.geometry,
+        Some(WindowGeometry {
+            x: -1200,
+            y: 40,
+            width: 420,
+            height: 520,
+        })
+    );
+    assert!(calendar.pinned);
+    assert!(calendar.is_open);
+    // 세네카 계산기는 연 적이 없는 상태다.
+    let seneca = storage.get_widget_window("seneca").unwrap();
+    assert_eq!(seneca.geometry, None);
+    assert!(!seneca.is_open);
+    block_on(storage.set_widget_window_open("seneca", true)).unwrap();
+    assert!(storage.get_widget_window("seneca").unwrap().is_open);
+    assert_eq!(
+        storage.get_setting("calendar.widget").unwrap().as_deref(),
+        Some(r#"{"type":"mini","opacity":80}"#)
+    );
+    storage.shutdown();
+}
+
+/// 열 번째 마이그레이션까지 적용된 DB를 만든다. 화이트 블루가 메모 색에 생기기 전의 형식이다.
+fn version_10_db(path: &std::path::Path) -> rusqlite::Connection {
+    let conn = version_9_db(path);
+    conn.execute_batch(include_str!("../migrations/0010_seneca.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (10, 't')",
+        [],
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn 더한_기본_색의_열을_더해도_기존_메모의_색과_내용은_그대로다() {
+    let (_dir, path) = temp_db();
+    let mut conn = version_10_db(&path);
+    conn.execute_batch(
+        r#"INSERT INTO folders (id, name, color, position, created_at) VALUES ('f', '업무', 'sky', 0, 't');
+           INSERT INTO notes (id, title, doc, revision, created_at, updated_at, favorite, color, custom_color, folder_id, font_family) VALUES
+            ('a', '첫째', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}', 4, 't', 'u', 1, 'sage', NULL, 'f', '맑은 고딕'),
+            ('b', '둘째', '{"type":"doc","content":[{"type":"paragraph"}]}', 2, 't', 'u', 0, 'white', 'custom2', NULL, NULL);
+           INSERT INTO note_versions (note_id, revision, title, doc, created_at) VALUES
+            ('a', 3, '첫째', '{"type":"doc","content":[{"type":"paragraph"}]}', 't');
+           INSERT INTO note_windows (note_id, x, y, width, height, pinned, is_open) VALUES ('a', 10, 20, 300, 400, 1, 1);"#,
+    )
+    .unwrap();
+    let doc_before: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    db::migrate(&mut conn).unwrap();
+
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("notes"), 2);
+    assert_eq!(count("note_versions"), 1);
+    assert_eq!(count("note_windows"), 1);
+    assert_eq!(count("folders"), 1);
+    let doc_after: String = conn
+        .query_row("SELECT doc FROM notes WHERE id = 'a'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(doc_after, doc_before);
+    // 새 열은 정해 둔 이름만 받는다.
+    assert!(
+        conn.execute("UPDATE notes SET extra_color = 'red' WHERE id = 'a'", [])
+            .is_err()
+    );
+    let violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    drop(conn);
+
+    let storage = Storage::open(&path).unwrap();
+    // 색, 리비전, 수정 시각, 글꼴, 폴더가 그대로다.
+    let first = storage.get_note("a").unwrap();
+    assert_eq!(first.color, "sage");
+    assert_eq!(first.revision, 4);
+    assert_eq!(first.updated_at, "u");
+    assert!(first.favorite);
+    assert_eq!(first.folder_id.as_deref(), Some("f"));
+    assert_eq!(first.font_family.as_deref(), Some("맑은 고딕"));
+    assert_eq!(storage.get_note("b").unwrap().color, "custom2");
+    // 올린 뒤에는 화이트 블루를 정할 수 있다. 리비전과 수정 시각은 바뀌지 않는다.
+    block_on(storage.set_note_color("b".into(), "whiteblue".into())).unwrap();
+    let second = storage.get_note("b").unwrap();
+    assert_eq!(second.color, "whiteblue");
+    assert_eq!(second.revision, 2);
+    assert_eq!(second.updated_at, "u");
     storage.shutdown();
 }

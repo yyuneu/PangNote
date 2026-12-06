@@ -2,17 +2,39 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { SaveRequest, SaveResponse } from "../save/saveClient";
 
-/** 메모에 지정할 수 있는 색상이다. 디자인 시안의 메모 색상과 같다. */
-export const NOTE_COLORS = ["lavender", "rose", "butter", "sage", "sky", "white"] as const;
+/** 처음부터 있던 기본 색이다. 메모, 폴더, 일정에 지정할 수 있다. */
+export const PRESET_COLORS = ["lavender", "rose", "butter", "sage", "sky", "white"] as const;
+/** 나중에 더한 기본 색이다. 메모에만 지정할 수 있고 폴더와 일정에는 쓰지 않는다. */
+export const EXTRA_COLORS = ["whiteblue"] as const;
+/** 메모의 기본 색 일곱 가지다. 색 메뉴의 윗줄에 이 차례로 보인다. */
+export const NOTE_PRESET_COLORS = [...PRESET_COLORS, ...EXTRA_COLORS] as const;
+/** 사용자가 직접 만든 색을 담는 칸이다. 색의 값은 테마 설정에 있고 메모에는 칸 이름만 저장한다. */
+export const CUSTOM_COLORS = ["custom1", "custom2", "custom3", "custom4", "custom5", "custom6"] as const;
+/** 메모에 지정할 수 있는 색상이다. */
+export const NOTE_COLORS = [...NOTE_PRESET_COLORS, ...CUSTOM_COLORS] as const;
+export type PresetColor = (typeof PRESET_COLORS)[number];
+export type CustomColor = (typeof CUSTOM_COLORS)[number];
 export type NoteColor = (typeof NOTE_COLORS)[number];
 
+export function isCustomColor(color: NoteColor): color is CustomColor {
+  return (CUSTOM_COLORS as readonly string[]).includes(color);
+}
+
+/** 화면 읽기 프로그램과 풍선 도움말에 쓰는 이름이다. */
 export const NOTE_COLOR_NAMES: Record<NoteColor, string> = {
   lavender: "라벤더",
-  rose: "분홍",
-  butter: "노랑",
-  sage: "초록",
-  sky: "파랑",
-  white: "흰색",
+  rose: "로즈",
+  butter: "버터",
+  sage: "세이지",
+  sky: "스카이",
+  white: "샌드",
+  whiteblue: "화이트 블루",
+  custom1: "내 색 1",
+  custom2: "내 색 2",
+  custom3: "내 색 3",
+  custom4: "내 색 4",
+  custom5: "내 색 5",
+  custom6: "내 색 6",
 };
 
 export interface Note {
@@ -23,11 +45,21 @@ export interface Note {
   doc: string;
   createdAt: string;
   updatedAt: string;
-  /** 휴지통으로 옮긴 시각이다. 휴지통에 없으면 `null`이다. */
+  /** 지운 시각이다. 지우지 않았으면 `null`이다. */
   deletedAt: string | null;
   favorite: boolean;
   color: NoteColor;
   folderId: string | null;
+  /** 본문에 쓰는 글꼴의 이름이다. 정하지 않았으면 `null`이고 기본 글꼴로 보인다. */
+  fontFamily: string | null;
+}
+
+/** PC에 설치된 글꼴 패밀리 하나다. */
+export interface FontFamily {
+  /** 저장하고 화면에 적용할 때 쓰는 이름이다. */
+  family: string;
+  /** 목록에 보여 주는 이름이다. 한국어 이름이 있으면 한국어 이름이다. */
+  name: string;
 }
 
 /** 목록에 표시하는 메모의 요약이다. 본문은 포함하지 않는다. */
@@ -64,7 +96,7 @@ export interface Folder {
   name: string;
   color: NoteColor;
   position: number;
-  /** 휴지통에 없는 메모의 수다. */
+  /** 지우지 않은 메모의 수다. */
   noteCount: number;
 }
 
@@ -86,7 +118,7 @@ export interface NoteVersionDetail extends Omit<NoteVersion, "preview"> {
 
 export interface BackupInfo {
   fileName: string;
-  kind: "regular" | "beforeRestore";
+  kind: "regular" | "beforeRestore" | "beforeUpdate";
   /** 만든 시각이다. 유닉스 시간의 밀리초다. */
   createdMs: number;
   size: number;
@@ -100,7 +132,7 @@ export interface AppInfo {
 }
 
 /** 메모 목록의 종류다. */
-export type NoteView = "all" | "tasks" | "scheduled" | "favorites" | "trash";
+export type NoteView = "all" | "tasks" | "scheduled" | "favorites";
 
 export type NoteCounts = Record<NoteView, number>;
 
@@ -133,9 +165,16 @@ export function isRevisionConflict(error: unknown): boolean {
   return isStorageError(error) && error.code === "REVISION_CONFLICT";
 }
 
+/** 메모가 없어서 난 오류인지다. 지웠거나 완전히 삭제한 메모다. */
+export function isNotFound(error: unknown): boolean {
+  return isStorageError(error) && error.code === "NOT_FOUND";
+}
+
 /** 사용자에게 표시할 오류 문구를 만든다. */
 export function describeError(error: unknown): string {
-  return isStorageError(error) ? error.message : String(error);
+  if (isStorageError(error)) return error.message;
+  // 화면에서 만든 오류는 "Error: " 없이 문구만 보인다.
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다. */
@@ -143,9 +182,14 @@ export function createNote(folderId: string | null = null): Promise<Note> {
   return invoke<Note>("create_note", { folderId });
 }
 
-/** 메모를 조회한다. 휴지통에 있는 메모도 조회한다. */
+/** 메모를 조회한다. 지운 메모도 조회한다. */
 export function getNote(id: string): Promise<Note> {
   return invoke<Note>("get_note", { id });
+}
+
+/** 메모 한 건의 요약을 조회한다. 목록이 읽지 않은 오래된 메모를 열 때 쓴다. 지운 메모는 찾지 않는다. */
+export function getNoteSummary(id: string): Promise<NoteSummary> {
+  return invoke<NoteSummary>("get_note_summary", { id });
 }
 
 export function listNotes(filter: ListFilter, limit: number, offset: number): Promise<NoteSummary[]> {
@@ -231,18 +275,52 @@ export function setNoteColor(id: string, color: NoteColor): Promise<void> {
   return invoke<void>("set_note_color", { id, color });
 }
 
-/** 메모를 휴지통으로 옮긴다. 내용은 지워지지 않는다. */
-export function trashNote(id: string): Promise<void> {
-  return invoke<void>("trash_note", { id });
+/** 메모 본문의 글꼴을 바꾼다. `null`이면 기본 글꼴로 되돌린다. 문서 내용은 바뀌지 않는다. */
+export function setNoteFont(id: string, font: string | null): Promise<void> {
+  return invoke<void>("set_note_font", { id, font });
 }
 
-export function restoreNote(id: string): Promise<void> {
-  return invoke<void>("restore_note", { id });
+/** Windows에 설치된 글꼴의 목록이다. */
+export function listFonts(): Promise<FontFamily[]> {
+  return invoke<FontFamily[]>("list_fonts");
 }
 
-/** 휴지통의 메모를 완전히 지운다. 되돌릴 수 없다. */
-export function purgeNote(id: string): Promise<void> {
-  return invoke<void>("purge_note", { id });
+/** 보관 중인 지운 메모의 수다. */
+export interface DeletedNotes {
+  total: number;
+  /** 그 가운데 자동으로 지우지 않는 메모의 수다. 휴지통 화면이 있던 때에 휴지통으로 옮긴 메모다. */
+  kept: number;
+  /** 지운 메모를 보관하는 날 수다. 지나면 완전히 지워진다. */
+  keepDays: number;
+}
+
+/**
+ * 메모를 지운다. 하나라도 지울 수 없으면 아무것도 지우지 않는다. 내용은 보관 기간 동안 남아 되돌릴 수 있다.
+ *
+ * 바탕화면에 띄워 둔 메모는 그 창을 닫고 지운다. 저장하지 못한 변경이 있어 닫히지 않은 창이 있으면
+ * 아무것도 지우지 않고 그 메모의 ID를 돌려준다. 모두 지웠으면 빈 배열이다.
+ */
+export function deleteNotes(ids: string[]): Promise<string[]> {
+  return invoke<string[]>("delete_notes", { ids });
+}
+
+/** 지운 메모를 되돌린다. 실제로 되돌린 메모의 ID를 돌려준다. 지울 때 닫힌 메모 창은 다시 열린다. */
+export function restoreNotes(ids: string[]): Promise<string[]> {
+  return invoke<string[]>("restore_notes", { ids });
+}
+
+export function deletedNotes(): Promise<DeletedNotes> {
+  return invoke<DeletedNotes>("deleted_notes");
+}
+
+/** 보관 중인 지운 메모를 모두 되돌린다. 되돌린 수를 돌려준다. */
+export function restoreDeletedNotes(): Promise<number> {
+  return invoke<number>("restore_deleted_notes");
+}
+
+/** 보관 중인 지운 메모를 모두 완전히 지운다. 되돌릴 수 없으므로 사용자에게 확인을 받은 뒤에만 부른다. */
+export function purgeDeletedNotes(): Promise<number> {
+  return invoke<number>("purge_deleted_notes");
 }
 
 /** 설정 값을 조회한다. 저장된 값이 없으면 `null`이다. */
@@ -252,6 +330,37 @@ export function getSetting(key: string): Promise<string | null> {
 
 export function setSetting(key: string, value: string): Promise<void> {
   return invoke<void>("set_setting", { key, value });
+}
+
+/** 작업 표시줄에서 창을 묶는 방식이다. 앱 하나로, 창의 종류별로, 창마다 따로다. */
+export type TaskbarGrouping = "app" | "kind" | "window";
+
+export interface TaskbarPolicy {
+  /** 독립 메모 창을 작업 표시줄에 표시하는지 여부다. */
+  note: boolean;
+  /** 캘린더 위젯을 작업 표시줄에 표시하는지 여부다. */
+  calendar: boolean;
+  /** 세네카 계산기를 작업 표시줄에 표시하는지 여부다. */
+  seneca: boolean;
+  grouping: TaskbarGrouping;
+  /** 앱 아이콘을 앱 테마의 색으로 그리는지 여부다. 끄면 원래 색으로 그린다. */
+  themeIcon: boolean;
+  /** 메모 창 아이콘을 메모의 색으로 그리는지 여부다. 끄면 메모 창이라는 종류의 아이콘으로 그린다. */
+  noteIcon: boolean;
+}
+
+export function getTaskbarPolicy(): Promise<TaskbarPolicy> {
+  return invoke<TaskbarPolicy>("get_taskbar_policy");
+}
+
+/** 작업 표시줄 설정을 저장한다. 열려 있는 메모 창과 캘린더 위젯에 바로 적용되고 모든 창에 `taskbar-policy-changed`로 알린다. */
+export function setTaskbarPolicy(policy: TaskbarPolicy): Promise<void> {
+  return invoke<void>("set_taskbar_policy", { policy });
+}
+
+/** 이 창의 큰 아이콘(작업 표시줄, 창 전환 화면)을 바꾼다. `rid`는 `Image.new`로 만든 그림의 식별자다. */
+export function setTaskbarIcon(rid: number): Promise<void> {
+  return invoke<void>("set_taskbar_icon", { icon: rid });
 }
 
 /** 독립 창으로 열려 있는 메모의 식별자를 조회한다. */
@@ -287,4 +396,17 @@ export function markNoteWindowClosed(): Promise<void> {
 /** 메모 관리 창을 앞으로 가져온다. 닫혀 있으면 다시 연다. */
 export function openMainWindow(): Promise<void> {
   return invoke<void>("open_main_window");
+}
+
+/** 링크를 연 결과다. `revealed`는 실행 파일이라 열지 않고 파일 탐색기에서 위치만 보여 준 경우다. */
+export type OpenLinkOutcome = "opened" | "revealed";
+
+/** 파일·폴더·네트워크 경로 링크를 연다. 경로가 없거나 연결되지 않으면 오류 문구로 실패한다. */
+export function openLink(path: string): Promise<OpenLinkOutcome> {
+  return invoke<OpenLinkOutcome>("open_link", { path });
+}
+
+/** Windows 기본 선택 창으로 파일이나 폴더를 고른다. 고르지 않으면 `null`이다. */
+export function pickLinkPath(folder: boolean): Promise<string | null> {
+  return invoke<string | null>("pick_link_path", { folder });
 }

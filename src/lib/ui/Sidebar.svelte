@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Calculator from "@lucide/svelte/icons/calculator";
   import Calendar from "@lucide/svelte/icons/calendar";
+  import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -26,12 +28,13 @@
     onnew,
     onhelp,
     onsettings,
+    onseneca,
     oncreatefolder,
     onrenamefolder,
     oncolorfolder,
     ondeletefolder,
   }: {
-    /** 선택된 보기다. 폴더는 `folder:{id}` 형식이다. */
+    /** 선택된 보기다. 폴더는 `folder:{id}` 형식이고 캘린더는 `calendar`다. */
     selected: string;
     counts: NoteCounts;
     folders: Folder[];
@@ -40,19 +43,21 @@
     onnew: () => void;
     onhelp: () => void;
     onsettings: () => void;
+    /** 세네카 계산기 창을 연다. */
+    onseneca: () => void;
     oncreatefolder: (name: string, color: NoteColor) => Promise<void>;
     onrenamefolder: (id: string, name: string) => Promise<void>;
     oncolorfolder: (id: string, color: NoteColor) => Promise<void>;
     ondeletefolder: (folder: Folder) => void;
   } = $props();
 
-  /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. */
+  /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. 캘린더는 메모 목록이 아닌 화면이다. */
   const VIEWS = [
     { id: "all", label: "모든 메모", icon: NotepadText, count: true },
     { id: "tasks", label: "할 일", icon: CircleCheck, count: true },
     { id: "scheduled", label: "예정된 항목", icon: Calendar, count: true },
+    { id: "calendar", label: "캘린더", icon: CalendarDays, count: false },
     { id: "favorites", label: "즐겨찾기", icon: Star, count: false },
-    { id: "trash", label: "휴지통", icon: Trash2, count: false },
   ] as const;
 
   /** 폴더 메뉴의 대략적인 높이다. 아래 공간이 이보다 좁으면 위로 연다. */
@@ -180,6 +185,7 @@
     <div class="view-list" data-help="views">
       {#each VIEWS as item, index (item.id)}
         {@const Icon = item.icon}
+        {@const count = item.count ? counts[item.id] : 0}
         <button
           type="button"
           class="item view"
@@ -192,11 +198,11 @@
             <Icon size={18} />
             <span class="label">{item.label}</span>
           </span>
-          {#if item.count && counts[item.id] > 0}
+          {#if count > 0}
             <!-- 개수가 바뀌면 배지가 통통 튄다. -->
             <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
-              {#key counts[item.id]}
-                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{counts[item.id]}</span>
+              {#key count}
+                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{count}</span>
               {/key}
             </span>
           {/if}
@@ -275,7 +281,7 @@
     <div class="folder-menu" class:above={menuAbove} style:top="{menuTop}px">
       <PopoverMenu bind:open={menuOpen} placement={menuAbove ? "above" : "below"} label={`${target.name} 폴더 메뉴`}>
         <div class="menu-label">폴더 색상</div>
-        <ColorSwatches value={target.color} onselect={(color) => void oncolorfolder(target.id, color)} />
+        <ColorSwatches value={target.color} customizable={false} onselect={(color) => void oncolorfolder(target.id, color)} />
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" onclick={() => startRename(target)}>
           <Pencil size={16} />
@@ -296,6 +302,9 @@
         <span class="label">설정</span>
       </span>
     </button>
+    <button type="button" class="pn-icon-button" data-help="seneca" aria-label="세네카 계산기" title="세네카 계산기 (책등 두께)" onclick={onseneca}>
+      <Calculator size={18} />
+    </button>
     <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" title="사용법 (F1)" onclick={onhelp}>
       <CircleQuestionMark size={18} />
     </button>
@@ -312,7 +321,7 @@
     min-height: 0;
     padding: 14px 12px 12px;
     border-right: 1px solid var(--pn-border);
-    background: #f4effc;
+    background: var(--pn-app-sidebar);
   }
 
   .new {
@@ -352,7 +361,7 @@
     width: 100%;
     height: 38px;
     border-radius: 10px;
-    background: #e6dcf8;
+    background: var(--pn-app-selected);
     opacity: 0;
     pointer-events: none;
     transition:
@@ -429,7 +438,7 @@
     min-width: 22px;
     padding: 1px 7px;
     border-radius: 8px;
-    background: rgba(155, 126, 219, 0.16);
+    background: var(--pn-app-badge);
     color: var(--pn-text);
     font-size: 12.5px;
     font-weight: 500;
@@ -437,7 +446,7 @@
   }
 
   .item[aria-current="page"] .count {
-    background: rgba(155, 126, 219, 0.26);
+    background: var(--pn-app-badge-active);
   }
 
   .section {

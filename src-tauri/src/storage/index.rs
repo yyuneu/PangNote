@@ -2,12 +2,28 @@
 //!
 //! 원본은 Editor JSON이다. 여기에서 만든 값은 원본과 같은 트랜잭션에서 저장하는 파생 데이터다.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use super::dates::Date;
 
 /// 미리보기에 담는 최대 글자 수다.
 const PREVIEW_CHARS: usize = 120;
 /// 검색용 본문에 담는 최대 글자 수다. 아주 긴 메모가 검색을 느리게 하지 않도록 상한을 둔다.
 const SEARCH_TEXT_CHARS: usize = 200_000;
+/// 캘린더에 보이는 문단 제목의 최대 글자 수다.
+const TASK_TITLE_CHARS: usize = 200;
+
+/// 마감일이 있는 문단이다. 캘린더가 메모 ID와 문단 ID로 이 문단을 가리킨다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskEntry {
+    pub block_id: String,
+    /// 문단의 글자다. 줄바꿈과 연속된 공백은 공백 하나로 바꾼다.
+    pub title: String,
+    /// `YYYY-MM-DD` 형식이다.
+    pub due: String,
+    /// 완료 여부다. 체크박스가 아닌 문단은 `None`이다.
+    pub checked: Option<bool>,
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DocIndex {
@@ -19,6 +35,8 @@ pub struct DocIndex {
     pub next_due: Option<String>,
     /// 검색에 쓰는 본문 전체의 글자다. 블록 사이와 연속된 공백은 공백 하나로 바꾼다.
     pub text: String,
+    /// 마감일과 식별자가 있는 문단이다. 문서에 나오는 순서다. 완료한 문단도 포함한다.
+    pub tasks: Vec<TaskEntry>,
 }
 
 /// 문서를 한 번 훑어 미리보기, 남은 할 일의 수, 가장 이른 마감일을 구한다.
@@ -110,9 +128,18 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
             }
         }
         "hardBreak" => preview.separate(),
+        // 파일·폴더 링크는 표시 이름으로 미리보기와 검색에 들어간다.
+        "fileLink" => {
+            let name = object
+                .get("attrs")
+                .and_then(|attrs| attrs.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            preview.push(name);
+        }
         "paragraph" => {
             if let Some(attrs) = object.get("attrs") {
-                index_paragraph(attrs, index);
+                index_paragraph(object, attrs, index);
             }
         }
         _ => {}
@@ -127,16 +154,31 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
     }
 }
 
-fn index_paragraph(attrs: &Value, index: &mut DocIndex) {
+fn index_paragraph(node: &Map<String, Value>, attrs: &Value, index: &mut DocIndex) {
     let checked = attrs.get("checked").and_then(Value::as_bool);
     if checked == Some(false) {
         index.open_tasks += 1;
+    }
+    let due = attrs.get("due").and_then(Value::as_str);
+    // 캘린더는 실제로 있는 날짜와 식별자가 있는 문단만 가리킬 수 있다. 같은 식별자가 또 나오면 처음 것만 쓴다.
+    if let Some(due) = due
+        && Date::parse(due).is_some()
+        && let Some(id) = attrs.get("id").and_then(Value::as_str)
+        && !id.is_empty()
+        && !index.tasks.iter().any(|task| task.block_id == id)
+    {
+        index.tasks.push(TaskEntry {
+            block_id: id.to_owned(),
+            title: paragraph_title(node),
+            due: due.to_owned(),
+            checked,
+        });
     }
     // 완료한 문단의 마감일은 예정된 항목으로 보지 않는다.
     if checked == Some(true) {
         return;
     }
-    if let Some(due) = attrs.get("due").and_then(Value::as_str)
+    if let Some(due) = due
         && is_date(due)
         && index
             .next_due
@@ -145,6 +187,27 @@ fn index_paragraph(attrs: &Value, index: &mut DocIndex) {
     {
         index.next_due = Some(due.to_owned());
     }
+}
+
+/// 문단의 글자를 한 줄로 만든다. 파일·폴더 링크는 표시 이름으로 넣는다.
+fn paragraph_title(node: &Map<String, Value>) -> String {
+    let mut title = Preview::with_limit(TASK_TITLE_CHARS);
+    let children = node.get("content").and_then(Value::as_array);
+    for child in children.into_iter().flatten() {
+        match child.get("type").and_then(Value::as_str) {
+            Some("text") => title.push(child.get("text").and_then(Value::as_str).unwrap_or("")),
+            Some("hardBreak") => title.separate(),
+            Some("fileLink") => title.push(
+                child
+                    .get("attrs")
+                    .and_then(|attrs| attrs.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            ),
+            _ => {}
+        }
+    }
+    title.text
 }
 
 /// `YYYY-MM-DD` 형식인지 확인한다. 이 형식의 문자열은 사전순 비교가 날짜순 비교와 같다.
@@ -195,6 +258,17 @@ mod tests {
     }
 
     #[test]
+    fn 파일_링크는_표시_이름으로_찾는다() {
+        let source = r#"{"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"인쇄 데이터: "},
+            {"type":"fileLink","attrs":{"path":"D:\\자료\\표지_최종.pdf","name":"표지_최종.pdf","kind":"file"}},
+            {"type":"text","text":" 확인"}]}]}"#;
+        let index = index_doc(source);
+        assert_eq!(index.preview, "인쇄 데이터: 표지_최종.pdf 확인");
+        assert_eq!(index.text, "인쇄 데이터: 표지_최종.pdf 확인");
+    }
+
+    #[test]
     fn 완료하지_않은_체크박스_문단만_센다() {
         let index = index_doc(&doc(&[
             paragraph(r#"{"checked":false}"#, "할 일"),
@@ -214,6 +288,40 @@ mod tests {
             paragraph(r#"{"checked":null,"due":"잘못된 값"}"#, "라"),
         ]));
         assert_eq!(index.next_due.as_deref(), Some("2026-12-01"));
+    }
+
+    #[test]
+    fn 마감일과_식별자가_있는_문단을_순서대로_모은다() {
+        let source = r#"{"type":"doc","content":[
+            {"type":"paragraph","attrs":{"id":"a","checked":false,"due":"2026-12-18"},"content":[
+                {"type":"text","text":"콘텐츠  정리"},{"type":"hardBreak"},{"type":"text","text":"둘째 줄"}]},
+            {"type":"paragraph","attrs":{"id":"b","checked":true,"due":"2026-12-07"},"content":[{"type":"text","text":"자료 정리"}]},
+            {"type":"paragraph","attrs":{"id":"c","checked":null,"due":"2026-12-25"}},
+            {"type":"paragraph","attrs":{"id":"d","checked":false,"due":null},"content":[{"type":"text","text":"마감일 없음"}]},
+            {"type":"paragraph","attrs":{"checked":false,"due":"2026-12-01"},"content":[{"type":"text","text":"식별자 없음"}]},
+            {"type":"paragraph","attrs":{"id":"e","checked":false,"due":"2026-02-30"},"content":[{"type":"text","text":"없는 날짜"}]},
+            {"type":"paragraph","attrs":{"id":"a","checked":false,"due":"2026-12-31"},"content":[{"type":"text","text":"같은 식별자"}]}]}"#;
+        let index = index_doc(source);
+        let found: Vec<_> = index
+            .tasks
+            .iter()
+            .map(|task| {
+                (
+                    task.block_id.as_str(),
+                    task.title.as_str(),
+                    task.due.as_str(),
+                    task.checked,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("a", "콘텐츠 정리 둘째 줄", "2026-12-18", Some(false)),
+                ("b", "자료 정리", "2026-12-07", Some(true)),
+                ("c", "", "2026-12-25", None),
+            ]
+        );
     }
 
     #[test]

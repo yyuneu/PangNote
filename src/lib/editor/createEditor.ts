@@ -1,8 +1,14 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
+import type { Fragment } from "@tiptap/pm/model";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
+import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { BlockMeta } from "./blockMeta";
+import { FileLink, type FileLinkOptions } from "./fileLink";
+import { PointerSelection } from "./pointerSelection";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
@@ -10,10 +16,210 @@ export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
 /** 기본 확장에 없는 단축키를 추가한다. 취소선의 기본 단축키는 Ctrl+Shift+S다. */
 const ExtraShortcuts = Extension.create({
   name: "extraShortcuts",
+  // 기본 키맵(Backspace의 입력 규칙 되돌리기)보다 먼저, 체크박스 처리(1000)보다는 나중에 실행한다.
+  priority: 500,
   addKeyboardShortcuts() {
     return {
       "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+      // 구분선 바로 뒤 줄의 맨 앞에서 Backspace를 누르면 구분선을 지운다.
+      // 기본 동작은 ---를 친 직후라면 입력 규칙을 되돌려 구분선을 --- 글자로 바꾼다.
+      Backspace: ({ editor }) => {
+        const { selection, doc } = editor.state;
+        if (!(selection instanceof TextSelection) || !selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0 || !$from.parent.isTextblock) return false;
+        const before = $from.before();
+        const previous = doc.resolve(before).nodeBefore;
+        if (previous?.type.name !== "horizontalRule") return false;
+        return editor.commands.command(({ tr }) => {
+          tr.delete(before - previous.nodeSize, before);
+          return true;
+        });
+      },
+      // 구분선 바로 앞 줄의 맨 끝에서 Delete를 누르면 구분선을 지운다. 뒤 줄의 맨 앞에서 Backspace를 누르는 것과 짝이다.
+      Delete: ({ editor }) => {
+        const { selection, doc } = editor.state;
+        if (!(selection instanceof TextSelection) || !selection.empty) return false;
+        const { $from } = selection;
+        if (!$from.parent.isTextblock || $from.parentOffset !== $from.parent.content.size) return false;
+        const after = $from.after();
+        const next = doc.resolve(after).nodeAfter;
+        if (next?.type.name !== "horizontalRule") return false;
+        return editor.commands.command(({ tr }) => {
+          tr.delete(after, after + next.nodeSize);
+          return true;
+        });
+      },
     };
+  },
+});
+
+const DIVIDER = "horizontalRule";
+/** 한 번에 미끄러지게 하는 블록 수의 한도다. 화면에 보이는 블록만 움직이므로 보통 이보다 적다. */
+const SLIDE_LIMIT = 40;
+/** 한 번에 사라지는 선을 그리는 한도다. 구분선 여러 개를 한꺼번에 지울 때 그림을 많이 만들지 않는다. */
+const ERASE_LIMIT = 3;
+/** 아래 글이 미끄러지는 시간이다. */
+const SLIDE_MILLISECONDS = 320;
+/** 아래 글이 자리를 비켜 준 뒤에 선을 긋기 시작하는 지연이다. */
+const DRAW_DELAY_MILLISECONDS = 90;
+
+/** 구분선을 넣거나 지우기 직전에 재어 둔 화면 상태다. */
+interface DividerSnapshot {
+  /** 내용의 아래 끝이다. 변경 뒤의 값과의 차이가 아래 글이 밀린 거리다. */
+  bottom: number;
+  /** 지워질 구분선의 문서 위치(변경 전), 화면 위치, 색이다. */
+  removed: { pos: number; box: LineBox; color: string }[];
+}
+
+/**
+ * 내용의 아래 끝이다. 마지막 블록의 배치 위치로 잰다. 본문 영역은 화면을 채우도록 최소 높이가 있어 영역의 높이로는 알 수 없다.
+ * 배치 값(offsetTop)은 진행 중인 애니메이션의 transform에 영향받지 않는다.
+ */
+function contentBottom(root: HTMLElement): number {
+  const last = root.lastElementChild;
+  return last instanceof HTMLElement ? last.offsetTop + last.offsetHeight : 0;
+}
+
+/** 선의 제 크기와 화면 위치다. 그어지는 중이라 줄어 보여도 제 크기로 잰다. */
+function lineBox(line: HTMLElement): LineBox {
+  const rect = line.getBoundingClientRect();
+  return {
+    left: rect.left + rect.width / 2 - line.offsetWidth / 2,
+    top: rect.top + rect.height / 2 - line.offsetHeight / 2,
+    width: line.offsetWidth,
+    height: line.offsetHeight,
+  };
+}
+
+interface DividerMotionStorage {
+  snapshot: DividerSnapshot | null;
+  before: ((props: { transaction: Transaction }) => void) | null;
+}
+
+function hasDivider(content: Fragment): boolean {
+  let found = false;
+  content.descendants((node) => {
+    if (node.type.name === DIVIDER) found = true;
+    return !found;
+  });
+  return found;
+}
+
+/** `start` 뒤에 오는 요소를 문서 순서대로 준다. 같은 부모의 뒤 형제, 그다음 부모의 뒤 형제 순서로 `root`까지 올라간다. */
+function* followers(start: Element, root: Element): Generator<Element> {
+  for (let node: Element | null = start; node && node !== root; node = node.parentElement) {
+    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) yield next;
+  }
+}
+
+/**
+ * 구분선을 넣고 지울 때의 움직임이다. 문서를 열 때는 움직이지 않는다.
+ *
+ * - 넣으면 아래 글이 이전 자리에서 미끄러져 내려가 자리를 비켜 주고, 선이 가운데에서 양옆으로 그어진다.
+ * - 지우면 선이 가운데로 줄어들며 사라지고, 아래 글이 이전 자리에서 미끄러져 올라온다.
+ * - 입력 막대(캐럿)는 자기 문단과 함께 그려지므로 문단을 따라 미끄러진다. 툭 튀지 않는다.
+ *
+ * 변경 직전에 내용의 아래 끝을 한 번, 직후에 한 번 재어 그 차이만큼 움직인다. 구분선을 넣거나 지우는 변경에서만 재므로
+ * 글자 입력에는 비용이 없다. 움직임은 transform과 opacity만 쓰고 화면에 보이는 블록만 움직인다.
+ */
+const DividerMotion = Extension.create<Record<string, never>, DividerMotionStorage>({
+  name: "dividerMotion",
+  addStorage() {
+    return { snapshot: null, before: null };
+  },
+  onCreate() {
+    const { editor, storage } = this;
+    storage.before = ({ transaction }) => {
+      storage.snapshot = null;
+      const { view } = editor;
+      // 애니메이션을 지원하지 않는 환경(테스트의 jsdom)에서는 재지 않는다
+      if (!transaction.docChanged || typeof view.dom.animate !== "function") return;
+      let touched = false;
+      const removed: DividerSnapshot["removed"] = [];
+      transaction.steps.forEach((step, index) => {
+        if (!(step instanceof ReplaceStep)) return;
+        const before = transaction.docs[index];
+        // 문서 전체를 갈아 끼우는 변경(내용 다시 불러오기)은 편집이 아니므로 움직이지 않는다
+        if (step.from === 0 && step.to === before.content.size) return;
+        if (step.slice.size > 0 && hasDivider(step.slice.content)) touched = true;
+        if (step.to <= step.from) return;
+        // 이 단계 앞의 단계가 옮긴 위치를 화면에 그려진 문서의 위치로 되돌린다
+        const back = transaction.mapping.slice(0, index).invert();
+        before.nodesBetween(step.from, step.to, (node, pos) => {
+          if (node.type.name === DIVIDER && pos >= step.from && pos + node.nodeSize <= step.to) {
+            touched = true;
+            const drawnPos = back.map(pos);
+            const dom = removed.length < ERASE_LIMIT ? view.nodeDOM(drawnPos) : null;
+            if (dom instanceof HTMLElement && dom.nodeName === "HR") {
+              removed.push({ pos: drawnPos, box: lineBox(dom), color: getComputedStyle(dom).backgroundColor });
+            }
+          }
+          return !node.isAtom;
+        });
+      });
+      if (touched) storage.snapshot = { bottom: contentBottom(view.dom), removed };
+    };
+    editor.on("beforeTransaction", storage.before);
+  },
+  onDestroy() {
+    if (this.storage.before) this.editor.off("beforeTransaction", this.storage.before);
+    this.storage.before = null;
+    this.storage.snapshot = null;
+  },
+  onTransaction({ transaction }) {
+    const snapshot = this.storage.snapshot;
+    this.storage.snapshot = null;
+    if (!snapshot || !transaction.docChanged) return;
+    const { view } = this.editor;
+    const root = view.dom;
+
+    const inserted: HTMLElement[] = [];
+    transaction.steps.forEach((step, index) => {
+      if (!(step instanceof ReplaceStep) || step.slice.size === 0 || !hasDivider(step.slice.content)) return;
+      const map = transaction.mapping.slice(index + 1);
+      const from = map.map(step.from, -1);
+      const to = Math.min(map.map(step.from + step.slice.size), transaction.doc.content.size);
+      transaction.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type.name === DIVIDER) {
+          const dom = view.nodeDOM(pos);
+          if (dom instanceof HTMLElement) inserted.push(dom);
+        }
+        return !node.isAtom;
+      });
+    });
+
+    const delta = contentBottom(root) - snapshot.bottom;
+    for (const dom of inserted) drawLine(dom, delta > 0 ? DRAW_DELAY_MILLISECONDS : 0);
+    const host = root.parentElement;
+    if (host) for (const item of snapshot.removed) eraseLine(host, item.box, item.color);
+    if (Math.abs(delta) < 1) return;
+
+    // 바뀐 자리 뒤의 글을 이전 자리에서 미끄러지게 한다. 넣은 선은 그 뒤부터, 지운 선은 그 자리에 온 블록부터다.
+    const starts: { element: Element; inclusive: boolean }[] = inserted.map((element) => ({ element, inclusive: false }));
+    for (const item of snapshot.removed) {
+      const dom = view.nodeDOM(transaction.mapping.map(item.pos));
+      if (dom instanceof Element) starts.push({ element: dom, inclusive: true });
+    }
+    let first: { element: Element; inclusive: boolean; top: number } | null = null;
+    for (const start of starts) {
+      const top = start.element.getBoundingClientRect().top;
+      if (!first || top < first.top) first = { ...start, top };
+    }
+    if (!first) return;
+    // 화면 아래로 벗어난 블록은 움직이지 않는다. 내려가는 글은 이전 자리가 보였던 것까지 움직인다.
+    const bottom = (host ?? root).getBoundingClientRect().bottom + Math.max(delta, 0);
+    let count = 0;
+    const slide = (element: Element): boolean => {
+      if (count >= SLIDE_LIMIT || element.getBoundingClientRect().top > bottom) return false;
+      slideFrom(element, 0, -delta, SLIDE_MILLISECONDS);
+      count += 1;
+      return true;
+    };
+    if (first.inclusive && !slide(first.element)) return;
+    for (const element of followers(first.element, root)) {
+      if (!slide(element)) return;
+    }
   },
 });
 
@@ -22,6 +228,8 @@ export interface NoteEditorConfig {
   content: JSONContent;
   onUpdate: () => void;
   onRequestDueDate: (pos: number) => void;
+  /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
+  fileLink?: Partial<FileLinkOptions>;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -31,6 +239,12 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
     // 스키마에 맞지 않는 문서는 빈 문서로 대체하지 않고 예외를 던진다.
     // 대체된 빈 문서가 원본 위에 저장되는 것을 막는다.
     enableContentCheck: true,
+    // 본문의 맞춤법 검사를 끈다. WebView2(Chromium)는 편집 영역에 맞춤법 검사를 켜 두고 오타로 본 단어에
+    // 빨간 밑줄을 긋는다. 편집기를 만들 때마다 붙으므로 메모 관리 창과 메모 창, 새 편집기 모두 같다.
+    // 사용자가 적용한 밑줄 서식(<u>)과는 관계없다.
+    editorProps: {
+      attributes: { spellcheck: "false", autocorrect: "off", autocapitalize: "off" },
+    },
     extensions: [
       StarterKit.configure({
         // 링크를 클릭해도 WebView가 이동하지 않도록 한다.
@@ -39,6 +253,9 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
+      DividerMotion,
+      PointerSelection,
+      FileLink.configure(config.fileLink ?? {}),
     ],
     onUpdate: config.onUpdate,
   });

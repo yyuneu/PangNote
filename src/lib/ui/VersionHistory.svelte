@@ -9,7 +9,6 @@
     describeError,
     getNoteVersion,
     listNoteVersions,
-    type NoteColor,
     type NoteVersion,
     type NoteVersionDetail,
   } from "../ipc/notes";
@@ -18,15 +17,14 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import { previewBlocks } from "./docPreview";
+  import { trapFocus } from "./focusTrap";
 
   let {
     noteId,
-    noteColor,
     onrestore,
     onclose,
   }: {
     noteId: string;
-    noteColor: NoteColor;
     /** 고른 버전으로 되돌린다. 저장과 다시 읽기는 부모가 맡는다. */
     onrestore: (versionId: number) => Promise<void>;
     onclose: () => void;
@@ -140,16 +138,16 @@
   });
 </script>
 
-<!-- 메모의 버전 기록이다. 메모의 색을 따른다. -->
+<!-- 메모의 버전 기록이다. 앱 색을 따른다. -->
 <div class="backdrop" in:fadeSoft={{ duration: 200 }} out:fadeSoft>
   <div
     class="dialog"
-    data-note-color={noteColor}
     role="dialog"
     aria-modal="true"
     aria-labelledby="versions-title"
     tabindex="-1"
     bind:this={dialog}
+    use:trapFocus
     in:popIn={{ y: 14, scale: 0.94, duration: 360 }}
     out:popOut={{ scale: 0.96 }}
   >
@@ -245,7 +243,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(38, 30, 56, 0.4);
+    background: var(--pn-scrim);
   }
 
   .dialog {
@@ -331,6 +329,18 @@
     color: var(--pn-text);
     text-align: left;
     cursor: pointer;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  /* 고르지 않은 버전은 올리면 옅게 물든다. 고른 버전은 뒤의 표시가 이미 알려 준다. */
+  .version:not([aria-current="true"]):hover {
+    background: var(--pn-hover);
+  }
+
+  .version:active {
+    scale: 0.98;
   }
 
   .version + .version {
@@ -426,7 +436,7 @@
     height: 16px;
     border: 1.5px solid var(--pn-accent-line);
     border-radius: 5px;
-    color: #ffffff;
+    color: var(--pn-on-accent);
     translate: 0 3px;
   }
 

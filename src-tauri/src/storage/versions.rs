@@ -1,7 +1,7 @@
 //! 메모의 버전 기록이다.
 //!
-//! 저장할 때 마지막 기록이 일정 시간보다 오래되었으면 그 시점의 내용을 남긴다. 되돌리기 직전의 내용은
-//! 시간과 관계없이 남긴다. 메모마다 최근 기록만 보관한다.
+//! 저장할 때 마지막 기록이 일정 시간보다 오래되었으면 덮어쓰기 전의 내용을 남긴다 (D-93). 되돌리기 직전의
+//! 내용은 시간과 관계없이 남긴다. 메모마다 최근 기록만 보관한다.
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -49,6 +49,33 @@ pub(super) fn is_due(tx: &Transaction<'_>, note_id: &str) -> Result<bool, Storag
         )
         .optional()?;
     Ok(elapsed.is_none_or(|seconds| seconds >= VERSION_INTERVAL_SECONDS as f64))
+}
+
+/// 메모의 지금 내용을 버전으로 남긴다. 제목과 본문 글자가 모두 비어 있으면(막 만든 메모) 남기지 않는다.
+pub(super) fn record_current(tx: &Transaction<'_>, note_id: &str) -> Result<(), StorageError> {
+    let current: Option<(i64, String, String, String, bool)> = tx
+        .query_row(
+            "SELECT revision, title, doc, preview,
+                    trim(title) = '' AND trim(plain_text) = ''
+             FROM notes WHERE id = ?1",
+            [note_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    match current {
+        Some((revision, title, doc, preview, false)) => {
+            record(tx, note_id, revision, &title, &doc, &preview)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// 버전을 남기고 오래된 버전을 정리한다.
@@ -113,7 +140,7 @@ pub fn get(conn: &Connection, version_id: i64) -> Result<NoteVersionDetail, Stor
 
 /// 메모를 버전의 내용으로 되돌린다.
 ///
-/// 지금 내용을 먼저 버전으로 남기므로 되돌리기도 되돌릴 수 있다. 휴지통의 메모는 되돌리지 않는다.
+/// 지금 내용을 먼저 버전으로 남기므로 되돌리기도 되돌릴 수 있다. 지운 메모는 되돌리지 않는다.
 /// 리비전이 올라가므로 메모를 편집 중인 창은 다시 불러와야 한다.
 pub fn restore(
     conn: &mut Connection,

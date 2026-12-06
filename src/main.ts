@@ -2,12 +2,18 @@ import "./lib/styles/app.css";
 
 import { mount } from "svelte";
 import App from "./App.svelte";
+import { startDefaultFont } from "./lib/defaultFont";
+import { startTheme } from "./lib/theme/store";
 
 const target = document.getElementById("app");
 if (!target) {
   throw new Error("#app 요소를 찾을 수 없다");
 }
 
+// 테마를 먼저 입힌다. 저장된 테마를 읽는 동안 창은 숨겨져 있다(revealWhenReady가 기다린다).
+startTheme();
+// 기본 글꼴도 창이 보이기 전에 입힌다.
+startDefaultFont();
 mount(App, { target });
 
 // 측정용 빌드에서만 포함된다. 일반 빌드에서는 조건이 거짓으로 고정되어 번들에서 제거된다.

@@ -2376,7 +2376,7 @@ dependencies = [
 
 [[package]]
 name = "pangnote"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2387,6 +2387,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows",
  "windows-registry",
 ]
 
