@@ -14,7 +14,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use autostart::AUTOSTART_ARG;
-use commands::{MAIN_WINDOW, NOTE_WINDOW_PREFIX};
+use commands::NOTE_WINDOW_PREFIX;
 use storage::{BACKUP_INTERVAL, Storage};
 
 const DB_FILE_NAME: &str = "pangnote.db";
@@ -22,7 +22,7 @@ const DB_FILE_NAME: &str = "pangnote.db";
 const BACKUP_FIRST_CHECK: Duration = Duration::from_secs(60);
 /// 자동 백업이 필요한지 확인하는 간격이다. 하루에 한 번 백업한다.
 const BACKUP_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
-/// 독립 메모 창이 닫혔음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
+/// 독립 메모 창이 닫혔음을 모든 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 const NOTE_WINDOW_CLOSED: &str = "note-window-closed";
 
 /// 앱의 명령 목록이다. 측정용 빌드는 측정 명령을 덧붙인다.
@@ -217,8 +217,7 @@ pub fn run() {
         } => {
             taskbar::forget_icon(app_handle, &label);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
-                // 메모 관리 창이 이미 닫힌 경우의 전송 실패는 무시한다.
-                let _ = app_handle.emit_to(MAIN_WINDOW, NOTE_WINDOW_CLOSED, note_id);
+                let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
             }
         }
         RunEvent::Exit => {

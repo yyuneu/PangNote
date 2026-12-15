@@ -14,6 +14,7 @@
     createNote,
     describeError,
     getTaskbarPolicy,
+    listNoteWindows,
     markNoteWindowClosed,
     noteWindowState,
     openMainWindow,
@@ -32,7 +33,7 @@
   import FontPicker from "../ui/FontPicker.svelte";
   import { dragRegion } from "../ui/dragRegion";
   import { revealWhenReady } from "./reveal";
-  import { setIconPolicy, setStickyIconColor } from "../theme/icons";
+  import { setIconPolicy, setNoteShortcutOwner, setStickyIconColor } from "../theme/icons";
   import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
@@ -54,6 +55,8 @@
 
   let noteEditor = $state<NoteEditor | null>(null);
   let color = $state<NoteColor>("lavender");
+  /** 메모를 읽어 `color`가 그 메모의 색이 되었는지다. */
+  let colorKnown = false;
   /** 이 메모의 본문 글꼴이다. `null`이면 기본 글꼴이다. */
   let font = $state<string | null>(null);
   /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
@@ -149,6 +152,24 @@
     }
   }
 
+  /**
+   * 열려 있는 메모 창 가운데 이 창이 새 메모 바로가기의 아이콘을 맡는지 다시 정한다. 종류별로 묶은 메모 단추가 그 아이콘을
+   * 쓰므로 한 창만 맡아야 한다. 식별자가 가장 앞서는 메모의 창이 맡는다. 창을 여닫는 순서와 무관하게 모든 창이 같은 답을 낸다.
+   * `closed`는 방금 닫힌 창의 메모다. 메모를 읽어 색을 알기 전에는 맡지 않는다. 기본 색으로 한 번 더 그리지 않게 한다.
+   */
+  async function claimNoteShortcut(closed?: string): Promise<void> {
+    if (!colorKnown) return;
+    try {
+      const open = (await listNoteWindows()).filter((id) => id !== closed);
+      await setNoteShortcutOwner(
+        open.every((id) => noteId <= id),
+        currentTheme(),
+      );
+    } catch {
+      // 정하지 못하면 맡지 않은 상태로 둔다. 창의 아이콘은 그대로 메모 색이다.
+    }
+  }
+
   function scheduleGeometrySave(): void {
     clearTimeout(geometryTimer);
     geometryTimer = setTimeout(() => {
@@ -207,6 +228,9 @@
         if (event.payload.id === noteId) color = event.payload.color;
       }),
     );
+    // 메모 창이 열리거나 닫히면 새 메모 바로가기의 아이콘을 맡을 창을 다시 정한다. 처음에는 메모를 읽은 뒤에 정한다.
+    keep(listen("note-window-opened", () => void claimNoteShortcut()));
+    keep(listen<string>("note-window-closed", (event) => void claimNoteShortcut(event.payload)));
     // 작업 표시줄 설정에 따라 큰 아이콘이 달라진다. 설정을 바꾸면 다시 그린다.
     void getTaskbarPolicy()
       .then((policy) => {
@@ -286,6 +310,8 @@
     fontFamily={font}
     onloaded={(note) => {
       color = note.color;
+      colorKnown = true;
+      void claimNoteShortcut();
       font = note.fontFamily ?? null;
       markLoaded();
     }}

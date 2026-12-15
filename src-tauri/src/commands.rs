@@ -52,8 +52,8 @@ const CALENDAR_CHANGED: &str = "calendar-changed";
 /// 캘린더에서 메모의 문단을 바꿨음을 모든 창에 알리는 이벤트다. 페이로드는 적용한 변경이다.
 /// 그 메모를 편집 중인 창이 같은 변경을 자기 문서에 적용한다.
 const NOTE_TASK_PATCHED: &str = "note-task-patched";
-/// 메모 창이 새로 열렸음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
-/// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막는다.
+/// 메모 창이 새로 열렸음을 모든 창에 알리는 이벤트다. 페이로드는 메모 ID다.
+/// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막고, 메모 창은 새 메모 바로가기의 아이콘을 맡을 창을 다시 정한다.
 const NOTE_WINDOW_OPENED: &str = "note-window-opened";
 
 /// WebView의 브라우저 단축키(F5·Ctrl+R 새로 고침, Ctrl+P 인쇄, Ctrl+F 찾기, F12 개발자 도구 등)를 켤지다.
@@ -754,13 +754,22 @@ pub fn set_taskbar_icon(
         .map_err(StorageError::Other)
 }
 
-/// 바로가기 종류마다 테마 색으로 그린 크기별 아이콘이다. 없으면 기본 아이콘을 쓴다.
+/// 아이콘을 바꿀 바로가기의 종류다.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShortcutKind {
+    Main,
+    Calendar,
+    Seneca,
+    /// 새 메모 바로가기다.
+    Note,
+}
+
+/// 바로가기 한 종류에 쓸 크기별 아이콘이다. `images`가 없으면 기본 아이콘으로 되돌린다.
 #[derive(serde::Deserialize)]
-pub struct ShortcutIcons {
-    main: Option<Vec<tauri::image::JsImage>>,
-    calendar: Option<Vec<tauri::image::JsImage>>,
-    seneca: Option<Vec<tauri::image::JsImage>>,
-    note: Option<Vec<tauri::image::JsImage>>,
+pub struct ShortcutIcon {
+    kind: ShortcutKind,
+    images: Option<Vec<tauri::image::JsImage>>,
 }
 
 /// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
@@ -785,15 +794,16 @@ fn shortcut_images(
     Ok(Some(images))
 }
 
-/// 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 테마 색으로 바꾼다. 그림이 없는 종류는 기본 아이콘으로
-/// 되돌린다. 메인 앱은 실행 파일의 아이콘, 위젯과 새 메모는 설치 폴더의 `icons/widget-종류.ico`다. 설치한 앱의 창
-/// 단추와 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+/// 시작 메뉴와 바탕화면의 앱·위젯·새 메모 바로가기 아이콘을 바꾼다. `icons`에 있는 종류만 다루고, 그림이 없는
+/// 종류는 기본 아이콘으로 되돌린다. 기본 아이콘은 메인 앱이 실행 파일의 아이콘, 위젯과 새 메모가 설치 폴더의
+/// `icons/widget-종류.ico`다. 설치한 앱의 창 단추와 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+/// 창마다 자기 종류만 넘긴다. 위젯은 위젯에 정한 색으로, 메모 창은 메모의 색으로 그린다.
 #[tauri::command]
 pub async fn set_app_shortcut_icon(
     app: AppHandle,
     webview: tauri::Webview,
     storage: State<'_, Storage>,
-    icons: ShortcutIcons,
+    icons: Vec<ShortcutIcon>,
 ) -> Result<(), StorageError> {
     // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
     let resource_icons = app
@@ -813,29 +823,35 @@ pub async fn set_app_shortcut_icon(
     };
     let targets = {
         let resources = webview.resources_table();
-        [
-            shortcut::Target {
-                arguments: String::new(),
-                default_icon: String::new(),
-                images: shortcut_images(&resources, icons.main)?,
-            },
-            widget(
-                taskbar::CALENDAR_KIND,
-                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::CALENDAR_KIND),
-                shortcut_images(&resources, icons.calendar)?,
-            ),
-            widget(
-                taskbar::SENECA_KIND,
-                format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::SENECA_KIND),
-                shortcut_images(&resources, icons.seneca)?,
-            ),
-            widget(
-                taskbar::NOTE_KIND,
-                taskbar::NEW_NOTE_ARG.to_owned(),
-                shortcut_images(&resources, icons.note)?,
-            ),
-        ]
+        let mut targets = Vec::with_capacity(icons.len());
+        for icon in icons {
+            let images = shortcut_images(&resources, icon.images)?;
+            targets.push(match icon.kind {
+                ShortcutKind::Main => shortcut::Target {
+                    arguments: String::new(),
+                    default_icon: String::new(),
+                    images,
+                },
+                ShortcutKind::Calendar => widget(
+                    taskbar::CALENDAR_KIND,
+                    format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::CALENDAR_KIND),
+                    images,
+                ),
+                ShortcutKind::Seneca => widget(
+                    taskbar::SENECA_KIND,
+                    format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::SENECA_KIND),
+                    images,
+                ),
+                ShortcutKind::Note => {
+                    widget(taskbar::NOTE_KIND, taskbar::NEW_NOTE_ARG.to_owned(), images)
+                }
+            });
+        }
+        targets
     };
+    if targets.is_empty() {
+        return Ok(());
+    }
     let data_dir = storage
         .backup_dir()
         .parent()
@@ -1258,8 +1274,7 @@ pub fn open_note_window_for(
         .build()?;
     // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
     taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
-    // 메모 관리 창이 아직 없거나 닫힌 경우의 전송 실패는 무시한다.
-    let _ = app.emit_to(MAIN_WINDOW, NOTE_WINDOW_OPENED, note_id);
+    let _ = app.emit(NOTE_WINDOW_OPENED, note_id);
 
     place(&window, state.and_then(|state| state.geometry))?;
     reveal_later(window);

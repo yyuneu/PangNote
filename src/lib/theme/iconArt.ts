@@ -7,7 +7,7 @@
  */
 import type { NoteColor, TaskbarPolicy } from "../ipc/notes";
 import { mix } from "./color";
-import { appTokens, noteColors, type ThemeSettings } from "./theme";
+import { appTokens, noteColors, type ThemeColors, type ThemeSettings } from "./theme";
 
 /** 아이콘 좌표계의 한 변이다. 모든 경로가 이 크기에 맞춰져 있다. */
 export const ART_SIZE = 256;
@@ -106,7 +106,7 @@ export function noteKindArt(settings: ThemeSettings): IconLayer[] {
   return noteArt(mix(accent, "#ffffff", 0.55), accent);
 }
 
-/** 캘린더 위젯 아이콘이다. 앱 색을 바꾸지 않았으면 원래 색으로, 바꿨으면 그 강조색으로 만든다. */
+/** 캘린더 위젯 아이콘이다. 앱 색 자리(`app`)가 비어 있으면 원래 색으로, 있으면 그 강조색으로 만든다. */
 export function calendarArt(settings: ThemeSettings): IconLayer[] {
   if (!settings.app) {
     return [
@@ -129,7 +129,7 @@ export function calendarArt(settings: ThemeSettings): IconLayer[] {
   ];
 }
 
-/** 세네카 계산기 아이콘이다. 앱 색을 바꾸지 않았으면 원래 색으로, 바꿨으면 그 강조색으로 만든다. */
+/** 세네카 계산기 아이콘이다. 앱 색 자리(`app`)가 비어 있으면 원래 색으로, 있으면 그 강조색으로 만든다. */
 export function senecaArt(settings: ThemeSettings): IconLayer[] {
   if (!settings.app) {
     return [
@@ -154,6 +154,18 @@ export function iconTheme(policy: TaskbarPolicy | null, settings: ThemeSettings)
 }
 
 /**
+ * 위젯 아이콘을 그릴 때 쓰는 테마다. 위젯에 색을 따로 정했으면(`own`) 앱 색 자리에 그 색을 넣는다.
+ * 정하지 않았으면 위젯이 앱 테마를 따르므로 아이콘도 앱 색이다. 앱 테마와 아이콘을 연동하지 않으면 원래 색이다.
+ */
+export function widgetIconTheme(
+  policy: TaskbarPolicy | null,
+  settings: ThemeSettings,
+  own: ThemeColors | null,
+): ThemeSettings {
+  return iconTheme(policy, own ? { ...settings, app: own } : settings);
+}
+
+/**
  * 메모 창 자신의 아이콘이다. 메모 색과 연동하면 그 메모의 색으로 만든다.
  * 연동하지 않으면 모든 메모 창이 메모 창이라는 종류의 아이콘을 쓴다.
  */
@@ -167,24 +179,63 @@ export function noteOwnArt(policy: TaskbarPolicy | null, settings: ThemeSettings
  * 메모 창의 큰 아이콘이다. 작업표시줄과 창 전환 화면에 나온다.
  * 메모 관리 창과 하나로 묶여 작업표시줄에 나오면 묶음의 아이콘이 바뀌지 않도록 앱 아이콘을 쓴다. 그 밖에는 메모 창 자신의 아이콘이다.
  * 메모 창끼리 묶을 때도 창마다 자기 색의 아이콘을 쓰므로, 묶음의 단추에는 그 가운데 한 메모의 색이 나온다.
- * 설치한 앱에서는 종류별로 묶은 메모 단추가 같은 ID를 가진 시작 메뉴의 새 메모 바로가기 아이콘(`noteKindArt`)을 쓴다.
+ * 설치한 앱에서는 종류별로 묶은 메모 단추가 같은 ID를 가진 시작 메뉴의 새 메모 바로가기 아이콘(`noteShortcutArt`)을 쓴다.
  */
 export function noteTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings, color: NoteColor): IconLayer[] {
   if (policy?.note && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
   return noteOwnArt(policy, settings, color);
 }
 
-/** 캘린더 위젯의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 캘린더 아이콘을 쓴다. */
-export function calendarTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings): IconLayer[] {
+/**
+ * 새 메모 바로가기의 아이콘이다. `null`이면 설치 폴더의 기본 아이콘을 쓴다.
+ * 설치한 앱에서 종류별로 묶은 메모 단추가 이 아이콘을 쓴다. 메모 색과 연동하고 메모 창이 열려 있으면 그 가운데
+ * 한 메모의 색(`color`)으로 만든다. 그 밖에는 메모 창이라는 종류의 아이콘이다.
+ */
+export function noteShortcutArt(
+  policy: TaskbarPolicy,
+  settings: ThemeSettings,
+  color: NoteColor | null,
+): IconLayer[] | null {
+  if (color !== null && policy.note && policy.grouping === "kind" && policy.noteIcon) {
+    return noteOwnArt(policy, settings, color);
+  }
   const theme = iconTheme(policy, settings);
-  return policy?.calendar && policy.grouping === "app" ? mainArt(theme) : calendarArt(theme);
+  return theme.app ? noteKindArt(theme) : null;
 }
 
-/** 세네카 계산기의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 계산기 아이콘을 쓴다. */
-export function senecaTaskbarArt(policy: TaskbarPolicy | null, settings: ThemeSettings): IconLayer[] {
-  const theme = iconTheme(policy, settings);
-  return policy?.seneca && policy.grouping === "app" ? mainArt(theme) : senecaArt(theme);
+/**
+ * 캘린더 위젯의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 캘린더 아이콘을 쓴다.
+ * `own`은 위젯에 따로 정한 색이다.
+ */
+export function calendarTaskbarArt(
+  policy: TaskbarPolicy | null,
+  settings: ThemeSettings,
+  own: ThemeColors | null = null,
+): IconLayer[] {
+  if (policy?.calendar && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
+  return calendarArt(widgetIconTheme(policy, settings, own));
 }
+
+/**
+ * 세네카 계산기의 큰 아이콘이다. 메모 관리 창과 하나로 묶이면 앱 아이콘을, 아니면 계산기 아이콘을 쓴다.
+ * `own`은 계산기에 따로 정한 색이다.
+ */
+export function senecaTaskbarArt(
+  policy: TaskbarPolicy | null,
+  settings: ThemeSettings,
+  own: ThemeColors | null = null,
+): IconLayer[] {
+  if (policy?.seneca && policy.grouping === "app") return mainArt(iconTheme(policy, settings));
+  return senecaArt(widgetIconTheme(policy, settings, own));
+}
+
+/** 위젯마다 따로 정한 색이다. 정하지 않은 위젯은 `null`이며 앱 테마를 따른다. */
+export interface WidgetColors {
+  calendar: ThemeColors | null;
+  seneca: ThemeColors | null;
+}
+
+export const NO_WIDGET_COLORS: WidgetColors = { calendar: null, seneca: null };
 
 /** 작업표시줄에 나오는 단추 하나다. 설정 화면의 미리보기가 쓴다. */
 export interface TaskbarButton {
@@ -194,30 +245,36 @@ export interface TaskbarButton {
   main: boolean;
 }
 
-/** 미리보기에서 메모 창을 나타내는 색이다. 창마다 표시할 때는 셋을 모두 보여 준다. */
+/** 미리보기에서 메모 창을 나타내는 색이다. 창마다 표시할 때는 셋을 모두 보여 주고, 종류별로 묶을 때는 첫 색을 보여 준다. */
 const SAMPLE_NOTES: NoteColor[] = ["butter", "rose", "sky"];
 
 /**
  * 설정대로 창을 띄웠을 때 작업표시줄에 나오는 단추의 목록이다.
  * 메모 관리 창, 메모 창 셋, 캘린더 위젯, 세네카 계산기를 띄운 것으로 본다. 아이콘은 실제 창이 쓰는 것과 같은 함수로 고른다.
  * 메모 창을 종류별로 묶으면 설치한 앱의 단추처럼 새 메모 바로가기의 아이콘을 보여 준다.
+ * 위젯은 위젯에 따로 정한 색(`widgets`)이 있으면 그 색으로 보여 준다.
  */
-export function taskbarButtons(policy: TaskbarPolicy, settings: ThemeSettings): TaskbarButton[] {
+export function taskbarButtons(
+  policy: TaskbarPolicy,
+  settings: ThemeSettings,
+  widgets: WidgetColors = NO_WIDGET_COLORS,
+): TaskbarButton[] {
   const buttons: TaskbarButton[] = [
     { id: "main", layers: mainArt(iconTheme(policy, settings)), main: true },
   ];
   if (policy.note && policy.grouping === "kind") {
-    buttons.push({ id: "note", layers: noteKindArt(iconTheme(policy, settings)), main: false });
+    const layers = noteShortcutArt(policy, settings, SAMPLE_NOTES[0]) ?? noteKindArt(iconTheme(policy, settings));
+    buttons.push({ id: "note", layers, main: false });
   } else if (policy.note && policy.grouping === "window") {
     for (const color of SAMPLE_NOTES) {
       buttons.push({ id: `note-${color}`, layers: noteTaskbarArt(policy, settings, color), main: false });
     }
   }
   if (policy.calendar && policy.grouping !== "app") {
-    buttons.push({ id: "calendar", layers: calendarTaskbarArt(policy, settings), main: false });
+    buttons.push({ id: "calendar", layers: calendarTaskbarArt(policy, settings, widgets.calendar), main: false });
   }
   if (policy.seneca && policy.grouping !== "app") {
-    buttons.push({ id: "seneca", layers: senecaTaskbarArt(policy, settings), main: false });
+    buttons.push({ id: "seneca", layers: senecaTaskbarArt(policy, settings, widgets.seneca), main: false });
   }
   return buttons;
 }

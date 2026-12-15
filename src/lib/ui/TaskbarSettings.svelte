@@ -4,7 +4,8 @@
   import type { PresetColor, TaskbarGrouping, TaskbarPolicy } from "../ipc/notes";
   import { enter } from "../motion/enter";
   import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
-  import { taskbarButtons } from "../theme/iconArt";
+  import { NO_WIDGET_COLORS, taskbarButtons, type WidgetColors } from "../theme/iconArt";
+  import { loadWidgetColors } from "../theme/icons";
   import { currentTheme, onThemeChange } from "../theme/store";
   import { NOTE_PRESETS, type ThemeSettings } from "../theme/theme";
   import IconArt from "./IconArt.svelte";
@@ -47,11 +48,25 @@
   const previewTheme = $derived<ThemeSettings>(
     testColor === null ? theme : { ...theme, app: { background: NOTE_PRESETS[testColor] } },
   );
-  const buttons = $derived(policy === null ? [] : taskbarButtons(policy, previewTheme));
+  /** 위젯마다 따로 정한 색이다. 미리보기의 위젯 아이콘에 쓴다. */
+  let widgets = $state.raw<WidgetColors>(NO_WIDGET_COLORS);
+  const buttons = $derived(policy === null ? [] : taskbarButtons(policy, previewTheme, widgets));
   const iconSize = $derived(buttons.length > ROOMY_LIMIT ? 42 : 56);
 
   // 설정 창을 연 채로 테마를 바꾸면 미리보기도 따라 바뀐다.
   $effect(() => onThemeChange((settings) => (theme = settings)));
+
+  $effect(() => {
+    let disposed = false;
+    void loadWidgetColors()
+      .then((colors) => {
+        if (!disposed) widgets = colors;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  });
 
   function chooseMode(next: Mode): void {
     if (policy === null || next === mode) return;

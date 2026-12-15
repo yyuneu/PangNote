@@ -10,11 +10,13 @@ import {
   noteArt,
   noteKindArt,
   noteOwnArt,
+  noteShortcutArt,
   noteTaskbarArt,
   senecaArt,
   senecaTaskbarArt,
   taskbarButtons,
   trayArt,
+  widgetIconTheme,
 } from "./iconArt";
 import { EMPTY_THEME, noteColors, type ThemeSettings } from "./theme";
 
@@ -154,11 +156,47 @@ describe("아이콘의 모양과 색", () => {
     expect(taskbarButtons(POLICY, EMPTY_THEME).filter((button) => button.main)).toHaveLength(1);
   });
 
-  it("종류별로 묶은 메모 단추는 새 메모 바로가기처럼 앱 색의 메모 아이콘이다", () => {
+  it("종류별로 묶은 메모 단추는 새 메모 바로가기처럼 열려 있는 메모의 색이다", () => {
     const note = (policy: TaskbarPolicy) => taskbarButtons(policy, CUSTOM).find((button) => button.id === "note");
-    expect(note(POLICY)?.layers).toEqual(noteKindArt(CUSTOM));
-    // 앱 테마와 아이콘을 연동하지 않으면 바로가기의 기본 아이콘과 같은 원래 색이다.
-    expect(note({ ...POLICY, themeIcon: false })?.layers).toEqual(noteKindArt(EMPTY_THEME));
+    expect(note(POLICY)?.layers).toEqual(noteOwnArt(POLICY, CUSTOM, "butter"));
+    // 메모 색과 연동하지 않으면 메모 창이라는 종류의 아이콘이다. 앱 테마와도 연동하지 않으면 원래 색이다.
+    expect(note({ ...POLICY, noteIcon: false })?.layers).toEqual(noteKindArt(CUSTOM));
+    expect(note({ ...POLICY, noteIcon: false, themeIcon: false })?.layers).toEqual(noteKindArt(EMPTY_THEME));
+  });
+
+  it("새 메모 바로가기는 종류별로 묶고 메모 색과 연동할 때만 메모의 색이다", () => {
+    expect(noteShortcutArt(POLICY, CUSTOM, "rose")).toEqual(noteOwnArt(POLICY, CUSTOM, "rose"));
+    // 열려 있는 메모 창이 없으면 종류의 아이콘이다.
+    expect(noteShortcutArt(POLICY, CUSTOM, null)).toEqual(noteKindArt(CUSTOM));
+    expect(noteShortcutArt({ ...POLICY, grouping: "window" }, CUSTOM, "rose")).toEqual(noteKindArt(CUSTOM));
+    expect(noteShortcutArt({ ...POLICY, grouping: "app" }, CUSTOM, "rose")).toEqual(noteKindArt(CUSTOM));
+    expect(noteShortcutArt({ ...POLICY, noteIcon: false }, CUSTOM, "rose")).toEqual(noteKindArt(CUSTOM));
+    // 앱 색을 바꾸지 않았거나 연동하지 않으면 설치 폴더의 기본 아이콘을 쓴다.
+    expect(noteShortcutArt(POLICY, EMPTY_THEME, null)).toBeNull();
+    expect(noteShortcutArt({ ...POLICY, themeIcon: false }, CUSTOM, null)).toBeNull();
+    // 메모 색은 앱 테마 연동과 무관하다.
+    expect(noteShortcutArt({ ...POLICY, themeIcon: false }, CUSTOM, "rose")).toEqual(noteOwnArt(POLICY, CUSTOM, "rose"));
+  });
+
+  it("위젯에 색을 정하면 위젯 아이콘은 앱 색이 아닌 그 색이다", () => {
+    const own = { background: "#1f2a44", accent: "#4f8cff" };
+    const ownTheme = { ...EMPTY_THEME, app: own };
+    expect(widgetIconTheme(POLICY, CUSTOM, own).app).toEqual(own);
+    expect(widgetIconTheme(POLICY, CUSTOM, null)).toEqual(CUSTOM);
+    expect(calendarTaskbarArt(POLICY, CUSTOM, own)).toEqual(calendarArt(ownTheme));
+    expect(senecaTaskbarArt(POLICY, CUSTOM, own)).toEqual(senecaArt(ownTheme));
+    expect(calendarTaskbarArt(POLICY, CUSTOM, own)).not.toEqual(calendarArt(CUSTOM));
+    // 앱 색을 바꾸지 않았어도 위젯의 색은 쓴다.
+    expect(calendarTaskbarArt(POLICY, EMPTY_THEME, own)).toEqual(calendarArt(ownTheme));
+    // 앱 테마와 아이콘을 연동하지 않으면 위젯의 색도 쓰지 않는다.
+    expect(senecaTaskbarArt({ ...POLICY, themeIcon: false }, CUSTOM, own)).toEqual(senecaArt(EMPTY_THEME));
+    // 메모 관리 창과 하나로 묶이면 위젯의 색과 무관하게 앱 아이콘이다.
+    const grouped: TaskbarPolicy = { ...POLICY, grouping: "app" };
+    expect(calendarTaskbarArt(grouped, CUSTOM, own)).toEqual(mainArt(CUSTOM));
+    // 미리보기도 같은 아이콘을 보여 준다.
+    const buttons = taskbarButtons(POLICY, CUSTOM, { calendar: own, seneca: null });
+    expect(buttons.find((button) => button.id === "calendar")?.layers).toEqual(calendarArt(ownTheme));
+    expect(buttons.find((button) => button.id === "seneca")?.layers).toEqual(senecaArt(CUSTOM));
   });
 
   it("알림 영역 아이콘은 한 가지 색이고 안쪽을 비운다", () => {
