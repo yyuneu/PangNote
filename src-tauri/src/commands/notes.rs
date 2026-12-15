@@ -6,8 +6,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::storage::{
-    DeletedNotes, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteOrder, NoteSummary,
-    SaveNote, SaveResult, Storage, StorageError,
+    DeletedNotes, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts, NoteSummary, SaveNote,
+    SaveResult, Storage, StorageError,
 };
 
 use super::note_windows::{note_window_label, open_note_window_for};
@@ -75,12 +75,12 @@ pub async fn list_notes(
     storage.list_notes(&filter, limit.min(MAX_LIST_LIMIT), offset)
 }
 
-/// 목록에 보이는 메모들을 끌어서 정한 순서대로 놓는다. `from`은 끌 때 보던 목록의 순서다.
+/// 목록에 보이는 메모들을 끌어서 정한 순서대로 놓는다. `from`은 끌 때 보던 목록이다.
 #[tauri::command]
 pub async fn reorder_notes(
     storage: State<'_, Storage>,
     ids: Vec<String>,
-    from: NoteOrder,
+    from: ListFilter,
 ) -> Result<(), StorageError> {
     storage.reorder_notes(ids, from).await
 }

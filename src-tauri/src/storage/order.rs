@@ -2,11 +2,11 @@
 //!
 //! 순서는 `position` 열에 둔다. 화면이 보낸 항목들이 원래 갖고 있던 번호를 새 순서대로 다시 나눠 준다.
 //! 보내지 않은 항목(다른 폴더의 메모, 목록이 읽지 않은 오래된 메모)의 번호와 상대 순서는 그대로다.
-//! 메모를 직접 정한 순서가 아닌 목록에서 끌었을 때만 모든 메모의 번호를 그 순서로 먼저 다시 매긴다.
+//! 메모를 직접 정한 순서가 아닌 목록에서 끌었으면, 그 목록에 들어가는 메모들의 번호를 보던 순서대로 먼저 다시 나눈다.
 
 use std::collections::HashSet;
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, ToSql, Transaction, params};
 
 use super::error::StorageError;
 
@@ -34,6 +34,48 @@ pub(super) fn renumber(
              WHERE {table}.id = ordered.id"
         ),
         [],
+    )?;
+    Ok(())
+}
+
+/// `scope`에 맞는 행들이 갖고 있던 번호를 `order` 순서대로 그 행들에게 다시 나눠 준다.
+/// 다른 행의 번호와 상대 순서는 그대로다. `scope`의 자리표시자 값은 `scope_values`로 준다.
+pub(super) fn redeal(
+    tx: &Transaction<'_>,
+    target: &OrderedTable,
+    scope: &str,
+    scope_values: &[&dyn ToSql],
+    order: &str,
+) -> Result<(), StorageError> {
+    let table = target.table;
+    // 번호가 같은 행끼리는 나눠 줘도 순서가 정해지지 않는다. 지금 순서를 지키면서 번호를 먼저 다시 매긴다.
+    let tied: bool = tx.query_row(
+        &format!(
+            "SELECT EXISTS (
+                 SELECT 1 FROM {table} WHERE {scope} GROUP BY position HAVING COUNT(*) > 1
+             )"
+        ),
+        scope_values,
+        |row| row.get(0),
+    )?;
+    if tied {
+        renumber(tx, target, target.fallback_order)?;
+    }
+    tx.execute(
+        &format!(
+            "UPDATE {table}
+             SET position = slots.position
+             FROM (
+                 SELECT id, ROW_NUMBER() OVER (ORDER BY {order}) AS rank
+                 FROM {table} WHERE {scope}
+             ) AS ranked
+             JOIN (
+                 SELECT position, ROW_NUMBER() OVER (ORDER BY position) AS rank
+                 FROM {table} WHERE {scope}
+             ) AS slots ON slots.rank = ranked.rank
+             WHERE {table}.id = ranked.id"
+        ),
+        scope_values,
     )?;
     Ok(())
 }
