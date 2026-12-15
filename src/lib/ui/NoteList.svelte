@@ -7,14 +7,15 @@
   import Star from "@lucide/svelte/icons/star";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import X from "@lucide/svelte/icons/x";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
   import type { NoteColor, NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
   import { dragReorder } from "../motion/dragReorder";
   import { enter } from "../motion/enter";
+  import { prefersReducedMotion } from "../motion/prefersReducedMotion";
   import { SlidingIndicator } from "../motion/slidingIndicator";
-  import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
+  import { listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
   import ColorSwatches from "./ColorSwatches.svelte";
   import { splitMatches } from "./highlight";
@@ -264,7 +265,34 @@
     return () => node.removeEventListener("keydown", onPaneKeydown);
   });
 
+  /** 고르기를 끝낸 뒤 고름 표시가 작아지며 사라지는 시간이다. CSS의 전환 시간과 같다. */
+  const CHECK_LEAVE_MILLISECONDS = 150;
+  /** 고름 표시를 그리는지다. 고르기를 끝내도 사라지는 동안에는 남겨 둔다. */
+  let checksShown = $state(false);
+  /** 고름 표시가 사라지는 중인지다. 표시를 항목마다 따로 움직이지 않고 목록의 상태 하나로 함께 움직인다. */
+  let checksLeaving = $state(false);
+
+  $effect(() => {
+    if (selecting) {
+      checksShown = true;
+      checksLeaving = false;
+      return;
+    }
+    if (!untrack(() => checksShown)) return;
+    if (prefersReducedMotion()) {
+      checksShown = false;
+      return;
+    }
+    checksLeaving = true;
+    const timer = setTimeout(() => {
+      checksShown = false;
+      checksLeaving = false;
+    }, CHECK_LEAVE_MILLISECONDS);
+    return () => clearTimeout(timer);
+  });
+
   // 고르기를 시작하거나 끝내면 누른 버튼이 사라진다. 포커스를 막대의 첫 버튼으로 옮겨 Esc와 Delete를 계속 받는다.
+  // 바뀌는 동안에는 사라지는 막대도 남아 있으므로 새로 나타난 막대에서 찾는다.
   let selectingSeen: boolean | undefined;
   $effect(() => {
     const first = selectingSeen === undefined;
@@ -272,8 +300,11 @@
     // 처음 그릴 때는 옮기지 않는다.
     if (first) return;
     void tick().then(() => {
-      if (document.activeElement !== document.body) return;
-      pane.querySelector<HTMLElement>(".bar .text-button")?.focus({ preventScroll: true });
+      // 누른 버튼은 사라지는 막대 안에 잠시 남아 있다. 포커스가 그 막대에 있거나 이미 잃었을 때만 옮긴다.
+      const active = document.activeElement;
+      if (active !== document.body && active?.closest(".bar") == null) return;
+      const bar = selecting ? "select" : "sort";
+      pane.querySelector<HTMLElement>(`.bar [data-bar="${bar}"] .text-button`)?.focus({ preventScroll: true });
     });
   });
 
@@ -343,10 +374,11 @@
     </div>
   </div>
 
-  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다. -->
+  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다.
+       두 내용은 같은 칸에 겹쳐 놓여, 바뀔 때 이전 내용이 위로 빠지고 새 내용이 아래에서 올라온다. -->
   <div class="bar">
     {#if selecting}
-      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
+      <div class="bar-inner" data-bar="select" in:popIn={{ y: 9, scale: 1, duration: 300 }} out:popOut={{ y: -7, scale: 1, duration: 140 }}>
         <span class="count" aria-live="polite">{selectedIds.length}개 선택</span>
         <button type="button" class="text-button" onclick={() => (allChosen ? onclear() : onselectall())}>
           {allChosen ? "선택 해제" : "전체 선택"}
@@ -372,7 +404,7 @@
         </button>
       </div>
     {:else}
-      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
+      <div class="bar-inner" data-bar="sort" in:popIn={{ y: -9, scale: 1, duration: 300 }} out:popOut={{ y: 7, scale: 1, duration: 140 }}>
         {#if view === "scheduled"}
           <span class="sort">{DUE_ORDER_LABEL}</span>
         {:else}
@@ -406,13 +438,14 @@
               : EMPTY_LABEL[view]}
       </p>
     {:else}
-      <ul class="items" use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
+      <ul class="items" class:checks-leaving={checksLeaving} use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
         {#each rows as note, index (note.id)}
           <li
             class="row"
             data-reorder-id={note.id}
             class:lazy={index >= LAZY_FROM}
             class:chosen={selecting && chosen.has(note.id)}
+            style:--check-order={index < LAZY_FROM ? index : null}
             animate:listFlip
             out:popOut={{ y: 0, scale: 0.94 }}
           >
@@ -457,7 +490,7 @@
               </span>
             </button>
             <!-- 삭제 버튼과 고름 표시는 같은 자리에 놓인다. 고르기를 시작해도 내용이 밀리지 않는다. -->
-            {#if selecting}
+            {#if checksShown}
               <span class="check" class:on={chosen.has(note.id)} aria-hidden="true">
                 {#if chosen.has(note.id)}<Check size={12} strokeWidth={3} />{/if}
               </span>
@@ -574,6 +607,7 @@
 
   .bar {
     animation: rise-soft 0.6s var(--pn-ease-soft) 180ms backwards;
+    display: grid;
     flex: none;
     height: 36px;
     padding: 4px 8px 0 18px;
@@ -581,8 +615,10 @@
 
   .bar-inner {
     display: flex;
+    grid-area: 1 / 1;
     align-items: center;
     gap: 2px;
+    min-width: 0;
     height: 100%;
   }
 
@@ -787,14 +823,36 @@
     background: var(--pn-surface);
     color: var(--pn-on-accent);
     pointer-events: none;
+    /* 처음 그려지는 항목들은 위에서부터 차례로 나타난다. 미뤄 그리는 항목은 차례를 두지 않는다. */
+    animation: check-in 260ms var(--pn-ease-spring) calc(var(--check-order, 0) * 16ms) backwards;
     transition:
       background-color 160ms var(--pn-ease-soft),
-      border-color 160ms var(--pn-ease-soft);
+      border-color 160ms var(--pn-ease-soft),
+      opacity 150ms var(--pn-ease-soft),
+      scale 150ms var(--pn-ease-soft);
   }
 
   .check.on {
     border-color: var(--pn-accent);
     background: var(--pn-accent);
+  }
+
+  /* 고른 표시의 체크는 커지며 나타난다. */
+  .check > :global(svg) {
+    animation: check-in 220ms var(--pn-ease-spring) backwards;
+  }
+
+  /* 고르기를 끝내면 모든 표시가 함께 작아지며 사라진다. */
+  .checks-leaving .check {
+    opacity: 0;
+    scale: 0.5;
+  }
+
+  @keyframes check-in {
+    from {
+      opacity: 0;
+      scale: 0.4;
+    }
   }
 
   /* 고른 메모는 테두리로, 편집 화면에 열린 메모는 바탕으로 구분한다. */
