@@ -62,9 +62,14 @@
   let view = $state<YearMonth>(yearMonthOf(initial));
   /** 달이 바뀐 방향이다. 새 달의 날짜가 그쪽에서 밀려 들어온다. */
   let direction = 0;
-  let marks = $state<Map<DateString, DayMark[]>>(new Map());
+  let marks = $state.raw<Map<DateString, DayMark[]>>(new Map());
   /** 기간을 옮기며 겹친 조회 가운데 마지막 결과만 반영한다. */
   let marksToken = 0;
+  /**
+   * 달력이 열리는 움직임이 끝나는 시각이다. 그 전에 온 조회 결과는 이때까지 기다렸다가 반영한다.
+   * 움직이는 도중에 점을 그려 넣으면 달력 전체를 다시 그리느라 움직임이 끊긴다. 감싸는 쪽의 등장은 340 ms 이하다.
+   */
+  const settledAt = performance.now() + 360;
 
   let grid: HTMLElement;
   const days = $derived(monthGrid(view, weekStart));
@@ -77,13 +82,18 @@
     const to = days[days.length - 1].date;
     if (!load) return;
     const token = ++marksToken;
+    const show = (next: Map<DateString, DayMark[]>): void => {
+      // 점이 없던 달력에 점이 없는 결과가 오면 그대로 둔다. 날짜 칸을 다시 그리지 않는다.
+      if (token === marksToken && (next.size > 0 || marks.size > 0)) marks = next;
+    };
+    const showWhenSettled = (next: Map<DateString, DayMark[]>): void => {
+      const wait = settledAt - performance.now();
+      if (wait > 0) setTimeout(() => show(next), wait);
+      else show(next);
+    };
     load(from, to)
-      .then((items) => {
-        if (token === marksToken) marks = dayMarks(items);
-      })
-      .catch(() => {
-        if (token === marksToken) marks = new Map();
-      });
+      .then((items) => showWhenSettled(dayMarks(items)))
+      .catch(() => showWhenSettled(new Map()));
   });
 
   function showMonth(target: YearMonth, from: number): void {
@@ -552,6 +562,8 @@
     display: flex;
     gap: 3px;
     translate: -50% 0;
+    /* 점은 달력이 열린 뒤에 그려지므로 옅게 나타난다. */
+    animation: dots-in 200ms var(--pn-ease-soft);
   }
 
   /* 점은 그 항목의 메모 색(또는 일정 색)이다. 메모지 색에 강조색을 반쯤 섞어 파스텔로 찍는다. */
@@ -562,6 +574,11 @@
     background: color-mix(in srgb, var(--pn-accent) 50%, var(--note-body, var(--pn-surface)));
   }
 
+  @keyframes dots-in {
+    from {
+      opacity: 0;
+    }
+  }
   .dot.done {
     opacity: 0.4;
   }

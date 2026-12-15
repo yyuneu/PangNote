@@ -298,17 +298,17 @@
    */
   function placeDuePopover(node: HTMLElement, anchor: DueAnchor | null): void {
     const margin = DUE_POPOVER_MARGIN;
-    node.style.setProperty("--picker-zoom", "1");
-    const scale = fitScale(
-      node.offsetWidth,
-      node.offsetHeight,
-      noteElement.clientWidth - margin * 2,
-      noteElement.clientHeight - margin * 2,
-    );
-    node.style.setProperty("--picker-zoom", String(scale));
+    let width = node.offsetWidth;
+    let height = node.offsetHeight;
+    const scale = fitScale(width, height, noteElement.clientWidth - margin * 2, noteElement.clientHeight - margin * 2);
+    // 새로 만든 요소에는 배율이 없으므로 처음 잰 크기가 원래 크기다. 줄일 때만 배율을 쓰고 다시 잰다.
+    // 배율을 쓰면 달력 전체의 스타일과 배치를 다시 계산하기 때문이다.
+    if (scale !== 1) {
+      node.style.setProperty("--picker-zoom", String(scale));
+      width = node.offsetWidth;
+      height = node.offsetHeight;
+    }
     if (!anchor) return;
-    const width = node.offsetWidth;
-    const height = node.offsetHeight;
     const maxLeft = noteElement.clientWidth - width - margin;
     const left = Math.min(Math.max(anchor.left - 8, margin), Math.max(margin, maxLeft));
     const top = anchor.below ? anchor.top : anchor.top - height;

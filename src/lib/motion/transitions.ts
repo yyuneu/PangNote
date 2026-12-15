@@ -28,32 +28,61 @@ export interface PopParams {
   origin?: string
 }
 
+/**
+ * 크기가 변하는 기준점을 요소의 style에 지정한다. 키프레임에는 넣지 않는다.
+ *
+ * 키프레임에 opacity와 transform 말고 다른 속성이 있으면 Chromium은 그 애니메이션을 합성 스레드에 넘기지 못하고
+ * 메인 스레드에서 실행한다. 창들이 화면 프로세스 하나를 함께 쓰므로, 메인 스레드에서 도는 애니메이션은 다른 창이
+ * 바쁠 때 끊긴다. `restore`이면 등장이 끝난 뒤 이전 값으로 되돌려 요소의 다른 transform에 영향을 주지 않는다.
+ */
+function pinOrigin(node: Element, origin: string, restore: boolean): void {
+  if (!(node instanceof HTMLElement) && !(node instanceof SVGElement)) return
+  // 등장이 끝나기 전에 다시 불리면 처음의 값을 유지한다.
+  if (!pinnedOrigins.has(node)) pinnedOrigins.set(node, node.style.transformOrigin)
+  node.style.transformOrigin = origin
+  if (!restore) return
+  node.addEventListener(
+    'introend',
+    () => {
+      node.style.transformOrigin = pinnedOrigins.get(node) ?? ''
+      pinnedOrigins.delete(node)
+    },
+    { once: true },
+  )
+}
+
+/** 기준점을 지정하기 전의 값이다. 요소가 사라지면 함께 해제된다. */
+const pinnedOrigins = new WeakMap<Element, string>()
+
 /** 살짝 커지며 나타난다. 메뉴, 대화 상자, 안내 문구, 배지에 쓴다. */
 export function popIn(
-  _node: Element,
+  node: Element,
   { y = 6, scale = 0.94, duration = 280, delay = 0, origin = 'center' }: PopParams = {},
 ): TransitionConfig {
   if (prefersReducedMotion()) return NONE
+  pinOrigin(node, origin, true)
   return {
     duration,
     delay,
     easing: backOut,
     css: (t, u) =>
-      `opacity: ${Math.min(t, 1)}; transform-origin: ${origin}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
+      `opacity: ${Math.min(t, 1)}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
   }
 }
 
 /** 작아지며 사라진다. popIn보다 짧게 끝난다. */
 export function popOut(
-  _node: Element,
+  node: Element,
   { y = 4, scale = 0.96, duration = 160, origin = 'center' }: PopParams = {},
 ): TransitionConfig {
   if (prefersReducedMotion()) return NONE
+  // 사라진 요소는 DOM에서 빠지므로 기준점을 되돌리지 않는다.
+  pinOrigin(node, origin, false)
   return {
     duration,
     easing: quintOut,
     css: (t, u) =>
-      `opacity: ${t}; transform-origin: ${origin}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
+      `opacity: ${t}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
   }
 }
 
