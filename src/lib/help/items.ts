@@ -259,6 +259,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭" },
       { name: "모든 메모 고르기", keys: "Ctrl+A" },
       { name: "고르기 끝내기", keys: "Esc" },
+      { name: "메모 · 폴더 순서 옮기기", keys: "끌기 / Alt+↑ ↓" },
     ],
   },
   {

@@ -409,6 +409,31 @@ input {
   }
 }
 
+/* 끌어서 순서를 바꾸는 목록이다(dragReorder.ts). 지나간 항목은 미끄러지며 비켜 서고, 끄는 항목은 포인터를 바로 따라간다. */
+[data-reordering] {
+  user-select: none;
+}
+
+[data-reordering],
+[data-reordering] * {
+  cursor: grabbing !important;
+}
+
+[data-reordering] [data-reorder-id] {
+  transition: translate 200ms var(--pn-ease-soft);
+}
+
+[data-reordering] [data-reorder-id][data-dragging] {
+  position: relative;
+  z-index: 5;
+  transition: none;
+}
+
+/* 놓은 항목이 제자리로 들어간다. 시간은 dragReorder.ts의 SETTLE_DURATION과 같다. */
+[data-reordering] [data-reorder-id][data-dragging][data-settling] {
+  transition: translate 180ms var(--pn-ease-soft);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

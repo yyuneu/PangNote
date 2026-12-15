@@ -22,7 +22,7 @@
     disabled?: boolean;
     /** 칸의 앞에 놓는 아이콘이다. */
     icon?: Snippet;
-    /** 제목 줄에 놓는 작은 칸이다. 테두리가 없고 내용만큼만 자리를 쓴다. */
+    /** 제목 줄에 놓는 작은 칸이다. 테두리가 없고 내용만큼만 자리를 쓴다. 목록은 항목의 글자가 다 보이는 너비로 연다. */
     compact?: boolean;
     onchange: (value: T) => void;
   } = $props();
@@ -172,7 +172,7 @@
       data-popover
       bind:this={list}
       style:left={`${box.left}px`}
-      style:width={noted ? "max-content" : `${box.width}px`}
+      style:width={noted || compact ? "max-content" : `${box.width}px`}
       style:min-width={`${box.width}px`}
       style:max-height={`${box.height}px`}
       style:top={above ? undefined : `${box.offset}px`}

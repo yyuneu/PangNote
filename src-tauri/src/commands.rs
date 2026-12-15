@@ -199,6 +199,16 @@ pub async fn list_notes(
     storage.list_notes(&filter, limit.min(MAX_LIST_LIMIT), offset)
 }
 
+/// 목록에 보이는 메모들을 끌어서 정한 순서대로 놓는다. `from_updated`는 최근 수정순으로 보던 목록에서 끌었을 때다.
+#[tauri::command]
+pub async fn reorder_notes(
+    storage: State<'_, Storage>,
+    ids: Vec<String>,
+    from_updated: bool,
+) -> Result<(), StorageError> {
+    storage.reorder_notes(ids, from_updated).await
+}
+
 #[tauri::command]
 pub async fn set_note_folder(
     storage: State<'_, Storage>,
@@ -238,6 +248,15 @@ pub async fn set_folder_color(
     color: String,
 ) -> Result<(), StorageError> {
     storage.set_folder_color(id, color).await
+}
+
+/// 폴더들을 끌어서 정한 순서대로 놓는다.
+#[tauri::command]
+pub async fn reorder_folders(
+    storage: State<'_, Storage>,
+    ids: Vec<String>,
+) -> Result<(), StorageError> {
+    storage.reorder_folders(ids).await
 }
 
 /// 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다.

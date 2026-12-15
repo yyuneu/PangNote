@@ -1,13 +1,22 @@
 //! 폴더다. 메모는 폴더 하나에 속하거나 속하지 않는다. 폴더를 지워도 메모는 지우지 않는다.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 
 use super::error::StorageError;
 use super::notes::{PRESET_COLORS, changed_one};
+use super::order::{self, OrderedTable};
 
 /// 폴더 이름의 최대 글자 수다.
 pub const MAX_FOLDER_NAME_CHARS: usize = 40;
+/// 한 번에 순서를 바꾸는 폴더의 최대 수다.
+const MAX_REORDER: usize = 1000;
+
+const FOLDER_ORDER: OrderedTable = OrderedTable {
+    table: "folders",
+    movable: "1",
+    fallback_order: "position, created_at, id",
+};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +98,19 @@ pub fn set_color(conn: &Connection, id: &str, color: &str) -> Result<(), Storage
         "UPDATE folders SET color = ?2 WHERE id = ?1",
         params![id, color],
     )?)
+}
+
+/// 폴더들을 `ids`의 순서대로 놓는다.
+pub fn reorder(conn: &mut Connection, ids: &[String]) -> Result<(), StorageError> {
+    if ids.len() > MAX_REORDER {
+        return Err(StorageError::Other(
+            "한 번에 옮길 수 있는 폴더 수를 넘었어요.".into(),
+        ));
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    order::reorder(&tx, &FOLDER_ORDER, ids)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// 폴더를 지운다. 폴더에 있던 메모는 폴더가 없는 메모가 된다. 메모는 지우지 않는다.

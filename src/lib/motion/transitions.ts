@@ -138,7 +138,9 @@ export const LIST_MOVE_DURATION = 420
  */
 export function listFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }): AnimationConfig {
   const offscreen = (rect: DOMRect) => rect.bottom < 0 || rect.top > window.innerHeight
-  if (prefersReducedMotion() || (offscreen(fromTo.from) && offscreen(fromTo.to))) {
+  // 끌어서 놓은 항목들은 이미 새 자리에 그려져 있다(dragReorder). 다시 옮기지 않는다.
+  const dropped = node.closest('[data-reordering]') !== null
+  if (dropped || prefersReducedMotion() || (offscreen(fromTo.from) && offscreen(fromTo.to))) {
     return { duration: 0 }
   }
   return flip(node, fromTo, { duration: LIST_MOVE_DURATION, easing: quintOut })

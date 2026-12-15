@@ -908,9 +908,9 @@ fn save_text(storage: &Storage, id: &str, base_revision: i64, title: &str, text:
 
 fn search(storage: &Storage, query: &str) -> Vec<String> {
     let filter = ListFilter {
-        view: NoteView::All,
         folder_id: None,
         query: Some(query.to_string()),
+        ..ListFilter::view(NoteView::All)
     };
     storage
         .list_notes(&filter, 50, 0)
@@ -948,9 +948,9 @@ fn 제목과_본문에서_한두_글자_한글도_찾는다() {
 
     // 본문에서 찾으면 주변 글자를 돌려준다
     let filter = ListFilter {
-        view: NoteView::All,
         folder_id: None,
         query: Some("인쇄".into()),
+        ..ListFilter::view(NoteView::All)
     };
     let found = storage.list_notes(&filter, 10, 0).unwrap();
     assert_eq!(found[0].snippet.as_deref(), Some("포스터 20부 인쇄"));
@@ -972,9 +972,9 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
     block_on(storage.set_note_folder(loose.id.clone(), Some(home.id.clone()))).unwrap();
 
     let in_work = ListFilter {
-        view: NoteView::All,
         folder_id: Some(work.id.clone()),
         query: None,
+        ..ListFilter::view(NoteView::All)
     };
     let listed: Vec<String> = storage
         .list_notes(&in_work, 10, 0)

@@ -1,6 +1,5 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
   import Search from "@lucide/svelte/icons/search";
@@ -11,12 +10,14 @@
   import { tick } from "svelte";
 
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
-  import type { NoteSummary, NoteView } from "../ipc/notes";
+  import type { NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
+  import { dragReorder } from "../motion/dragReorder";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
   import { splitMatches } from "./highlight";
+  import SelectMenu from "./SelectMenu.svelte";
   import { currentAfterRemoval } from "./selection";
 
   let {
@@ -24,6 +25,7 @@
     view,
     selectedId,
     inFolder,
+    order,
     listKey,
     limit,
     selecting,
@@ -39,12 +41,16 @@
     onclear,
     ondelete,
     onundo = null,
+    onorder,
+    onreorder,
   }: {
     notes: NoteSummary[];
     view: NoteView;
     selectedId: string | null;
     /** 폴더 안의 메모를 보고 있는지 여부다. */
     inFolder: boolean;
+    /** 목록의 순서다. 예정된 항목은 이 값과 관계없이 마감일순이다. */
+    order: NoteOrder;
     /**
      * 목록의 조건(보기, 폴더, 검색어)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
      * 항목마다 사라지는 애니메이션을 주면 200개가 한꺼번에 움직여 저사양 PC에서 느려진다.
@@ -73,18 +79,22 @@
     ondelete: (ids: string[]) => Promise<boolean>;
     /** 방금 지운 메모를 되돌린다. 되돌릴 것이 없으면 null이다. 목록에 포커스가 있을 때 Ctrl+Z가 부른다. */
     onundo?: (() => void) | null;
+    /** 목록의 순서를 고른다. */
+    onorder: (order: NoteOrder) => void;
+    /** 메모를 끌어 놓았을 때 보이는 메모의 새 순서를 받는다. */
+    onreorder: (ids: string[]) => void;
   } = $props();
 
   const NOT_READY = "아직 준비 중이에요";
   /** 검색에서 강조할 글자다. 앞뒤 공백은 찾지 않는다. */
   const needle = $derived(query.trim());
 
-  const SORT_LABEL: Record<NoteView, string> = {
-    all: "최근 수정순",
-    tasks: "최근 수정순",
-    scheduled: "마감일순",
-    favorites: "최근 수정순",
-  };
+  const ORDER_OPTIONS: readonly { value: NoteOrder; label: string }[] = [
+    { value: "updated", label: "최근 수정순" },
+    { value: "manual", label: "직접 정렬" },
+  ];
+  /** 예정된 항목은 마감일순으로만 본다. */
+  const DUE_ORDER_LABEL = "마감일순";
 
   const EMPTY_LABEL: Record<NoteView, string> = {
     all: "아직 메모가 없어요",
@@ -96,6 +106,18 @@
   const chosen = $derived(new Set(selectedIds));
   const floating = $derived(new Set(floatingIds));
   const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
+  /**
+   * 메모를 끌어서 순서를 바꿀 수 있는지다. 마감일순인 목록, 검색 결과, 여러 메모를 고르는 중에는 바꾸지 않는다.
+   * 검색 결과는 일부만 보이므로 끌어 놓은 자리가 전체 목록의 어디인지 정할 수 없다.
+   */
+  const sortable = $derived(view !== "scheduled" && needle === "" && !selecting && !busy);
+  /** 끌어 놓은 순서를 반영할 때다. 항목이 이미 새 자리에 있으므로 선택 표시도 움직임 없이 옮긴다. */
+  let dropped = false;
+
+  function commitOrder(ids: string[]): void {
+    dropped = pane.querySelector("[data-reordering]") !== null;
+    onreorder(ids);
+  }
 
   let pane: HTMLElement;
   /**
@@ -154,7 +176,9 @@
     const changed = placedId !== undefined && placedId !== current;
     placedId = current;
     // 선택이 같고 목록만 바뀌었으면 항목의 자리 이동(listFlip)을 따라간다.
-    slider?.place(current === null ? null : `[data-note="${CSS.escape(current)}"]`, changed ? "select" : "follow");
+    const mode = changed ? "select" : dropped ? "instant" : "follow";
+    dropped = false;
+    slider?.place(current === null ? null : `[data-note="${CSS.escape(current)}"]`, mode);
   });
 
   /** 항목의 아랫줄에 표시할 문구다. 예정된 항목에서는 마감일과 남은 날을 보여 준다. */
@@ -311,10 +335,14 @@
       </div>
     {:else}
       <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
-        <span class="sort">
-          {SORT_LABEL[view]}
-          <ChevronDown size={14} />
-        </span>
+        {#if view === "scheduled"}
+          <span class="sort">{DUE_ORDER_LABEL}</span>
+        {:else}
+          <span class="sort">
+            <span class="label-hidden" id="note-order-label">목록 순서</span>
+            <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
+          </span>
+        {/if}
         {#if notes.length > 0}
           <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>
             <ListChecks size={14} />
@@ -334,10 +362,11 @@
         {needle !== "" ? "찾는 메모가 없어요" : inFolder && view === "all" ? "이 폴더에 메모가 없어요" : EMPTY_LABEL[view]}
       </p>
     {:else}
-      <ul class="items">
+      <ul class="items" use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
         {#each rows as note, index (note.id)}
           <li
             class="row"
+            data-reorder-id={note.id}
             class:lazy={index >= LAZY_FROM}
             class:chosen={selecting && chosen.has(note.id)}
             animate:listFlip
@@ -394,6 +423,7 @@
                 type="button"
                 class="row-delete"
                 tabindex="-1"
+                data-no-drag
                 aria-label={`${note.title || "제목 없음"} 메모 삭제`}
                 title="메모 삭제 (Delete)"
                 disabled={busy}
@@ -493,6 +523,48 @@
     margin-right: auto;
     color: var(--pn-text-subtle);
     font-size: 13px;
+  }
+
+  /* 순서를 고르는 칸의 글자를 이전의 순서 표시와 같은 자리, 같은 크기로 둔다. */
+  .bar .sort :global(.field.compact) {
+    margin-left: -8px;
+  }
+
+  .bar .sort :global(.field.compact .trigger) {
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .label-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 끄는 메모는 떠 있는 것처럼 보인다. 화면 밖 항목에 쓰는 그리기 제한을 풀어 그림자가 잘리지 않게 한다. */
+  li.row:global([data-dragging]) {
+    content-visibility: visible;
+  }
+
+  li.row:global([data-dragging]) .note {
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-md);
+  }
+
+  li.row:global([data-dragging]) .row-delete {
+    opacity: 0;
+  }
+
+  /* 끄는 동안 선택 표시는 항목을 따라가지 못한다. 표시를 숨기고 열려 있는 메모에 같은 바탕을 준다. */
+  .scroller:has(:global([data-reordering])) .indicator {
+    visibility: hidden;
+  }
+
+  .items:global([data-reordering]) .note[aria-current="true"] {
+    background: var(--pn-app-selected-list);
   }
 
   .count {

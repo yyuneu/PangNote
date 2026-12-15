@@ -11,6 +11,7 @@ mod events;
 mod folders;
 mod index;
 mod notes;
+mod order;
 mod recurrence;
 mod seneca;
 mod settings;
@@ -33,7 +34,7 @@ pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
 pub use notes::{
     CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
-    NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
+    NoteOrder, NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
 };
 pub use recurrence::Freq;
 pub use seneca::{
@@ -105,6 +106,17 @@ impl Storage {
         notes::list(&reader, filter, limit, offset)
     }
 
+    /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. `from_updated`는 최근 수정순으로 보던 목록에서 끌었을 때다.
+    pub async fn reorder_notes(
+        &self,
+        ids: Vec<String>,
+        from_updated: bool,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| notes::reorder(conn, &ids, from_updated))
+            .await
+    }
+
     /// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다.
     pub async fn set_note_folder(
         &self,
@@ -136,6 +148,13 @@ impl Storage {
     pub async fn set_folder_color(&self, id: String, color: String) -> Result<(), StorageError> {
         self.writer
             .write(move |conn| folders::set_color(conn, &id, &color))
+            .await
+    }
+
+    /// 폴더들을 `ids`의 순서대로 놓는다.
+    pub async fn reorder_folders(&self, ids: Vec<String>) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| folders::reorder(conn, &ids))
             .await
     }
 
