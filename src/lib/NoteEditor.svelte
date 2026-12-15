@@ -195,9 +195,9 @@
     meta: false,
   });
 
-  /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
   /** 충돌했거나 메모가 지워진 뒤에는 입력해도 저장되지 않는다. */
   const stopped = $derived(saveState === "conflict" || saveState === "gone");
+  /** 불러오기가 끝났고 저장이 멈춘 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
   const editable = $derived(loaded && !stopped && !readonly);
   /** 창이 활성 상태인지 여부다. 독립 메모 창은 활성일 때만 도구 모음을 보인다. */
   let windowActive = $state(typeof document === "undefined" || document.hasFocus());
@@ -922,7 +922,7 @@
     </button>
   {/snippet}
 
-  <!-- 날짜 선택기와 같은 결이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
+  <!-- 날짜 선택기와 같은 모양이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
   {#snippet linkItems()}
     <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
       <span class="link-icon"><FileText size={16} strokeWidth={2.1} /></span>
@@ -1488,7 +1488,7 @@
     text-overflow: ellipsis;
   }
 
-  /* 올리면 마감일 알약처럼 옅은 테가 생기고 살짝 커진다. 여는 표시는 바깥쪽으로 살짝 움직인다. */
+  /* 올리면 마감일 알약처럼 옅은 테가 생기고 조금 커진다. 여는 표시는 바깥쪽으로 조금 움직인다. */
   .body :global(.pn-filelink:hover) {
     box-shadow: inset 0 0 0 1px var(--pn-accent-line);
     scale: 1.04;

@@ -78,7 +78,7 @@
   --pn-shadow-lg: 0 24px 64px rgba(46, 38, 64, 0.3);
 
   --pn-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 움직임의 기준 곡선이다. soft는 자리 이동과 등장, spring은 살짝 넘쳤다 돌아오는 반응에 쓴다.
+  /* 움직임의 기준 곡선이다. soft는 자리 이동과 등장, spring은 끝값을 조금 넘었다가 돌아오는 반응에 쓴다.
      spring은 크기와 위치에만 쓴다. 색과 투명도에 쓰면 목표 값을 지나쳤다 돌아오며 번쩍인다. */
   --pn-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --pn-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -160,7 +160,7 @@ input {
   transition: scale 300ms var(--pn-ease-spring);
 }
 
-/* 버튼은 올리면 살짝 커지고 누르면 줄어든다. 폭이 넓은 글자 버튼은 아이콘 버튼보다 작게 움직인다.
+/* 버튼은 올리면 조금 커지고 누르면 줄어든다. 폭이 넓은 글자 버튼은 아이콘 버튼보다 작게 움직인다.
    filter는 다시 그리기를 일으키므로 쓰지 않는다. */
 .pn-button-primary:hover:not(:disabled) {
   scale: 1.03;
@@ -287,7 +287,7 @@ input {
     0 2px 8px color-mix(in srgb, var(--pn-accent) 10%, transparent);
 }
 
-/* 부드러운 면 위의 단추다. 테두리 없이 옅은 바탕만 있고, 올리면 살짝 커지고 누르면 줄어든다.
+/* 부드러운 면 위의 단추다. 테두리 없이 옅은 바탕만 있고, 올리면 조금 커지고 누르면 줄어든다.
    tint는 강조색 계열, neutral은 무채색, danger는 삭제, primary는 주 동작이다. */
 .pn-soft-button {
   display: inline-flex;

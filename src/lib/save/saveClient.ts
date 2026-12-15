@@ -19,8 +19,8 @@ export interface SaveResponse {
  * - `saving`: 저장 요청이 진행 중이거나 보류 중인 변경이 있다.
  * - `error`: 마지막 저장이 실패했다. 내용은 유지하며 재시도한다.
  * - `conflict`: 다른 곳에서 먼저 저장되어 기준 리비전이 맞지 않는다. 자동으로 덮어쓰지 않는다.
+ * - `gone`: 메모가 지워져 더는 저장할 수 없다. `conflict`처럼 멈추고 다시 보내지 않는다.
  */
-/** `gone`은 메모가 지워져 더는 저장할 수 없는 상태다. `conflict`처럼 멈추고 다시 보내지 않는다. */
 export type SaveState = "saved" | "saving" | "error" | "conflict" | "gone";
 
 export interface SaveClientOptions {

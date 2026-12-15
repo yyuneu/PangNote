@@ -208,7 +208,7 @@
     transition: translate 300ms var(--pn-ease-spring);
   }
 
-  /* 올린 항목이 살짝 옆으로 나온다. 배경은 강조 배경이 맡는다. */
+  /* 올린 항목이 옆으로 조금 나온다. 배경은 강조 배경이 맡는다. */
   .menu :global(.menu-item:hover:not(:disabled)) {
     translate: 3px 0;
   }

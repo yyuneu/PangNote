@@ -671,7 +671,7 @@
     try {
       await setNoteFavorite(id, favorite);
       patchSummary(id, { favorite });
-      // 별을 달면 통통 튄다.
+      // 별을 달면 별이 스프링 곡선으로 커졌다가 돌아온다.
       if (favorite) springPop(starButton?.querySelector("svg"), 0.4);
       await refresh(true);
     } catch (cause) {

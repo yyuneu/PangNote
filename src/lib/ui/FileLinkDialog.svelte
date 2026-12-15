@@ -266,7 +266,7 @@
     background: var(--pn-scrim);
   }
 
-  /* 날짜 선택기와 같은 결의 카드다. 색은 app.css의 .pn-soft에서 온다. */
+  /* 날짜 선택기와 같은 모양의 카드다. 색은 app.css의 .pn-soft에서 온다. */
   .dialog {
     display: flex;
     flex-direction: column;

@@ -2,15 +2,15 @@ import { prefersReducedMotion } from './prefersReducedMotion'
 
 /** 등장 애니메이션을 주는 최대 항목 수다. 긴 목록에서 뒤쪽 항목까지 애니메이션을 만들지 않는다. */
 export const ENTER_LIMIT = 10
-/** 항목 사이의 등장 간격이다. 기준 지시의 60ms를 따른다. */
+/** 항목 사이의 등장 간격이다. */
 const STAGGER_MILLISECONDS = 60
 
 const EASE_SOFT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 const KEYFRAMES = {
-  // 아래에서 떠오른다. 기준 지시의 rise에서 blur를 뺐다. 항목마다 blur를 그리면 저사양 PC에서 느려진다
+  // 아래에서 떠오른다. blur는 쓰지 않는다. 항목마다 blur를 그리면 저사양 PC에서 느려진다
   rise: { opacity: 0, transform: 'translateY(12px)' },
-  // 왼쪽에서 밀려 들어온다 (기준 지시의 slide-right)
+  // 왼쪽에서 밀려 들어온다
   'slide-right': { opacity: 0, transform: 'translateX(-26px)' },
 } satisfies Record<string, Keyframe>
 

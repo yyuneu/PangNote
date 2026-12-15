@@ -1,6 +1,6 @@
 import { daysUntil, type DateString } from "../editor/dday";
 import { MAX_REPEAT_COUNT, MAX_REPEAT_INTERVAL, type Repeat, type RepeatFreq } from "../ipc/calendar";
-import { addDays, shiftMonths, weekdayOf, WEEKDAY_LABELS } from "../ui/calendar";
+import { addDays, shiftMonths, weekdayOf } from "../ui/calendar";
 
 /** 반복 설정 화면의 값이다. 반복하지 않는 것도 한 가지 선택이다. */
 export interface RepeatForm {
@@ -159,7 +159,3 @@ export function timeLabel(time: string): string {
   return `${period} ${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")}`;
 }
 
-/** 요일 이름이다. 화면 읽기 프로그램에 쓴다. */
-export function weekdayName(weekday: number): string {
-  return `${WEEKDAY_LABELS[weekday]}요일`;
-}

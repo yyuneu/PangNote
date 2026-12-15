@@ -255,7 +255,7 @@
     flex: 1;
   }
 
-  /* 펼치면 화살표가 통통 돌아간다. */
+  /* 펼치면 화살표가 스프링 곡선으로 돌아간다. */
   .chevron {
     display: inline-flex;
     transition: rotate 320ms var(--pn-ease-spring);

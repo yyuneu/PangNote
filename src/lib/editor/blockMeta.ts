@@ -350,7 +350,7 @@ class MetaParagraphView implements NodeView {
     }
 
     if (this.rendered) {
-      // 체크박스가 새로 생기거나 완료로 바뀌면 통통 튄다. 마감일이 새로 붙으면 튀어나온다.
+      // 체크박스가 새로 생기거나 완료로 바뀌면 스프링 곡선으로 커졌다가 돌아온다. 마감일이 새로 붙으면 커지며 나타난다.
       if (this.checkbox && (!hadCheckbox || (checked === true && !wasChecked))) {
         springPop(this.checkbox, hadCheckbox ? 0.7 : 0.4);
       }
