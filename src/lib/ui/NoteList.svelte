@@ -328,7 +328,7 @@
 </script>
 
 <section class="list-pane" aria-label="메모 목록" bind:this={pane}>
-  <div class="search-row">
+  <div class="search-row" data-list-search>
     <label class="search" data-help="search">
       <Search size={16} />
       <input

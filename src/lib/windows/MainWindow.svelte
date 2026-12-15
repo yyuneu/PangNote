@@ -39,6 +39,7 @@
     setNoteFavorite,
     setNoteFolder,
     setSetting,
+    type CustomColor,
     type Folder,
     type ListFilter,
     type NoteColor,
@@ -52,6 +53,7 @@
   import { resolveAppShortcut } from "../shortcuts";
   import { setIconPolicy, setNoteWindowsOpen } from "../theme/icons";
   import { currentTheme } from "../theme/store";
+  import { queryColors, usableColors } from "../ui/colorFilter";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import FontMenuItem from "../ui/FontMenuItem.svelte";
@@ -134,10 +136,11 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchInput = $state<HTMLInputElement | null>(null);
   let notes = $state<NoteSummary[]>([]);
-  /** 목록의 순서다. 최근 수정순으로 보다가 메모를 끌면 직접 정한 순서로 바뀐다. */
+  /** 목록의 순서다. 직접 정렬이 아닌 순서로 보다가 메모를 끌면 직접 정한 순서로 바뀐다. */
   let noteOrder = $state<NoteOrder>("updated");
   /** 목록을 가리는 색상이다. 비어 있으면 가리지 않는다. 기록하지 않으므로 앱을 다시 켜면 비어 있다. */
   let filterColors = $state.raw<NoteColor[]>([]);
+  const slotFilled = (slot: CustomColor): boolean => currentTheme().notes[slot] !== undefined;
   /** 순서를 골라 바꾼 횟수다. 바뀌면 목록을 새로 그린다. 끌어서 바뀐 순서는 세지 않아 목록이 그대로 이어진다. */
   let orderChanges = 0;
   /** 목록을 읽은 조건이다. 조건이 바뀌면 목록을 항목별 애니메이션 없이 통째로 바꾼다. */
@@ -261,9 +264,12 @@
    */
   async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
+    // 고른 내 색 칸의 색을 지웠으면 필터에서도 뺀다. 그 칸은 필터 메뉴에 보이지 않는다.
+    const usable = usableColors(filterColors, slotFilled);
+    if (usable.length !== filterColors.length) filterColors = usable;
     const filter: ListFilter = { view, order: noteOrder, folderId, query: query.trim() || null, colors: filterColors };
     const [list, nextCounts, nextFolders] = await Promise.all([
-      listNotes(filter, LIST_LIMIT, 0),
+      listNotes({ ...filter, colors: queryColors(filterColors, slotFilled) }, LIST_LIMIT, 0),
       countNotes(),
       listFolders(),
     ]);
@@ -494,9 +500,12 @@
     untrack(scheduleSearch);
   });
 
-  /** 검색 칸에 포커스가 있는지다. 검색 결과로 다른 메모가 열려도 편집기가 포커스를 가져가지 않게 한다. */
+  /**
+   * 검색 칸이나 필터 메뉴에 포커스가 있는지다. 결과로 다른 메모가 열려도 편집기가 포커스를 가져가지 않게 한다.
+   * 포커스를 가져가면 이어서 누른 키가 방금 열린 메모에 입력된다.
+   */
   function searching(): boolean {
-    return searchInput !== null && document.activeElement === searchInput;
+    return document.activeElement?.closest("[data-list-search]") != null;
   }
 
   function focusSearch(): void {
@@ -551,12 +560,21 @@
     }
   }
 
-  /** 목록을 가릴 색상을 바꾼다. 결과에 따라 편집하는 메모가 바뀔 수 있으므로 먼저 저장한다. */
+  /**
+   * 목록을 가릴 색상을 바꾼다. 결과에 따라 편집하는 메모가 바뀔 수 있으므로 먼저 저장한다.
+   * 검색과 같이 다른 전환이 진행 중이어도 받는다. 연달아 고른 색이 버려지지 않고, 늦게 온 목록은 refresh가 버린다.
+   */
   async function changeFilterColors(next: NoteColor[]): Promise<void> {
-    await afterFlush(async () => {
-      filterColors = next;
+    filterColors = next;
+    try {
+      if (!(await flushCurrent())) {
+        error = UNSAVED_MESSAGE;
+        return;
+      }
       await refresh(false);
-    });
+    } catch (cause) {
+      report(cause);
+    }
   }
 
   /**
