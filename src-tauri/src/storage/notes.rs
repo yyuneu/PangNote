@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::StorageError;
 use super::index::{DocIndex, index_doc};
+use super::order::{self, OrderedTable};
 use super::tasks;
 use super::versions;
 use super::windows;
@@ -90,11 +91,33 @@ pub enum NoteView {
     Favorites,
 }
 
+/// 메모 목록의 순서다. 예정된 항목은 이 값과 관계없이 마감일이 이른 순서다.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteOrder {
+    /// 최근에 고친 메모가 위에 온다.
+    #[default]
+    Updated,
+    /// 사용자가 끌어서 정한 순서다. 새 메모는 맨 위에 온다.
+    Manual,
+}
+
+/// 메모의 순서를 다루는 표의 정보다. 지운 메모는 순서를 바꾸지 않는다.
+const NOTE_ORDER: OrderedTable = OrderedTable {
+    table: "notes",
+    movable: "deleted_at IS NULL",
+    fallback_order: MANUAL_ORDER,
+};
+const UPDATED_ORDER: &str = "updated_at DESC, id DESC";
+const MANUAL_ORDER: &str = "position ASC, updated_at DESC, id DESC";
+
 /// 목록 조회 조건이다.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ListFilter {
     pub view: NoteView,
+    #[serde(default)]
+    pub order: NoteOrder,
     /// 이 폴더의 메모만 조회한다.
     #[serde(default)]
     pub folder_id: Option<String>,
@@ -107,6 +130,7 @@ impl ListFilter {
     pub fn view(view: NoteView) -> Self {
         Self {
             view,
+            order: NoteOrder::default(),
             folder_id: None,
             query: None,
         }
@@ -158,7 +182,7 @@ pub fn create(conn: &mut Connection, folder_id: Option<&str>) -> Result<Note, St
     Ok(note)
 }
 
-/// 빈 메모 한 행을 넣는다.
+/// 빈 메모 한 행을 넣는다. 직접 정한 순서에서는 맨 위에 놓인다.
 pub(super) fn insert_empty(
     tx: &Transaction<'_>,
     folder_id: Option<&str>,
@@ -166,11 +190,12 @@ pub(super) fn insert_empty(
     let id = uuid::Uuid::now_v7().to_string();
     Ok(tx.query_row(
         &format!(
-            "INSERT INTO notes (id, title, doc, revision, created_at, updated_at, folder_id)
+            "INSERT INTO notes (id, title, doc, revision, created_at, updated_at, folder_id, position)
              VALUES (?1, '', ?2, 0,
                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
                      strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                     ?3)
+                     ?3,
+                     (SELECT COALESCE(MIN(position), 1) - 1 FROM notes))
              RETURNING {NOTE_COLUMNS}"
         ),
         params![id, EMPTY_DOC, folder_id],
@@ -300,20 +325,18 @@ pub fn list(
     limit: u32,
     offset: u32,
 ) -> Result<Vec<NoteSummary>, StorageError> {
+    let chosen = match filter.order {
+        NoteOrder::Updated => UPDATED_ORDER,
+        NoteOrder::Manual => MANUAL_ORDER,
+    };
     let (view_filter, order) = match filter.view {
-        NoteView::All => ("deleted_at IS NULL", "updated_at DESC, id DESC"),
-        NoteView::Tasks => (
-            "deleted_at IS NULL AND open_tasks > 0",
-            "updated_at DESC, id DESC",
-        ),
+        NoteView::All => ("deleted_at IS NULL", chosen),
+        NoteView::Tasks => ("deleted_at IS NULL AND open_tasks > 0", chosen),
         NoteView::Scheduled => (
             "deleted_at IS NULL AND next_due IS NOT NULL",
             "next_due ASC, updated_at DESC, id DESC",
         ),
-        NoteView::Favorites => (
-            "deleted_at IS NULL AND favorite = 1",
-            "updated_at DESC, id DESC",
-        ),
+        NoteView::Favorites => ("deleted_at IS NULL AND favorite = 1", chosen),
     };
     let folder = filter.folder_id.as_deref();
     let query = normalize_query(filter.query.as_deref());
@@ -336,6 +359,29 @@ pub fn list(
         Ok(summary)
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용, 리비전, 수정 시각은 바꾸지 않는다.
+///
+/// `from_updated`는 최근 수정순으로 보던 목록에서 끌었을 때다. 모든 메모의 번호를 먼저 최근 수정순으로 다시 매겨
+/// 화면에 보이던 순서에서 끈 메모만 옮겨지게 한다.
+pub fn reorder(
+    conn: &mut Connection,
+    ids: &[String],
+    from_updated: bool,
+) -> Result<(), StorageError> {
+    if ids.len() > MAX_BATCH {
+        return Err(StorageError::Other(
+            "한 번에 옮길 수 있는 메모 수를 넘었어요.".into(),
+        ));
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if from_updated {
+        order::renumber(&tx, &NOTE_ORDER, UPDATED_ORDER)?;
+    }
+    order::reorder(&tx, &NOTE_ORDER, ids)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// 메모 한 건의 요약을 조회한다. 지운 메모는 찾지 않는다.

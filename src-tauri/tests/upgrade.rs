@@ -10,7 +10,7 @@ use tauri::async_runtime::block_on;
 use tempfile::TempDir;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/v0.1.0.db");
-const LATEST_VERSION: i64 = 12;
+const LATEST_VERSION: i64 = 13;
 
 /// 원본 파일을 바꾸지 않도록 임시 디렉터리에 복사한다.
 fn copy_fixture() -> (TempDir, PathBuf) {
