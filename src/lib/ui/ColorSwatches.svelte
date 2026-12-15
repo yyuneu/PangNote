@@ -24,7 +24,11 @@
     disabled = false,
     customizable = true,
   }: {
-    value: NoteColor;
+    /**
+     * 하나를 고르는 곳에서는 지금 색을, 여러 색을 함께 고르는 곳에서는 고른 색들을 준다.
+     * 여러 색을 고르는 곳에는 빈 내 색 칸과 색 편집이 없다.
+     */
+    value: NoteColor | readonly NoteColor[];
     onselect: (color: NoteColor) => void;
     disabled?: boolean;
     /** 내 색 칸을 보이고, 고른 색의 바탕색·강조색을 직접 바꿀 수 있게 한다. 폴더처럼 처음부터 있던 기본 색만 받는 곳에서는 끈다. */
@@ -43,22 +47,29 @@
   const filled = $derived(themeVersion >= 0 ? CUSTOM_COLORS.filter((slot) => currentTheme().notes[slot]) : []);
   /** 윗줄에 보일 기본 색이다. 메모는 일곱 가지, 폴더는 여섯 가지다. */
   const presets = $derived<readonly NoteColor[]>(customizable ? NOTE_PRESET_COLORS : PRESET_COLORS);
-  /** 둘째 줄에 보일 칸이다. 빈칸까지 여섯 칸을 모두 보인다. */
-  const customSlots = $derived(customizable ? CUSTOM_COLORS : []);
+  /** 하나를 고르는 곳의 지금 색이다. 여러 색을 고르는 곳에서는 null이다. */
+  const single = $derived(typeof value === "string" ? value : null);
+  /** 둘째 줄에 보일 칸이다. 하나를 고르는 곳은 빈칸까지 여섯 칸을, 여러 색을 고르는 곳은 색이 든 칸만 보인다. */
+  const customSlots = $derived<readonly CustomColor[]>(!customizable ? [] : single === null ? filled : CUSTOM_COLORS);
+
+  function picked(color: NoteColor): boolean {
+    return typeof value === "string" ? value === color : value.includes(color);
+  }
 
   /**
    * 빈칸에 지금 색을 그대로 담아 내 색을 만들고 이 메모에 정한다. 보이는 색은 그대로이고, 이어서 아래에서 바꾼다.
    * 메모가 그 칸을 쓰게 한 뒤에 고치므로 바꾸는 대로 메모에 바로 보인다.
    */
   async function addCustom(slot: CustomColor): Promise<void> {
-    if (adding) return;
+    const source = single;
+    if (adding || source === null) return;
     adding = true;
     error = null;
     try {
       const base = currentTheme();
-      const { background } = noteColors(base, value);
+      const { background } = noteColors(base, source);
       // 정해 둔 강조색과 글자색만 옮긴다. 자동인 값은 새 칸에서도 자동이다.
-      const { accent, text } = base.notes[value] ?? defaultColors(value);
+      const { accent, text } = base.notes[source] ?? defaultColors(source);
       const colors: ThemeColors = { background, ...(accent ? { accent } : {}), ...(text ? { text } : {}) };
       await saveTheme({ ...base, notes: { ...base.notes, [slot]: colors } });
       onselect(slot);
@@ -78,13 +89,13 @@
     data-note-color={color}
     data-keep-open
     aria-label={NOTE_COLOR_NAMES[color]}
-    aria-pressed={value === color}
+    aria-pressed={picked(color)}
     title={NOTE_COLOR_NAMES[color]}
     {disabled}
     onclick={() => onselect(color)}
     in:popIn={{ y: 0, scale: 0.5, duration: 320 }}
   >
-    {#if value === color}
+    {#if picked(color)}
       <span class="tick" in:popIn={{ y: 0, scale: 0.3, duration: 360 }}><Check size={14} strokeWidth={3} /></span>
     {/if}
   </button>
@@ -122,7 +133,7 @@
   <p class="error" role="alert" in:popIn={{ y: -3, duration: 220 }}>{error}</p>
 {/if}
 
-{#if customizable}
+{#if customizable && single !== null}
   <!-- 고른 색을 직접 바꾼다. 그 색을 쓰는 모든 메모에 적용된다. -->
   <button
     type="button"
@@ -140,10 +151,10 @@
   {#if customOpen}
     <div class="custom" transition:expand>
       <div class="custom-inner">
-        {#key value}
+        {#key single}
           <ThemeColorEditor
             kind="note"
-            color={value}
+            color={single}
             compact
             onremoved={() => {
               // 지운 칸을 쓰던 이 메모는 기본 색으로 돌린다

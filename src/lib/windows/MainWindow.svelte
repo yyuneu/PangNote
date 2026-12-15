@@ -136,6 +136,8 @@
   let notes = $state<NoteSummary[]>([]);
   /** 목록의 순서다. 최근 수정순으로 보다가 메모를 끌면 직접 정한 순서로 바뀐다. */
   let noteOrder = $state<NoteOrder>("updated");
+  /** 목록을 가리는 색상이다. 비어 있으면 가리지 않는다. 기록하지 않으므로 앱을 다시 켜면 비어 있다. */
+  let filterColors = $state.raw<NoteColor[]>([]);
   /** 순서를 골라 바꾼 횟수다. 바뀌면 목록을 새로 그린다. 끌어서 바뀐 순서는 세지 않아 목록이 그대로 이어진다. */
   let orderChanges = 0;
   /** 목록을 읽은 조건이다. 조건이 바뀌면 목록을 항목별 애니메이션 없이 통째로 바꾼다. */
@@ -259,7 +261,7 @@
    */
   async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
-    const filter: ListFilter = { view, order: noteOrder, folderId, query: query.trim() || null };
+    const filter: ListFilter = { view, order: noteOrder, folderId, query: query.trim() || null, colors: filterColors };
     const [list, nextCounts, nextFolders] = await Promise.all([
       listNotes(filter, LIST_LIMIT, 0),
       countNotes(),
@@ -268,7 +270,15 @@
     folders = nextFolders;
     const extra =
       ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
-    if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId || filter.order !== noteOrder) return;
+    if (
+      token !== refreshToken ||
+      filter.view !== view ||
+      filter.folderId !== folderId ||
+      filter.order !== noteOrder ||
+      filter.colors !== filterColors
+    ) {
+      return;
+    }
 
     // 읽은 뒤에 적는다. 읽지 못한 검색어를 적용한 것으로 두면 같은 검색어로 다시 찾지 않는다.
     appliedQuery = filter.query ?? "";
@@ -286,7 +296,7 @@
       }
     }
     // 조건이 바뀐 목록은 항목별로 사라지게 하지 않고 한 번에 바꾼다. 같은 조건의 갱신은 항목별로 움직인다.
-    listKey = `${filter.view}|${filter.folderId ?? ""}|${filter.query ?? ""}|${orderChanges}`;
+    listKey = `${filter.view}|${filter.folderId ?? ""}|${filter.query ?? ""}|${filterColors.join(",")}|${orderChanges}`;
     notes = list;
     counts = nextCounts;
     if (currentId === null || !list.some((note) => note.id === currentId)) {
@@ -494,7 +504,10 @@
     searchInput?.select();
   }
 
-  /** 새 메모를 만든다. 폴더를 보고 있으면 그 폴더에 만든다. 빈 메모는 검색에 걸리지 않으므로 검색을 지운다. */
+  /**
+   * 새 메모를 만든다. 폴더를 보고 있으면 그 폴더에 만든다. 새 메모는 검색어나 고른 색상에 맞지 않을 수 있으므로
+   * 검색과 색상 필터를 지운다.
+   */
   async function newNote(): Promise<void> {
     const created = await afterFlush(async () => {
       const note = await createNote(view === "all" ? folderId : null);
@@ -504,6 +517,7 @@
       stopSelecting();
       view = "all";
       query = "";
+      filterColors = [];
       currentId = note.id;
       await refresh(false);
     });
@@ -518,6 +532,7 @@
       view = "all";
       folderId = null;
       query = "";
+      filterColors = [];
       currentId = id;
       await refresh(false, id);
     });
@@ -534,6 +549,14 @@
     } catch (cause) {
       report(cause);
     }
+  }
+
+  /** 목록을 가릴 색상을 바꾼다. 결과에 따라 편집하는 메모가 바뀔 수 있으므로 먼저 저장한다. */
+  async function changeFilterColors(next: NoteColor[]): Promise<void> {
+    await afterFlush(async () => {
+      filterColors = next;
+      await refresh(false);
+    });
   }
 
   /**
@@ -969,6 +992,7 @@
         selectedId={currentId}
         inFolder={folderId !== null}
         order={noteOrder}
+        {filterColors}
         {listKey}
         limit={LIST_LIMIT}
         bind:query
@@ -985,6 +1009,7 @@
         ondelete={requestDelete}
         onundo={toast?.undo ? undoLast : null}
         onorder={(next) => void changeNoteOrder(next)}
+        onfilter={(colors) => void changeFilterColors(colors)}
         onreorder={(ids) => void reorderNoteList(ids)}
       />
 
@@ -995,7 +1020,7 @@
 
         {#if current === null}
           <p class="placeholder" in:fadeIn>
-            {appliedQuery !== "" ? "검색어를 바꾸거나 지워 보세요." : folderId !== null ? "폴더에 메모를 만들거나 옮겨 보세요." : VIEW_PLACEHOLDER[view]}
+            {appliedQuery !== "" ? "검색어를 바꾸거나 지워 보세요." : filterColors.length > 0 ? "필터를 바꾸거나 지워 보세요." : folderId !== null ? "폴더에 메모를 만들거나 옮겨 보세요." : VIEW_PLACEHOLDER[view]}
           </p>
         {:else}
           <header class="note-head">
