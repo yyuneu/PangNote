@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { previewBlocks } from "./docPreview";
-import { splitMatches } from "./highlight";
+import { searchTerms, splitMatches } from "./highlight";
 
 describe("splitMatches", () => {
   it("검색어와 맞는 부분을 모두 나눈다", () => {
@@ -24,6 +24,48 @@ describe("splitMatches", () => {
 
   it("검색어가 비어 있으면 나누지 않는다", () => {
     expect(splitMatches("메모", "")).toEqual([{ text: "메모", match: false }]);
+    expect(splitMatches("메모", "   ")).toEqual([{ text: "메모", match: false }]);
+  });
+
+  it("낱말이 여럿이면 낱말마다 찾는다", () => {
+    expect(splitMatches("포스터 20부 인쇄", "인쇄  포스터")).toEqual([
+      { text: "포스터", match: true },
+      { text: " 20부 ", match: false },
+      { text: "인쇄", match: true },
+    ]);
+  });
+
+  it("겹치거나 맞닿은 낱말은 한 부분으로 합친다", () => {
+    expect(splitMatches("인쇄소 견적", "인쇄 쇄소")).toEqual([
+      { text: "인쇄소", match: true },
+      { text: " 견적", match: false },
+    ]);
+    expect(splitMatches("abcd", "ab cd")).toEqual([{ text: "abcd", match: true }]);
+  });
+
+  it("글에 없는 낱말이 섞여 있어도 있는 낱말은 찾는다", () => {
+    expect(splitMatches("표지 견적 받기", "인쇄소 견적")).toEqual([
+      { text: "표지 ", match: false },
+      { text: "견적", match: true },
+      { text: " 받기", match: false },
+    ]);
+  });
+});
+
+describe("searchTerms", () => {
+  it("공백으로 나누고 영문은 소문자로 바꾼다", () => {
+    expect(searchTerms("  Print\t인쇄 ")).toEqual(["print", "인쇄"]);
+    expect(searchTerms("")).toEqual([]);
+  });
+
+  it("같은 낱말은 한 번만 두고 낱말 수를 제한한다", () => {
+    expect(searchTerms("Print print 인쇄 인쇄")).toEqual(["print", "인쇄"]);
+    const many = Array.from({ length: 20 }, (_, index) => `낱말${index}`).join(" ");
+    expect(searchTerms(many)).toHaveLength(8);
+  });
+
+  it("검색어의 길이를 제한한다", () => {
+    expect(searchTerms("가".repeat(150))[0]).toHaveLength(100);
   });
 });
 
