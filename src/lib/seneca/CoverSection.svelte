@@ -183,15 +183,6 @@
         <div class="final">
           <div class="final-head">
             <span class="sn-label">최종 작업 크기</span>
-            <!-- 표지를 한 장으로 뽑을 때처럼 도련 없는 크기가 필요하면 끈다. -->
-            <span class="bleed-toggle">
-              <Toggle
-                checked={cover.bleedIncluded}
-                label="작업 크기에 도련 포함"
-                onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
-              />
-              <span class="sn-hint">{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
-            </span>
             <button
               type="button"
               class="pn-icon-button copy"
@@ -209,6 +200,15 @@
           {:else}
             <span class="sn-hint">{problem}</span>
           {/if}
+          <!-- 표지를 한 장으로 뽑을 때처럼 도련 없는 크기가 필요하면 끈다. 머리줄에 두면 기본 창 폭에서 넘치므로 아래 줄에 둔다. -->
+          <span class="bleed-toggle">
+            <Toggle
+              checked={cover.bleedIncluded}
+              label="작업 크기에 도련 포함"
+              onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
+            />
+            <span class="sn-hint">{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
+          </span>
         </div>
       </div>
     </div>
@@ -386,20 +386,16 @@
     gap: 6px;
   }
 
-  .bleed-toggle {
-    display: flex;
+  .final-head > .sn-label {
     flex: 1;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
     min-width: 0;
   }
 
-  .bleed-toggle > .sn-hint {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .bleed-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
   }
 
   .copy {
