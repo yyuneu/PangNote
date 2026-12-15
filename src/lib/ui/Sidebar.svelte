@@ -279,7 +279,12 @@
   {#if menuFolder}
     {@const target = menuFolder}
     <div class="folder-menu" class:above={menuAbove} style:top="{menuTop}px">
-      <PopoverMenu bind:open={menuOpen} placement={menuAbove ? "above" : "below"} label={`${target.name} 폴더 메뉴`}>
+      <PopoverMenu
+        bind:open={menuOpen}
+        placement={menuAbove ? "above" : "below"}
+        align="start"
+        label={`${target.name} 폴더 메뉴`}
+      >
         <div class="menu-label">폴더 색상</div>
         <ColorSwatches value={target.color} customizable={false} onselect={(color) => void oncolorfolder(target.id, color)} />
         <div class="menu-separator"></div>
@@ -528,10 +533,10 @@
     font-size: 12.5px;
   }
 
-  /* 폴더 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. */
+  /* 폴더 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. 메뉴가 사이드바보다 넓으므로 왼쪽 끝을 맞추고 오른쪽으로 펼친다. */
   .folder-menu {
     position: absolute;
-    right: 12px;
+    left: 12px;
     z-index: 30;
     width: 0;
     height: 0;
