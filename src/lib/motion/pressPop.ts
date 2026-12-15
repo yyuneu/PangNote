@@ -1,7 +1,7 @@
 import { springPop } from './transitions'
 
 /**
- * 켜고 끄는 버튼(aria-pressed)을 눌러 켜지면 아이콘이 통통 튄다. 꺼질 때는 움직이지 않는다.
+ * 켜고 끄는 버튼(aria-pressed)을 눌러 켜지면 아이콘이 스프링 곡선으로 커졌다가 돌아온다. 꺼질 때는 움직이지 않는다.
  * 눌린 상태는 클릭 처리 뒤에 바뀌므로 다음 프레임에 확인한다.
  */
 export function pressPop(node: HTMLElement) {

@@ -131,7 +131,7 @@
   /** 직전에 배치한 메모다. 바뀌었을 때만 이동 애니메이션을 준다. 첫 배치 전에는 undefined다. */
   let placedId: string | null | undefined;
 
-  // mount와 해제
+  // 선택 표시를 만들고, 목록이 사라질 때 해제한다.
   $effect(() => {
     const created = new SlidingIndicator(scroller, indicator, "box");
     slider = created;

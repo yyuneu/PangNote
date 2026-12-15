@@ -202,7 +202,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
           if (next.path !== current.path || next.name !== current.name || next.kind !== current.kind) {
             current = next;
             render();
-            // 이름이나 경로를 바꾸면 살짝 튄다
+            // 이름이나 경로를 바꾸면 조금 커졌다가 돌아온다
             springPop(dom, 0.85);
           }
           return true;

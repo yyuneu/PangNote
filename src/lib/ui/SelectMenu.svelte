@@ -95,7 +95,7 @@
 
   function onListKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
-      // 대화 상자가 함께 닫히지 않게 여기에서 멈춘다.
+      // 전파를 막아 바깥의 대화 상자가 함께 닫히지 않게 한다.
       event.preventDefault();
       event.stopPropagation();
       hide(true);

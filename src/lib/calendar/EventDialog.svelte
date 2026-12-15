@@ -861,7 +861,7 @@
     transition: translate 300ms var(--pn-ease-spring);
   }
 
-  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 살짝 움직인다. */
+  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 조금 움직인다. */
   .repeat-row:hover:not(:disabled) .chevron {
     translate: 3px 0;
   }

@@ -92,7 +92,7 @@
   /** 메뉴가 닫힌 시각이다. 메뉴를 연 버튼을 다시 눌러 닫을 때 곧바로 다시 열리지 않게 한다. */
   let menuClosedAt = 0;
 
-  // mount와 해제
+  // 선택 표시를 만들고, 사이드바가 사라질 때 해제한다.
   $effect(() => {
     const created = new SlidingIndicator(group, indicator, "both");
     slider = created;
@@ -224,7 +224,7 @@
             <span class="label">{item.label}</span>
           </span>
           {#if count > 0}
-            <!-- 개수가 바뀌면 배지가 통통 튄다. -->
+            <!-- 개수가 바뀌면 배지가 커지며 다시 나타난다. -->
             <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
               {#key count}
                 <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{count}</span>

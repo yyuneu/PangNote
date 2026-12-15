@@ -56,8 +56,6 @@
   ] as const;
   type SectionId = (typeof SECTIONS)[number]["id"];
 
-  /** 단축키 목록이다. 사용법 안내의 단축키 목록과 같다. */
-
   let section = $state<SectionId>("general");
   const sectionLabel = $derived(SECTIONS.find((item) => item.id === section)?.label ?? "");
   let info = $state<AppInfo | null>(null);

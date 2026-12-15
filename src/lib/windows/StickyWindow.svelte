@@ -95,7 +95,7 @@
     try {
       await setNoteWindowPinned(next);
       pinned = next;
-      // 고정하면 핀이 통통 튄다.
+      // 고정하면 핀이 스프링 곡선으로 커졌다가 돌아온다.
       if (next) springPop(pinButton?.querySelector("svg"), 0.4);
       error = null;
     } catch (cause) {
