@@ -16,7 +16,7 @@ const SAVED_KEY = "theme.app.saved";
 const CHANGED_EVENT = "theme-changed";
 
 let current: ThemeSettings = EMPTY_THEME;
-/** 저장된 테마를 한 번이라도 입혔는지 여부다. */
+/** 저장된 테마를 한 번이라도 읽어 입혔는지 여부다. 읽지 못한 동안에는 저장하지 않는다. */
 let loaded = false;
 /** 저장된 테마를 처음 읽어 입힐 때까지다. 창은 이것을 기다린 뒤 보인다. 다른 테마가 잠깐 비치지 않는다. */
 export let themeReady: Promise<unknown> = Promise.resolve();
@@ -59,24 +59,32 @@ function commit(settings: ThemeSettings): void {
 }
 
 /**
- * 저장된 테마를 읽어 입힌다. 읽지 못하면 기본 테마를 쓴다.
+ * 저장된 테마를 읽어 입힌다. 읽지 못하면 입혀 둔 테마(처음에는 기본 테마)를 그대로 둔다.
  * 이미 입힌 것과 같으면 아무것도 하지 않는다. 저장한 창도 변경 알림을 받으므로 같은 테마를 두 번 입히고 아이콘을 두 번 그리지 않게 한다.
  */
 export async function loadTheme(): Promise<ThemeSettings> {
-  let next = EMPTY_THEME;
+  let next: ThemeSettings;
   try {
     const [notes, app, saved] = await Promise.all([getSetting(NOTES_KEY), getSetting(APP_KEY), getSetting(SAVED_KEY)]);
     next = parseTheme(notes, app, saved);
   } catch {
-    // 읽지 못하면 기본 테마다
+    return current;
   }
   if (!loaded || JSON.stringify(next) !== JSON.stringify(current)) commit(next);
   loaded = true;
   return current;
 }
 
-/** 테마를 저장하고 모든 창에 알린다. */
+/**
+ * 테마를 저장하고 모든 창에 알린다.
+ * 저장된 테마를 읽지 못한 상태에서는 저장하지 않는다. 화면의 값이 기본 테마에서 만든 것이라 저장하면 정해 둔 색이 지워진다.
+ */
 export async function saveTheme(settings: ThemeSettings): Promise<void> {
+  if (!loaded) {
+    // 다시 읽어 둔다. 읽히면 다음 저장부터는 저장된 테마에서 만든 값이 온다.
+    await loadTheme();
+    throw new Error("저장된 테마를 읽지 못했어요. 다시 시도해 주세요.");
+  }
   const notes = JSON.stringify(settings.notes);
   const app = settings.app ? JSON.stringify(settings.app) : "";
   const saved = settings.saved.length > 0 ? JSON.stringify(settings.saved) : "";
@@ -86,7 +94,6 @@ export async function saveTheme(settings: ThemeSettings): Promise<void> {
   if (JSON.stringify(current.saved) !== JSON.stringify(settings.saved)) await setSetting(SAVED_KEY, saved);
   // 저장한 글을 다시 읽은 모양으로 둔다. 변경 알림을 받아 다시 읽었을 때 같은 테마로 알아본다.
   commit(parseTheme(notes, app, saved));
-  loaded = true;
   await emit(CHANGED_EVENT);
 }
 
