@@ -26,4 +26,9 @@ describe("parseNoteOrder", () => {
     expect(parseNoteOrder("position")).toBe("updated");
     expect(parseNoteOrder("manual")).toBe("manual");
   });
+
+  it("만든 날짜순과 제목순도 읽는다", () => {
+    expect(parseNoteOrder("created")).toBe("created");
+    expect(parseNoteOrder("title")).toBe("title");
+  });
 });

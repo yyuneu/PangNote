@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::types::Value;
+use rusqlite::{
+    Connection, OptionalExtension, Transaction, TransactionBehavior, params, params_from_iter,
+};
 use serde::{Deserialize, Serialize};
 
 use super::error::StorageError;
@@ -33,6 +36,10 @@ const MAX_BATCH: usize = 1000;
 const MAX_FONT_CHARS: usize = 128;
 /// 검색어의 최대 글자 수다.
 const MAX_QUERY_CHARS: usize = 100;
+/// 검색어를 공백으로 나눈 낱말의 최대 수다. 넘는 낱말은 찾지 않는다.
+const MAX_QUERY_TERMS: usize = 8;
+/// 목록 조건으로 받는 색상의 최대 수다. 기본 색과 내 색 칸을 모두 더한 수보다 넉넉하다.
+const MAX_FILTER_COLORS: usize = 32;
 /// 검색 결과에서 찾은 글자 앞뒤로 보여 주는 글자 수다.
 const SNIPPET_BEFORE: usize = 16;
 const SNIPPET_AFTER: usize = 90;
@@ -98,8 +105,25 @@ pub enum NoteOrder {
     /// 최근에 고친 메모가 위에 온다.
     #[default]
     Updated,
+    /// 최근에 만든 메모가 위에 온다.
+    Created,
+    /// 제목의 글자순이다. 제목이 없는 메모는 맨 뒤에 온다.
+    Title,
     /// 사용자가 끌어서 정한 순서다. 새 메모는 맨 위에 온다.
     Manual,
+}
+
+impl NoteOrder {
+    fn sql(self) -> &'static str {
+        match self {
+            NoteOrder::Updated => UPDATED_ORDER,
+            NoteOrder::Created => "created_at DESC, id DESC",
+            NoteOrder::Title => {
+                "title = '' ASC, title COLLATE NOCASE ASC, updated_at DESC, id DESC"
+            }
+            NoteOrder::Manual => MANUAL_ORDER,
+        }
+    }
 }
 
 /// 메모의 순서를 다루는 표의 정보다. 지운 메모는 순서를 바꾸지 않는다.
@@ -121,9 +145,12 @@ pub struct ListFilter {
     /// 이 폴더의 메모만 조회한다.
     #[serde(default)]
     pub folder_id: Option<String>,
-    /// 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다.
+    /// 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. 공백으로 나눈 낱말이 모두 들어 있어야 한다.
     #[serde(default)]
     pub query: Option<String>,
+    /// 이 색상들 가운데 하나인 메모만 조회한다. 비어 있으면 색상을 가리지 않는다.
+    #[serde(default)]
+    pub colors: Vec<String>,
 }
 
 impl ListFilter {
@@ -133,6 +160,7 @@ impl ListFilter {
             order: NoteOrder::default(),
             folder_id: None,
             query: None,
+            colors: Vec::new(),
         }
     }
 }
@@ -325,10 +353,7 @@ pub fn list(
     limit: u32,
     offset: u32,
 ) -> Result<Vec<NoteSummary>, StorageError> {
-    let chosen = match filter.order {
-        NoteOrder::Updated => UPDATED_ORDER,
-        NoteOrder::Manual => MANUAL_ORDER,
-    };
+    let chosen = filter.order.sql();
     let (view_filter, order) = match filter.view {
         NoteView::All => ("deleted_at IS NULL", chosen),
         NoteView::Tasks => ("deleted_at IS NULL AND open_tasks > 0", chosen),
@@ -338,24 +363,48 @@ pub fn list(
         ),
         NoteView::Favorites => ("deleted_at IS NULL AND favorite = 1", chosen),
     };
-    let folder = filter.folder_id.as_deref();
-    let query = normalize_query(filter.query.as_deref());
-    let pattern = query.as_deref().map(like_pattern);
+    let terms = search_terms(filter.query.as_deref());
+    let mut values: Vec<Value> = vec![
+        Value::from(i64::from(limit)),
+        Value::from(i64::from(offset)),
+        filter.folder_id.clone().map_or(Value::Null, Value::from),
+    ];
+    // 낱말과 색상은 수가 정해져 있지 않아 조건을 그 수만큼 잇는다. 값은 모두 바인딩한다.
+    let mut conditions = String::new();
+    for term in &terms {
+        values.push(Value::from(like_pattern(term)));
+        let at = values.len();
+        conditions.push_str(&format!(
+            " AND (title LIKE ?{at} ESCAPE '\\' OR plain_text LIKE ?{at} ESCAPE '\\')"
+        ));
+    }
+    let colors: Vec<&String> = filter.colors.iter().take(MAX_FILTER_COLORS).collect();
+    if !colors.is_empty() {
+        let mut marks = Vec::with_capacity(colors.len());
+        for color in colors {
+            values.push(Value::from(color.clone()));
+            marks.push(format!("?{}", values.len()));
+        }
+        conditions.push_str(&format!(
+            " AND COALESCE(custom_color, extra_color, color) IN ({})",
+            marks.join(", ")
+        ));
+    }
+    // 본문은 찾은 곳의 주변 글자를 만들 때만 읽는다.
+    let text_column = if terms.is_empty() { "''" } else { "plain_text" };
 
-    // 조건은 바인딩 값이 없으면 참이 되도록 써서 문장을 하나로 둔다.
     let mut statement = conn.prepare(&format!(
-        "SELECT {SUMMARY_COLUMNS}, CASE WHEN ?3 IS NULL THEN '' ELSE plain_text END
+        "SELECT {SUMMARY_COLUMNS}, {text_column}
          FROM notes
          WHERE {view_filter}
-           AND (?4 IS NULL OR folder_id = ?4)
-           AND (?3 IS NULL OR title LIKE ?3 ESCAPE '\\' OR plain_text LIKE ?3 ESCAPE '\\')
+           AND (?3 IS NULL OR folder_id = ?3){conditions}
          ORDER BY {order}
          LIMIT ?1 OFFSET ?2"
     ))?;
-    let rows = statement.query_map(params![limit, offset, pattern, folder], |row| {
+    let rows = statement.query_map(params_from_iter(values), |row| {
         let text: String = row.get(11)?;
         let mut summary = row_to_summary(row)?;
-        summary.snippet = query.as_deref().and_then(|query| snippet(&text, query));
+        summary.snippet = snippet(&text, &terms);
         Ok(summary)
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -363,21 +412,17 @@ pub fn list(
 
 /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용, 리비전, 수정 시각은 바꾸지 않는다.
 ///
-/// `from_updated`는 최근 수정순으로 보던 목록에서 끌었을 때다. 모든 메모의 번호를 먼저 최근 수정순으로 다시 매겨
+/// `from`은 끌 때 보던 목록의 순서다. 직접 정한 순서가 아니면 모든 메모의 번호를 먼저 그 순서로 다시 매겨
 /// 화면에 보이던 순서에서 끈 메모만 옮겨지게 한다.
-pub fn reorder(
-    conn: &mut Connection,
-    ids: &[String],
-    from_updated: bool,
-) -> Result<(), StorageError> {
+pub fn reorder(conn: &mut Connection, ids: &[String], from: NoteOrder) -> Result<(), StorageError> {
     if ids.len() > MAX_BATCH {
         return Err(StorageError::Other(
             "한 번에 옮길 수 있는 메모 수를 넘었어요.".into(),
         ));
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if from_updated {
-        order::renumber(&tx, &NOTE_ORDER, UPDATED_ORDER)?;
+    if from != NoteOrder::Manual {
+        order::renumber(&tx, &NOTE_ORDER, from.sql())?;
     }
     order::reorder(&tx, &NOTE_ORDER, ids)?;
     tx.commit()?;
@@ -413,13 +458,23 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteSummary> {
     })
 }
 
-/// 검색어의 앞뒤 공백을 지우고 연속된 공백을 하나로 바꾼다. 비어 있으면 `None`이다.
-fn normalize_query(query: Option<&str>) -> Option<String> {
-    let words: Vec<&str> = query?.split_whitespace().collect();
-    if words.is_empty() {
-        return None;
+/// 검색어를 공백으로 나눈 낱말이다. 영문 대소문자만 다른 낱말은 한 번만 둔다. 비어 있으면 검색하지 않는다.
+fn search_terms(query: Option<&str>) -> Vec<String> {
+    let limited: String = query
+        .unwrap_or_default()
+        .chars()
+        .take(MAX_QUERY_CHARS)
+        .collect();
+    let mut terms: Vec<String> = Vec::new();
+    for word in limited.split_whitespace() {
+        if terms.len() == MAX_QUERY_TERMS {
+            break;
+        }
+        if !terms.iter().any(|term| term.eq_ignore_ascii_case(word)) {
+            terms.push(word.to_owned());
+        }
     }
-    Some(words.join(" ").chars().take(MAX_QUERY_CHARS).collect())
+    terms
 }
 
 /// LIKE 패턴을 만든다. 검색어의 `%`, `_`, `\`는 글자 그대로 찾는다.
@@ -436,16 +491,23 @@ fn like_pattern(query: &str) -> String {
     pattern
 }
 
-/// 본문에서 검색어를 처음 찾은 곳의 주변 글자다. 영문은 대소문자를 구분하지 않는다.
-fn snippet(text: &str, query: &str) -> Option<String> {
+/// 본문에서 낱말 가운데 가장 먼저 나오는 것을 찾은 곳의 주변 글자다. 영문은 대소문자를 구분하지 않는다.
+/// 낱말이 제목에만 있으면 `None`이다.
+fn snippet(text: &str, terms: &[String]) -> Option<String> {
     let haystack: Vec<char> = text.chars().collect();
-    let needle: Vec<char> = query.chars().collect();
     let lower = |ch: &char| ch.to_ascii_lowercase();
-    let start = haystack
-        .windows(needle.len())
-        .position(|window| window.iter().map(lower).eq(needle.iter().map(lower)))?;
+    let (start, length) = terms
+        .iter()
+        .filter_map(|term| {
+            let needle: Vec<char> = term.chars().collect();
+            let at = haystack
+                .windows(needle.len())
+                .position(|window| window.iter().map(lower).eq(needle.iter().map(lower)))?;
+            Some((at, needle.len()))
+        })
+        .min()?;
     let from = start.saturating_sub(SNIPPET_BEFORE);
-    let to = (start + needle.len() + SNIPPET_AFTER).min(haystack.len());
+    let to = (start + length + SNIPPET_AFTER).min(haystack.len());
     let mut result = String::new();
     if from > 0 {
         result.push('…');
@@ -767,13 +829,25 @@ mod tests {
     }
 
     #[test]
-    fn 검색어의_공백을_정리하고_비어_있으면_검색하지_않는다() {
+    fn 검색어를_낱말로_나누고_비어_있으면_검색하지_않는다() {
+        assert_eq!(search_terms(Some("  장보기   목록 ")), ["장보기", "목록"]);
+        assert!(search_terms(Some("   ")).is_empty());
+        assert!(search_terms(None).is_empty());
+    }
+
+    #[test]
+    fn 같은_낱말은_한_번만_찾고_낱말_수와_길이를_제한한다() {
         assert_eq!(
-            normalize_query(Some("  장보기   목록 ")).as_deref(),
-            Some("장보기 목록")
+            search_terms(Some("Print print 인쇄 인쇄")),
+            ["Print", "인쇄"]
         );
-        assert_eq!(normalize_query(Some("   ")), None);
-        assert_eq!(normalize_query(None), None);
+        let many: Vec<String> = (0..20).map(|index| format!("낱말{index}")).collect();
+        assert_eq!(search_terms(Some(&many.join(" "))).len(), MAX_QUERY_TERMS);
+        let long = "가".repeat(MAX_QUERY_CHARS + 50);
+        assert_eq!(
+            search_terms(Some(&long))[0].chars().count(),
+            MAX_QUERY_CHARS
+        );
     }
 
     #[test]
@@ -785,13 +859,28 @@ mod tests {
     #[test]
     fn 찾은_글자의_주변을_보여_준다() {
         let text = format!("{}포스터 인쇄 맡기기", "가".repeat(40));
-        let found = snippet(&text, "포스터").unwrap();
+        let terms = |words: &[&str]| -> Vec<String> {
+            words.iter().map(|word| (*word).to_owned()).collect()
+        };
+        let found = snippet(&text, &terms(&["포스터"])).unwrap();
         assert!(found.starts_with('…'));
         assert!(found.contains("포스터 인쇄"));
         assert_eq!(
-            snippet("Order Booklets", "booklets").as_deref(),
+            snippet("Order Booklets", &terms(&["booklets"])).as_deref(),
             Some("Order Booklets")
         );
-        assert_eq!(snippet("본문", "없는 말"), None);
+        assert_eq!(snippet("본문", &terms(&["없는"])), None);
+        assert_eq!(snippet("본문", &[]), None);
+    }
+
+    #[test]
+    fn 낱말이_여럿이면_가장_먼저_나오는_곳의_주변을_보여_준다() {
+        let text = format!("포스터 인쇄{}맡기기", "가".repeat(200));
+        let terms = vec!["맡기기".to_owned(), "인쇄".to_owned()];
+        let found = snippet(&text, &terms).unwrap();
+        assert!(found.starts_with("포스터 인쇄"));
+        // 본문에 없는 낱말은 건너뛴다.
+        let partly = vec!["제목에만".to_owned(), "인쇄".to_owned()];
+        assert!(snippet(&text, &partly).unwrap().starts_with("포스터 인쇄"));
     }
 }

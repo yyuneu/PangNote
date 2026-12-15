@@ -82,8 +82,12 @@ export interface NoteSummary {
   snippet: string | null;
 }
 
-/** 메모 목록의 순서다. `updated`는 최근에 고친 순서이고 `manual`은 끌어서 정한 순서다. */
-export type NoteOrder = "updated" | "manual";
+/**
+ * 메모 목록의 순서다. `updated`는 최근에 고친 순서, `created`는 최근에 만든 순서, `title`은 제목의 글자순,
+ * `manual`은 끌어서 정한 순서다.
+ */
+export const NOTE_ORDERS = ["updated", "created", "title", "manual"] as const;
+export type NoteOrder = (typeof NOTE_ORDERS)[number];
 
 /** 목록 조회 조건이다. */
 export interface ListFilter {
@@ -92,8 +96,10 @@ export interface ListFilter {
   order?: NoteOrder;
   /** 이 폴더의 메모만 조회한다. */
   folderId?: string | null;
-  /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. */
+  /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. 공백으로 나눈 낱말이 모두 들어 있어야 한다. */
   query?: string | null;
+  /** 이 색상들 가운데 하나인 메모만 조회한다. 비어 있으면 색상을 가리지 않는다. */
+  colors?: readonly NoteColor[];
 }
 
 export interface Folder {
@@ -203,10 +209,10 @@ export function listNotes(filter: ListFilter, limit: number, offset: number): Pr
 
 /**
  * 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용과 수정 시각은 바뀌지 않는다.
- * `fromUpdated`는 최근 수정순으로 보던 목록에서 끌었을 때다.
+ * `from`은 끌 때 보던 목록의 순서다. 직접 정한 순서가 아니면 그 순서를 직접 정한 순서의 시작으로 삼는다.
  */
-export function reorderNotes(ids: string[], fromUpdated: boolean): Promise<void> {
-  return invoke<void>("reorder_notes", { ids, fromUpdated });
+export function reorderNotes(ids: string[], from: NoteOrder): Promise<void> {
+  return invoke<void>("reorder_notes", { ids, from });
 }
 
 export function setNoteFolder(id: string, folderId: string | null): Promise<void> {

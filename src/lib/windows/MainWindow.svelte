@@ -538,15 +538,15 @@
 
   /**
    * 목록에서 끌어 놓은 메모의 순서를 저장한다. 화면에는 먼저 반영하고, 저장하지 못하면 되돌린다.
-   * 최근 수정순으로 보던 목록에서 끌었으면 그 순서를 직접 정한 순서의 시작으로 삼는다.
+   * 직접 정렬이 아닌 순서로 보던 목록에서 끌었으면 그 순서를 직접 정한 순서의 시작으로 삼는다.
    */
   async function reorderNoteList(ids: string[]): Promise<void> {
     const before = notes;
-    const fromUpdated = noteOrder === "updated";
+    const from = noteOrder;
     notes = applyOrder(notes, ids);
     try {
-      await reorderNotes(ids, fromUpdated);
-      if (fromUpdated) {
+      await reorderNotes(ids, from);
+      if (from !== "manual") {
         noteOrder = "manual";
         await setSetting(NOTE_ORDER_KEY, "manual");
         showToast("직접 정렬로 바꿨어요");
