@@ -331,7 +331,11 @@ pub async fn restore_backup(
             "바탕화면의 메모 창을 모두 닫은 뒤에 되돌릴 수 있어요.".into(),
         ));
     }
-    storage.restore_backup(file_name).await?;
+    if let Err(error) = storage.restore_backup(file_name).await {
+        // 덮어쓴 뒤의 단계에서 실패했을 수 있다. 창이 덮어쓰기 전의 내용을 보이지 않게 다시 불러오게 한다.
+        notify_restored(&app);
+        return Err(error);
+    }
     // 되돌린 DB에는 백업할 때의 위젯 상태가 들어 있다. 지금 열려 있는 위젯은 다음 실행에도 열리게 다시 기록한다.
     // 항상 위 여부는 되돌린 값을 창에 다시 적용한다. 위젯은 화면을 다시 불러오며 그 값을 읽는다.
     for (label, kind) in [
@@ -345,11 +349,16 @@ pub async fn restore_backup(
             }
         }
     }
+    notify_restored(&app);
+    Ok(())
+}
+
+/// 저장된 내용이 통째로 바뀌었음을 메모 관리 창과 위젯에 알린다.
+fn notify_restored(app: &AppHandle) {
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(SENECA_WINDOW, DATA_RESTORED, ());
-    notify_calendar(&app);
-    Ok(())
+    notify_calendar(app);
 }
 
 #[derive(Serialize)]
