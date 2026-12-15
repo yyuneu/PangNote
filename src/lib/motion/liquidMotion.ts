@@ -82,8 +82,11 @@ const transformOf = (horizontal: Span, vertical: Span, to: IndicatorBox): string
   return `translate(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
 }
 
-// from → to로 늘어났다 붙는 이동의 키프레임. transform만 사용 (layout, paint 재계산 없는 속성)
-// transform-origin을 center로 고정. 요소에 다른 origin이 지정돼 있어도 계산과 일치
+/** `liquidKeyframes`가 가정하는 기준점이다. 애니메이션을 실행하기 전에 요소의 style에 지정한다. */
+export const LIQUID_ORIGIN = 'center'
+
+// from → to로 늘어났다 붙는 이동의 키프레임이다. transform만 바꾸므로 합성 스레드에서 실행된다.
+// 기준점은 키프레임에 넣지 않는다. 넣으면 메인 스레드에서 실행된다. 실행하는 쪽이 LIQUID_ORIGIN을 지정한다.
 export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[] => {
   const fromHorizontal: Span = { start: from.left, length: from.width }
   const fromVertical: Span = { start: from.top, length: from.height }
@@ -98,7 +101,6 @@ export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[
     const restWidth = from.width + (to.width - from.width) * lead
     const restHeight = from.height + (to.height - from.height) * lead
     return {
-      transformOrigin: 'center',
       transform: transformOf(
         squash(horizontal, vertical.length, restHeight),
         squash(vertical, horizontal.length, restWidth),
@@ -107,5 +109,5 @@ export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[
     }
   })
 
-  return [...frames, { transformOrigin: 'center', transform: transformOf(toHorizontal, toVertical, to) }]
+  return [...frames, { transform: transformOf(toHorizontal, toVertical, to) }]
 }
