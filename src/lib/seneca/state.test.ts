@@ -204,12 +204,16 @@ describe("계산", () => {
     expect(cover.ok && cover.result).toMatchObject({ width: 313.4, height: 216 });
   });
 
-  it("도련을 빼면 앞뒤 표지와 책등만 더하고 넣어 둔 도련 값은 남긴다", () => {
+  it("도련을 빼면 앞뒤 표지와 책등만 더한다", () => {
     const state = basic();
-    const excluded = { ...state, cover: { ...state.cover, bleedIncluded: false } };
-    const { cover } = compute(excluded);
+    const { cover } = compute({ ...state, cover: { ...state.cover, bleedIncluded: false } });
     expect(cover.ok && cover.result).toMatchObject({ width: 148 * 2 + 11.4, height: 210 });
-    expect(excluded.cover.bleed).toBe("3");
+  });
+
+  it("도련을 뺀 상태를 저장해도 넣어 둔 도련 값은 남는다", () => {
+    const state = basic();
+    const excluded = { ...state, cover: { ...state.cover, bleed: "5", bleedIncluded: false } };
+    expect(parseState(serializeState(excluded)).cover).toMatchObject({ bleed: "5", bleedIncluded: false });
   });
 
   it("도련을 빼면 도련 칸의 잘못된 값이 계산을 막지 않는다", () => {

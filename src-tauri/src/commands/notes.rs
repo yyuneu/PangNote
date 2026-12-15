@@ -64,7 +64,7 @@ pub async fn get_note_summary(
     storage.get_note_summary(&id)
 }
 
-/// 메모 요약을 조회한다. 보기, 폴더, 검색어로 거른다.
+/// 메모 요약을 조회한다. 보기, 폴더, 검색어, 색상으로 거른다.
 #[tauri::command]
 pub async fn list_notes(
     storage: State<'_, Storage>,

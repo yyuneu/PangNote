@@ -328,7 +328,7 @@
 </script>
 
 <section class="list-pane" aria-label="메모 목록" bind:this={pane}>
-  <div class="search-row">
+  <div class="search-row" data-list-search>
     <label class="search" data-help="search">
       <Search size={16} />
       <input
@@ -375,10 +375,11 @@
   </div>
 
   <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다.
-       두 내용은 같은 칸에 겹쳐 놓여, 바뀔 때 이전 내용이 위로 빠지고 새 내용이 아래에서 올라온다. -->
+       두 내용은 같은 칸에 겹쳐 놓인다. 고르기를 시작하면 정렬 표시가 위로 빠지고 선택 막대가 아래에서 올라오며,
+       끝내면 반대로 움직인다. -->
   <div class="bar">
     {#if selecting}
-      <div class="bar-inner" data-bar="select" in:popIn={{ y: 9, scale: 1, duration: 300 }} out:popOut={{ y: -7, scale: 1, duration: 140 }}>
+      <div class="bar-inner" data-bar="select" in:popIn={{ y: 9, scale: 1, duration: 300 }} out:popOut={{ y: 7, scale: 1, duration: 140 }}>
         <span class="count" aria-live="polite">{selectedIds.length}개 선택</span>
         <button type="button" class="text-button" onclick={() => (allChosen ? onclear() : onselectall())}>
           {allChosen ? "선택 해제" : "전체 선택"}
@@ -404,7 +405,7 @@
         </button>
       </div>
     {:else}
-      <div class="bar-inner" data-bar="sort" in:popIn={{ y: -9, scale: 1, duration: 300 }} out:popOut={{ y: 7, scale: 1, duration: 140 }}>
+      <div class="bar-inner" data-bar="sort" in:popIn={{ y: -9, scale: 1, duration: 300 }} out:popOut={{ y: -7, scale: 1, duration: 140 }}>
         {#if view === "scheduled"}
           <span class="sort">{DUE_ORDER_LABEL}</span>
         {:else}
