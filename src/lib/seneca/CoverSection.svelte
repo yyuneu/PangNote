@@ -45,7 +45,7 @@
     if (!outcome.ok || spineMm === null) return "";
     const parts = [`(${formatInput(input.trimWidth ?? 0)} × 2)`, formatMm(spineMm)];
     if (cover.flaps) parts.push(`날개(${formatInput(input.flapFront ?? 0)} × 2)`);
-    parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
+    if (cover.bleedIncluded) parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
     // 항의 안에서는 줄을 바꾸지 않는다. 좁은 창에서는 더하기 기호 앞에서만 줄이 바뀐다.
     return parts.map((part) => part.replaceAll(" ", " ")).join(" + ");
   });
@@ -183,7 +183,15 @@
         <div class="final">
           <div class="final-head">
             <span class="sn-label">최종 작업 크기</span>
-            <span class="sn-hint">{cover.flaps ? "날개·도련 포함" : "도련 포함"}</span>
+            <!-- 표지를 한 장으로 뽑을 때처럼 도련 없는 크기가 필요하면 끈다. -->
+            <span class="bleed-toggle">
+              <Toggle
+                checked={cover.bleedIncluded}
+                label="작업 크기에 도련 포함"
+                onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
+              />
+              <span class="sn-hint">{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
+            </span>
             <button
               type="button"
               class="pn-icon-button copy"
@@ -378,8 +386,16 @@
     gap: 6px;
   }
 
-  .final-head > .sn-hint {
+  .bleed-toggle {
+    display: flex;
     flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .bleed-toggle > .sn-hint {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
