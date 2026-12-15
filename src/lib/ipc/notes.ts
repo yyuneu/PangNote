@@ -82,9 +82,14 @@ export interface NoteSummary {
   snippet: string | null;
 }
 
+/** 메모 목록의 순서다. `updated`는 최근에 고친 순서이고 `manual`은 끌어서 정한 순서다. */
+export type NoteOrder = "updated" | "manual";
+
 /** 목록 조회 조건이다. */
 export interface ListFilter {
   view: NoteView;
+  /** 예정된 항목은 이 값과 관계없이 마감일이 이른 순서다. 주지 않으면 최근 수정순이다. */
+  order?: NoteOrder;
   /** 이 폴더의 메모만 조회한다. */
   folderId?: string | null;
   /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. */
@@ -196,6 +201,14 @@ export function listNotes(filter: ListFilter, limit: number, offset: number): Pr
   return invoke<NoteSummary[]>("list_notes", { filter, limit, offset });
 }
 
+/**
+ * 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용과 수정 시각은 바뀌지 않는다.
+ * `fromUpdated`는 최근 수정순으로 보던 목록에서 끌었을 때다.
+ */
+export function reorderNotes(ids: string[], fromUpdated: boolean): Promise<void> {
+  return invoke<void>("reorder_notes", { ids, fromUpdated });
+}
+
 export function setNoteFolder(id: string, folderId: string | null): Promise<void> {
   return invoke<void>("set_note_folder", { id, folderId });
 }
@@ -214,6 +227,11 @@ export function renameFolder(id: string, name: string): Promise<void> {
 
 export function setFolderColor(id: string, color: NoteColor): Promise<void> {
   return invoke<void>("set_folder_color", { id, color });
+}
+
+/** 폴더들을 `ids`의 순서대로 놓는다. */
+export function reorderFolders(ids: string[]): Promise<void> {
+  return invoke<void>("reorder_folders", { ids });
 }
 
 /** 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다. */

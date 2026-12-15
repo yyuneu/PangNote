@@ -28,6 +28,8 @@
     listNoteWindows,
     openNoteWindow,
     renameFolder,
+    reorderFolders,
+    reorderNotes,
     restoreDeletedNotes,
     restoreNotes,
     restoreNoteVersion,
@@ -41,6 +43,7 @@
     type ListFilter,
     type NoteColor,
     type NoteCounts,
+    type NoteOrder,
     type NoteSummary,
     type NoteView,
     type TaskbarPolicy,
@@ -56,6 +59,7 @@
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import EmptyState from "../ui/EmptyState.svelte";
   import NoteList from "../ui/NoteList.svelte";
+  import { applyOrder, NOTE_ORDER_KEY, parseNoteOrder } from "../ui/order";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import {
     clear,
@@ -130,6 +134,10 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchInput = $state<HTMLInputElement | null>(null);
   let notes = $state<NoteSummary[]>([]);
+  /** 목록의 순서다. 최근 수정순으로 보다가 메모를 끌면 직접 정한 순서로 바뀐다. */
+  let noteOrder = $state<NoteOrder>("updated");
+  /** 순서를 골라 바꾼 횟수다. 바뀌면 목록을 새로 그린다. 끌어서 바뀐 순서는 세지 않아 목록이 그대로 이어진다. */
+  let orderChanges = 0;
   /** 목록을 읽은 조건이다. 조건이 바뀌면 목록을 항목별 애니메이션 없이 통째로 바꾼다. */
   let listKey = $state("");
   let counts = $state<NoteCounts>({ all: 0, tasks: 0, scheduled: 0, favorites: 0 });
@@ -251,7 +259,7 @@
    */
   async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
-    const filter: ListFilter = { view, folderId, query: query.trim() || null };
+    const filter: ListFilter = { view, order: noteOrder, folderId, query: query.trim() || null };
     appliedQuery = filter.query ?? "";
     const [list, nextCounts, nextFolders] = await Promise.all([
       listNotes(filter, LIST_LIMIT, 0),
@@ -261,7 +269,7 @@
     folders = nextFolders;
     const extra =
       ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
-    if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId) return;
+    if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId || filter.order !== noteOrder) return;
 
     keptStale = false;
     if (extra !== null) {
@@ -277,7 +285,7 @@
       }
     }
     // 조건이 바뀐 목록은 항목별로 사라지게 하지 않고 한 번에 바꾼다. 같은 조건의 갱신은 항목별로 움직인다.
-    listKey = `${filter.view}|${filter.folderId ?? ""}|${filter.query ?? ""}`;
+    listKey = `${filter.view}|${filter.folderId ?? ""}|${filter.query ?? ""}|${orderChanges}`;
     notes = list;
     counts = nextCounts;
     if (currentId === null || !list.some((note) => note.id === currentId)) {
@@ -317,6 +325,8 @@
     try {
       // 메모 관리 창이 다시 불러와져도 열려 있는 독립 창의 메모를 여기에서 편집하지 않도록 한다.
       detached = await listNoteWindows();
+      // 읽지 못하면 최근 수정순으로 본다.
+      noteOrder = parseNoteOrder(await getSetting(NOTE_ORDER_KEY).catch(() => null));
       await refresh(false);
       ready = true;
     } catch (cause) {
@@ -495,6 +505,54 @@
       currentId = id;
       await refresh(false, id);
     });
+  }
+
+  /** 목록의 순서를 바꾸고 기록한다. 기록하지 못해도 이번 실행에서는 바꾼 순서로 본다. */
+  async function changeNoteOrder(next: NoteOrder): Promise<void> {
+    if (next === noteOrder) return;
+    noteOrder = next;
+    orderChanges += 1;
+    try {
+      await setSetting(NOTE_ORDER_KEY, next);
+      await refresh(true);
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  /**
+   * 목록에서 끌어 놓은 메모의 순서를 저장한다. 화면에는 먼저 반영하고, 저장하지 못하면 되돌린다.
+   * 최근 수정순으로 보던 목록에서 끌었으면 그 순서를 직접 정한 순서의 시작으로 삼는다.
+   */
+  async function reorderNoteList(ids: string[]): Promise<void> {
+    const before = notes;
+    const fromUpdated = noteOrder === "updated";
+    notes = applyOrder(notes, ids);
+    try {
+      await reorderNotes(ids, fromUpdated);
+      if (fromUpdated) {
+        noteOrder = "manual";
+        await setSetting(NOTE_ORDER_KEY, "manual");
+        showToast("직접 정렬로 바꿨어요");
+      }
+      await refresh(true);
+    } catch (cause) {
+      notes = before;
+      report(cause);
+    }
+  }
+
+  /** 끌어 놓은 폴더의 순서를 저장한다. 화면에는 먼저 반영하고, 저장하지 못하면 되돌린다. */
+  async function reorderFolderList(ids: string[]): Promise<void> {
+    const before = folders;
+    folders = applyOrder(folders, ids);
+    try {
+      await reorderFolders(ids);
+      folders = await listFolders();
+    } catch (cause) {
+      folders = before;
+      report(cause);
+    }
   }
 
   async function addFolder(name: string, color: NoteColor): Promise<void> {
@@ -862,6 +920,7 @@
       onrenamefolder={renameFolderAction}
       oncolorfolder={colorFolder}
       ondeletefolder={(folder) => (folderTarget = folder)}
+      onreorderfolders={(ids) => void reorderFolderList(ids)}
     />
 
     {#if loadFailed}
@@ -893,6 +952,7 @@
         {view}
         selectedId={currentId}
         inFolder={folderId !== null}
+        order={noteOrder}
         {listKey}
         limit={LIST_LIMIT}
         bind:query
@@ -908,6 +968,8 @@
         onclear={() => (selection = clear(selection))}
         ondelete={requestDelete}
         onundo={toast?.undo ? undoLast : null}
+        onorder={(next) => void changeNoteOrder(next)}
+        onreorder={(ids) => void reorderNoteList(ids)}
       />
 
       <section class="editor-pane">
