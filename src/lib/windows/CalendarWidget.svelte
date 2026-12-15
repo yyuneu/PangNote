@@ -545,14 +545,17 @@
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
 <ResizeGrips corner={type === "mini" ? MINI_GRIP_CORNER : undefined} />
 
+<!-- 창은 대상을 처음에만 읽는다. 닫히는 동안 다른 대상을 열면 닫히던 창을 되살리지 않고 새로 만든다. -->
 {#if dialog}
-  <EventDialog
-    target={dialog}
-    {today}
-    onclose={() => (dialog = null)}
-    onchanged={data.scheduleReload}
-    onopennote={(id) => void run(() => openNoteWindow(id))}
-  />
+  {#key dialog}
+    <EventDialog
+      target={dialog}
+      {today}
+      onclose={() => (dialog = null)}
+      onchanged={data.scheduleReload}
+      onopennote={(id) => void run(() => openNoteWindow(id))}
+    />
+  {/key}
 {/if}
 
 <style>

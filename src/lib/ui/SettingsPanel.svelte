@@ -290,14 +290,16 @@
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.focus();
     window.addEventListener("keydown", onKeydown, true);
-    void Promise.all([appInfo(), getAutostart(), listBackups(), getTaskbarPolicy()])
-      .then(([nextInfo, nextAutostart, nextBackups, nextTaskbar]) => {
-        info = nextInfo;
-        autostart = nextAutostart;
-        backups = nextBackups;
-        taskbar = nextTaskbar;
-      })
-      .catch(report);
+    // 하나를 읽지 못해도 나머지는 보인다.
+    void Promise.allSettled([appInfo(), getAutostart(), listBackups(), getTaskbarPolicy()]).then((results) => {
+      const [nextInfo, nextAutostart, nextBackups, nextTaskbar] = results;
+      if (nextInfo.status === "fulfilled") info = nextInfo.value;
+      if (nextAutostart.status === "fulfilled") autostart = nextAutostart.value;
+      if (nextBackups.status === "fulfilled") backups = nextBackups.value;
+      if (nextTaskbar.status === "fulfilled") taskbar = nextTaskbar.value;
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) report(failed.reason);
+    });
     void deletedNotes()
       .then((next) => (deleted = next))
       .catch(report);
