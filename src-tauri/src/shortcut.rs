@@ -7,8 +7,15 @@
 //! 설치한 v0.2.0으로 확인).
 //!
 //! 기본 테마로 돌아가면 바로가기마다 정해 둔 기본 아이콘으로 되돌리고 만든 파일을 지운다.
+//!
+//! 창마다 자기 바로가기만 바꾼다. 메모 관리 창은 메인 앱을, 위젯 창은 그 위젯을 맡는다. 그래서 한 번의 호출은
+//! 일부 바로가기만 다루고, 아이콘 파일은 이 앱의 어느 바로가기도 쓰지 않을 때만 지운다.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// 여러 창이 동시에 바꾸지 않게 한다. 한 호출이 쓴 파일을 다른 호출이 바로가기에 적기 전에 지우는 일을 막는다.
+static APPLY_LOCK: Mutex<()> = Mutex::new(());
 
 /// 아이콘 파일을 두는 폴더 이름이다. DB 폴더 안에 있다.
 const ICON_DIR: &str = "icons";
@@ -113,6 +120,7 @@ pub fn apply(
     targets: &[Target],
     link_dirs: &[PathBuf],
 ) -> Result<usize, String> {
+    let _lock = APPLY_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let icon_dir = data_dir.join(ICON_DIR);
     let mut wanted = Vec::with_capacity(targets.len());
     let mut keep = Vec::new();
@@ -131,7 +139,7 @@ pub fn apply(
     let updated = platform::update_links(link_dirs, exe, &wanted);
     // 바꾸지 못한 바로가기가 이전 아이콘 파일을 가리키고 있을 수 있으므로 그때는 지우지 않는다. 다음에 지운다.
     if !updated.failed {
-        remove_old_icons(&icon_dir, &keep);
+        remove_old_icons(&icon_dir, &keep, &updated.in_use);
     }
     Ok(updated.changed)
 }
@@ -159,10 +167,13 @@ struct Updated {
     changed: usize,
     /// 이 앱의 바로가기 가운데 고치지 못한 것이 있었는지다.
     failed: bool,
+    /// 고친 뒤에 이 앱의 바로가기들이 쓰는 아이콘 파일이다. `platform::normalize`로 맞춘 경로다.
+    in_use: Vec<String>,
 }
 
-/// 지금 쓰는 것 말고 이 모듈이 만든 아이콘 파일을 지운다. 지우지 못한 파일은 건너뛴다.
-fn remove_old_icons(icon_dir: &Path, keep: &[PathBuf]) {
+/// 이 모듈이 만든 아이콘 파일 가운데 이번에 쓴 것도 아니고 이 앱의 바로가기가 쓰지도 않는 것을 지운다.
+/// 이번 호출이 다루지 않은 바로가기의 아이콘은 `in_use`에 있어 남는다. 지우지 못한 파일은 건너뛴다.
+fn remove_old_icons(icon_dir: &Path, keep: &[PathBuf], in_use: &[String]) {
     let Ok(entries) = std::fs::read_dir(icon_dir) else {
         return;
     };
@@ -175,7 +186,8 @@ fn remove_old_icons(icon_dir: &Path, keep: &[PathBuf]) {
                 name.starts_with(ICON_PREFIX)
                     && (name.ends_with(ICON_SUFFIX) || name.ends_with(".ico.tmp"))
             });
-        if ours && !keep.contains(&path) {
+        let used = in_use.contains(&platform::normalize(&path.to_string_lossy()));
+        if ours && !used && !keep.contains(&path) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -268,11 +280,14 @@ mod platform {
                 }
                 // 이 앱의 바로가기를 저장하지 못하면 이전 아이콘 파일을 가리킬 수 있으므로 알려 둔다.
                 match update_link(&path, &exe, wanted) {
-                    Ok(true) => {
-                        notify_item(&path);
-                        updated.changed += 1;
+                    Ok(Some((changed, icon))) => {
+                        if changed {
+                            notify_item(&path);
+                            updated.changed += 1;
+                        }
+                        updated.in_use.push(normalize(&icon));
                     }
-                    Ok(false) => {}
+                    Ok(None) => {}
                     Err(_) => updated.failed = true,
                 }
             }
@@ -284,12 +299,13 @@ mod platform {
         updated
     }
 
-    /// 바로가기가 이 앱의 실행 파일을 `wanted`에 있는 인자로 가리키면 그 아이콘으로 바꾼다. 바꿨으면 참이다.
+    /// 바로가기가 이 앱의 실행 파일을 `wanted`에 있는 인자로 가리키면 그 아이콘으로 바꾼다.
+    /// 이 앱의 바로가기면 바꿨는지 여부와 지금 쓰는 아이콘 위치를 돌려주고, 아니면 `None`이다.
     fn update_link(
         path: &Path,
         exe: &str,
         wanted: &[(String, String)],
-    ) -> windows::core::Result<bool> {
+    ) -> windows::core::Result<Option<(bool, String)>> {
         // SAFETY: 이 함수 안에서 만든 COM 객체만 쓰고, 버퍼는 각 호출이 끝날 때까지 유효하다.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -303,27 +319,27 @@ mod platform {
                 || link.GetPath(&mut target, &mut find, 0).is_err()
                 || normalize(&text(&target)) != exe
             {
-                return Ok(false);
+                return Ok(None);
             }
             let mut arguments = [0u16; MAX_TEXT];
             link.GetArguments(&mut arguments)?;
             let arguments = text(&arguments);
+            let mut current = [0u16; MAX_TEXT];
+            let mut index = 0;
+            link.GetIconLocation(&mut current, &mut index)?;
+            let current = text(&current);
             let Some((_, icon)) = wanted
                 .iter()
                 .find(|(wanted, _)| wanted.as_str() == arguments.trim())
             else {
-                return Ok(false);
+                return Ok(Some((false, current)));
             };
-
-            let mut current = [0u16; MAX_TEXT];
-            let mut index = 0;
-            link.GetIconLocation(&mut current, &mut index)?;
-            if normalize(&text(&current)) == normalize(icon) && index == 0 {
-                return Ok(false);
+            if normalize(&current) == normalize(icon) && index == 0 {
+                return Ok(Some((false, current)));
             }
             link.SetIconLocation(&HSTRING::from(icon.as_str()), 0)?;
             file.Save(&wide_path, true)?;
-            Ok(true)
+            Ok(Some((true, icon.clone())))
         }
     }
 
@@ -345,7 +361,8 @@ mod platform {
         String::from_utf16_lossy(&buffer[..end])
     }
 
-    fn normalize(path: &str) -> String {
+    /// 경로를 비교할 수 있게 긴 경로 접두어를 떼고 소문자로 맞춘다.
+    pub fn normalize(path: &str) -> String {
         path.trim_start_matches(r"\\?\").to_lowercase()
     }
 
@@ -428,6 +445,10 @@ mod platform {
         _wanted: &[(String, String)],
     ) -> super::Updated {
         super::Updated::default()
+    }
+
+    pub fn normalize(path: &str) -> String {
+        path.to_owned()
     }
 }
 
@@ -574,6 +595,23 @@ mod tests {
         assert_ne!(next_icon, next_seneca);
         assert!(!Path::new(&icon).exists());
         assert!(Path::new(&next_icon).is_file() && Path::new(&next_seneca).is_file());
+
+        // 한 바로가기만 다루는 호출은 다른 바로가기가 쓰는 파일을 지우지 않는다. 창마다 자기 바로가기만 바꾼다.
+        let third = vec![image(16, [90, 140, 200, 255])];
+        let seneca_only = [Target {
+            arguments: "--widget=seneca".into(),
+            default_icon: seneca_default.clone(),
+            images: Some(third),
+        }];
+        assert_eq!(apply_with(&seneca_only), 1);
+        assert_eq!(testing::read(&main).0, next_icon);
+        assert!(Path::new(&next_icon).is_file(), "메인 앱의 아이콘이 남는다");
+        assert!(
+            !Path::new(&next_seneca).exists(),
+            "바뀐 위젯의 이전 파일은 지운다"
+        );
+        let next_seneca = testing::read(&seneca).0;
+        assert!(Path::new(&next_seneca).is_file());
 
         // 기본 테마로 돌아가면 기본 아이콘을 쓰고 만든 파일을 지운다
         assert_eq!(apply_with(&targets(None, None)), 2);
