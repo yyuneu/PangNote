@@ -71,6 +71,8 @@ export interface CoverState {
   height: string;
   /** 네 변에 같이 주는 도련이다. */
   bleed: string;
+  /** 작업 크기에 도련을 더하는지다. 끄면 도련 없는 크기를 내고, 넣어 둔 도련 값은 그대로 둔다. */
+  bleedIncluded: boolean;
   flaps: boolean;
   /** 앞뒤 날개의 폭이다. */
   flap: string;
@@ -96,7 +98,7 @@ export function emptyGroup(): GroupState {
 }
 
 export function defaultCover(): CoverState {
-  return { open: false, format: DEFAULT_FORMAT, width: "", height: "", bleed: "3", flaps: false, flap: "90" };
+  return { open: false, format: DEFAULT_FORMAT, width: "", height: "", bleed: "3", bleedIncluded: true, flaps: false, flap: "90" };
 }
 
 export function defaultState(): CalcState {
@@ -305,7 +307,7 @@ function engineGroup(group: GroupState): InteriorGroup {
 
 export function coverInput(cover: CoverState, spineMm: number | null): CoverInput {
   const format = cover.format === CUSTOM_FORMAT ? null : findFormat(cover.format);
-  const bleed = toInput(parseNumber(cover.bleed));
+  const bleed = cover.bleedIncluded ? toInput(parseNumber(cover.bleed)) : 0;
   const flap = cover.flaps ? toInput(parseNumber(cover.flap)) : 0;
   return {
     spineMm,
@@ -406,8 +408,9 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
   if (state.cover.open && cover.ok) {
     const input = coverInput(state.cover, result.spineMm);
     const flap = state.cover.flaps ? `날개 ${formatInput(input.flapFront ?? 0)} mm` : "날개 없음";
+    const bleed = state.cover.bleedIncluded ? `도련 ${formatInput(input.bleedLeft ?? 0)} mm` : "도련 제외";
     lines.push(
-      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, 도련 ${formatInput(input.bleedLeft ?? 0)} mm, ${flap})`,
+      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, ${bleed}, ${flap})`,
     );
   }
   if (usesEstimate(state, customPapers)) {
@@ -455,6 +458,8 @@ function parseCover(raw: unknown): CoverState {
     width: text(value.width, base.width),
     height: text(value.height, base.height),
     bleed: text(value.bleed, base.bleed),
+    // 이 값이 없던 때에 저장한 상태는 도련을 더한다.
+    bleedIncluded: value.bleedIncluded !== false,
     flaps: value.flaps === true,
     flap: text(value.flap, base.flap),
   };

@@ -204,6 +204,28 @@ describe("계산", () => {
     expect(cover.ok && cover.result).toMatchObject({ width: 313.4, height: 216 });
   });
 
+  it("도련을 빼면 앞뒤 표지와 책등만 더하고 넣어 둔 도련 값은 남긴다", () => {
+    const state = basic();
+    const excluded = { ...state, cover: { ...state.cover, bleedIncluded: false } };
+    const { cover } = compute(excluded);
+    expect(cover.ok && cover.result).toMatchObject({ width: 148 * 2 + 11.4, height: 210 });
+    expect(excluded.cover.bleed).toBe("3");
+  });
+
+  it("도련을 빼면 도련 칸의 잘못된 값이 계산을 막지 않는다", () => {
+    const state = basic();
+    const { cover } = compute({ ...state, cover: { ...state.cover, bleed: "-1", bleedIncluded: false } });
+    expect(cover.ok).toBe(true);
+  });
+
+  it("도련을 더하는지가 없던 때의 저장 값은 도련을 더한다", () => {
+    const saved = JSON.parse(serializeState(basic())) as { cover: Record<string, unknown> };
+    delete saved.cover.bleedIncluded;
+    expect(parseState(JSON.stringify(saved)).cover.bleedIncluded).toBe(true);
+    saved.cover.bleedIncluded = false;
+    expect(parseState(JSON.stringify(saved)).cover.bleedIncluded).toBe(false);
+  });
+
   it("제본 보정과 날개를 더한다", () => {
     const state = basic();
     const { spine, cover } = compute({ ...state, allowance: "0.5", cover: { ...state.cover, flaps: true, flap: "90" } });
@@ -306,6 +328,12 @@ describe("계산 내역", () => {
     const state = basic();
     const lines = reportLines({ ...state, cover: { ...state.cover, open: true, flaps: true } }, [])!;
     expect(lines).toContain("표지 작업 크기: 493.40 × 216.00 mm (A5 148 × 210 mm, 도련 3 mm, 날개 90 mm)");
+  });
+
+  it("도련을 뺀 작업 크기는 도련 제외라고 적는다", () => {
+    const state = basic();
+    const lines = reportLines({ ...state, cover: { ...state.cover, open: true, bleedIncluded: false } }, [])!;
+    expect(lines).toContain("표지 작업 크기: 307.40 × 210.00 mm (A5 148 × 210 mm, 도련 제외, 날개 없음)");
   });
 
   it("직접 넣은 판형과 도련은 넣은 값 그대로 적는다", () => {
@@ -437,6 +465,7 @@ describe("마지막 입력의 저장", () => {
         width: "1234.5678901",
         height: "1234.5678901",
         bleed: "1234.5678901",
+        bleedIncluded: false,
         flaps: true,
         flap: "1234.5678901",
       },
