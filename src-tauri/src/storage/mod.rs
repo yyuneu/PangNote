@@ -106,14 +106,14 @@ impl Storage {
         notes::list(&reader, filter, limit, offset)
     }
 
-    /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. `from_updated`는 최근 수정순으로 보던 목록에서 끌었을 때다.
+    /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. `from`은 끌 때 보던 목록의 순서다.
     pub async fn reorder_notes(
         &self,
         ids: Vec<String>,
-        from_updated: bool,
+        from: NoteOrder,
     ) -> Result<(), StorageError> {
         self.writer
-            .write(move |conn| notes::reorder(conn, &ids, from_updated))
+            .write(move |conn| notes::reorder(conn, &ids, from))
             .await
     }
 

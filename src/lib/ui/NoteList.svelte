@@ -10,13 +10,15 @@
   import { tick } from "svelte";
 
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
-  import type { NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
+  import type { NoteColor, NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
   import { dragReorder } from "../motion/dragReorder";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
+  import ColorSwatches from "./ColorSwatches.svelte";
   import { splitMatches } from "./highlight";
+  import PopoverMenu from "./PopoverMenu.svelte";
   import SelectMenu from "./SelectMenu.svelte";
   import { currentAfterRemoval } from "./selection";
 
@@ -26,6 +28,7 @@
     selectedId,
     inFolder,
     order,
+    filterColors,
     listKey,
     limit,
     selecting,
@@ -42,6 +45,7 @@
     ondelete,
     onundo = null,
     onorder,
+    onfilter,
     onreorder,
   }: {
     notes: NoteSummary[];
@@ -51,8 +55,10 @@
     inFolder: boolean;
     /** 목록의 순서다. 예정된 항목은 이 값과 관계없이 마감일순이다. */
     order: NoteOrder;
+    /** 목록을 가리는 색상이다. 비어 있으면 가리지 않는다. */
+    filterColors: readonly NoteColor[];
     /**
-     * 목록의 조건(보기, 폴더, 검색어)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
+     * 목록의 조건(보기, 폴더, 검색어, 색상)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
      * 항목마다 사라지는 애니메이션을 주면 200개가 한꺼번에 움직여 저사양 PC에서 느려진다.
      */
     listKey: string;
@@ -81,16 +87,25 @@
     onundo?: (() => void) | null;
     /** 목록의 순서를 고른다. */
     onorder: (order: NoteOrder) => void;
+    /** 목록을 가릴 색상을 받는다. 빈 배열이면 가리지 않는다. */
+    onfilter: (colors: NoteColor[]) => void;
     /** 메모를 끌어 놓았을 때 보이는 메모의 새 순서를 받는다. */
     onreorder: (ids: string[]) => void;
   } = $props();
 
-  const NOT_READY = "아직 준비 중이에요";
   /** 검색에서 강조할 글자다. 앞뒤 공백은 찾지 않는다. */
   const needle = $derived(query.trim());
+  const filtering = $derived(filterColors.length > 0);
+  let filterOpen = $state(false);
+
+  function toggleFilterColor(color: NoteColor): void {
+    onfilter(filterColors.includes(color) ? filterColors.filter((item) => item !== color) : [...filterColors, color]);
+  }
 
   const ORDER_OPTIONS: readonly { value: NoteOrder; label: string }[] = [
     { value: "updated", label: "최근 수정순" },
+    { value: "created", label: "만든 날짜순" },
+    { value: "title", label: "제목순" },
     { value: "manual", label: "직접 정렬" },
   ];
   /** 예정된 항목은 마감일순으로만 본다. */
@@ -107,10 +122,10 @@
   const floating = $derived(new Set(floatingIds));
   const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
   /**
-   * 메모를 끌어서 순서를 바꿀 수 있는지다. 마감일순인 목록, 검색 결과, 여러 메모를 고르는 중에는 바꾸지 않는다.
-   * 검색 결과는 일부만 보이므로 끌어 놓은 자리가 전체 목록의 어디인지 정할 수 없다.
+   * 메모를 끌어서 순서를 바꿀 수 있는지다. 마감일순인 목록, 검색어나 색상으로 가린 목록, 여러 메모를 고르는 중에는
+   * 바꾸지 않는다. 가린 목록은 일부만 보이므로 끌어 놓은 자리가 전체 목록의 어디인지 정할 수 없다.
    */
-  const sortable = $derived(view !== "scheduled" && needle === "" && !selecting && !busy);
+  const sortable = $derived(view !== "scheduled" && needle === "" && !filtering && !selecting && !busy);
   /** 끌어 놓은 순서를 반영할 때다. 항목이 이미 새 자리에 있으므로 선택 표시도 움직임 없이 옮긴다. */
   let dropped = false;
 
@@ -300,9 +315,32 @@
         }}
       />
     </label>
-    <button type="button" class="pn-icon-button filter" aria-label="필터" title={NOT_READY} disabled>
-      <SlidersHorizontal size={17} />
-    </button>
+    <div class="filter-anchor">
+      <button
+        type="button"
+        class="pn-icon-button filter"
+        class:active={filtering}
+        aria-label={filtering ? `필터 (색상 ${filterColors.length}개 적용 중)` : "필터"}
+        aria-haspopup="menu"
+        aria-expanded={filterOpen}
+        title="필터"
+        onclick={() => (filterOpen = !filterOpen)}
+      >
+        <SlidersHorizontal size={17} />
+        {#if filtering}
+          <span class="filter-dot" aria-hidden="true" in:popIn={{ y: 0, scale: 0.3, duration: 280 }} out:popOut={{ y: 0, scale: 0.3 }}></span>
+        {/if}
+      </button>
+      <PopoverMenu bind:open={filterOpen} label="메모 필터">
+        <div class="menu-label">색상으로 보기</div>
+        <ColorSwatches value={filterColors} onselect={toggleFilterColor} />
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" disabled={!filtering} onclick={() => onfilter([])}>
+          <X size={16} />
+          필터 지우기
+        </button>
+      </PopoverMenu>
+    </div>
   </div>
 
   <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다. -->
@@ -359,7 +397,13 @@
     {#key listKey}
     {#if notes.length === 0}
       <p class="empty">
-        {needle !== "" ? "찾는 메모가 없어요" : inFolder && view === "all" ? "이 폴더에 메모가 없어요" : EMPTY_LABEL[view]}
+        {needle !== ""
+          ? "찾는 메모가 없어요"
+          : filtering
+            ? "고른 색상의 메모가 없어요"
+            : inFolder && view === "all"
+              ? "이 폴더에 메모가 없어요"
+              : EMPTY_LABEL[view]}
       </p>
     {:else}
       <ul class="items" use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
@@ -496,10 +540,36 @@
     color: var(--pn-text-secondary);
   }
 
-  .filter {
+  /* 필터 메뉴의 기준이다. 메뉴는 버튼의 오른쪽 끝에 맞춰 아래로 펼쳐진다. */
+  .filter-anchor {
+    position: relative;
     flex: none;
+  }
+
+  .filter {
+    position: relative;
     width: 36px;
     height: 36px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
+  }
+
+  .filter.active {
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-strong);
+  }
+
+  /* 조건이 적용되어 있다는 표시다. */
+  .filter-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border: 1.5px solid var(--pn-app-list);
+    border-radius: 50%;
+    background: var(--pn-accent);
   }
 
   .bar {

@@ -958,6 +958,79 @@ fn 제목과_본문에서_한두_글자_한글도_찾는다() {
 }
 
 #[test]
+fn 낱말이_여럿이면_모두_들어_있는_메모만_찾는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = block_on(storage.create_note(None)).unwrap();
+    let b = block_on(storage.create_note(None)).unwrap();
+    let c = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &a.id, 0, "장보기", "포스터 20부 인쇄");
+    save_text(&storage, &b.id, 0, "인쇄소 연락", "표지 견적 받기");
+    save_text(&storage, &c.id, 0, "Print shop", "Order 20 posters");
+
+    // 낱말의 순서나 떨어진 자리와 관계없이 찾는다.
+    assert_eq!(search(&storage, "인쇄 포스터"), vec!["장보기"]);
+    // 제목과 본문에 나뉘어 있어도 찾는다.
+    assert_eq!(search(&storage, "견적 인쇄소"), vec!["인쇄소 연락"]);
+    assert_eq!(search(&storage, "ORDER print"), vec!["Print shop"]);
+    // 하나라도 없으면 찾지 않는다.
+    assert!(search(&storage, "인쇄 없는말").is_empty());
+    let mut both = search(&storage, "인쇄");
+    both.sort();
+    assert_eq!(both, vec!["인쇄소 연락", "장보기"]);
+
+    // 본문에 있는 낱말의 주변 글자를 돌려준다. 제목에만 있는 낱말은 건너뛴다.
+    let filter = ListFilter {
+        query: Some("인쇄소 견적".into()),
+        ..ListFilter::view(NoteView::All)
+    };
+    let found = storage.list_notes(&filter, 10, 0).unwrap();
+    assert_eq!(found[0].snippet.as_deref(), Some("표지 견적 받기"));
+    storage.shutdown();
+}
+
+#[test]
+fn 색상으로_가려서_조회한다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = block_on(storage.create_note(None)).unwrap();
+    let b = block_on(storage.create_note(None)).unwrap();
+    let c = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &a.id, 0, "가", "인쇄");
+    save_text(&storage, &b.id, 0, "나", "인쇄");
+    save_text(&storage, &c.id, 0, "다", "본문");
+    block_on(storage.set_note_color(a.id.clone(), "rose".into())).unwrap();
+    block_on(storage.set_note_color(b.id.clone(), "whiteblue".into())).unwrap();
+
+    let listed = |colors: &[&str], query: Option<&str>| -> Vec<String> {
+        let filter = ListFilter {
+            colors: colors.iter().map(|color| (*color).to_string()).collect(),
+            query: query.map(str::to_string),
+            ..ListFilter::view(NoteView::All)
+        };
+        let mut titles: Vec<String> = storage
+            .list_notes(&filter, 50, 0)
+            .unwrap()
+            .into_iter()
+            .map(|summary| summary.title)
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(listed(&[], None), ["가", "나", "다"]);
+    assert_eq!(listed(&["rose"], None), ["가"]);
+    // 나중에 더한 기본 색도 보이는 색으로 가린다.
+    assert_eq!(listed(&["whiteblue"], None), ["나"]);
+    assert_eq!(listed(&["rose", "whiteblue"], None), ["가", "나"]);
+    assert_eq!(listed(&["lavender"], None), ["다"]);
+    // 검색어와 함께 쓰면 둘 다 맞아야 한다.
+    assert_eq!(listed(&["lavender", "rose"], Some("인쇄")), ["가"]);
+    // 모르는 색상 이름은 아무 메모와도 맞지 않는다.
+    assert!(listed(&["없는-색"], None).is_empty());
+    storage.shutdown();
+}
+
+#[test]
 fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();

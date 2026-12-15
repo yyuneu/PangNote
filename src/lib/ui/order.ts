@@ -1,11 +1,11 @@
-import type { NoteOrder } from "../ipc/notes";
+import { NOTE_ORDERS, type NoteOrder } from "../ipc/notes";
 
 /** 메모 목록의 순서를 기록하는 설정 키다. */
 export const NOTE_ORDER_KEY = "notes.order";
 
 /** 저장된 값을 목록의 순서로 읽는다. 값이 없거나 알 수 없으면 최근 수정순이다. */
 export function parseNoteOrder(value: string | null): NoteOrder {
-  return value === "manual" ? "manual" : "updated";
+  return NOTE_ORDERS.find((order) => order === value) ?? "updated";
 }
 
 /**

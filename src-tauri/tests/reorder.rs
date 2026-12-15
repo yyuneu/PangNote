@@ -93,7 +93,8 @@ fn 끌어서_정한_메모의_순서는_저장해도_다시_열어도_남는다(
     assert_eq!(titles(&storage, NoteOrder::Manual), ["다", "나", "가"]);
 
     let before = storage.get_note(&a).unwrap();
-    block_on(storage.reorder_notes(vec![a.clone(), c.clone(), b.clone()], false)).unwrap();
+    block_on(storage.reorder_notes(vec![a.clone(), c.clone(), b.clone()], NoteOrder::Manual))
+        .unwrap();
     assert_eq!(titles(&storage, NoteOrder::Manual), ["가", "다", "나"]);
     // 순서를 바꿔도 리비전과 수정 시각은 그대로다. 편집 중인 창의 저장이 거부되지 않는다.
     let after = storage.get_note(&a).unwrap();
@@ -117,7 +118,7 @@ fn 끌어서_정한_메모의_순서는_저장해도_다시_열어도_남는다(
     );
 
     // 목록에 보이던 메모만 보내면 보내지 않은 메모는 제자리에 남는다.
-    block_on(storage.reorder_notes(vec![b.clone(), a.clone()], false)).unwrap();
+    block_on(storage.reorder_notes(vec![b.clone(), a.clone()], NoteOrder::Manual)).unwrap();
     assert_eq!(
         titles(&storage, NoteOrder::Manual),
         ["라", "나", "다", "가"]
@@ -141,7 +142,8 @@ fn 최근_수정순에서_끌면_보이던_순서에서_끈_메모만_옮겨진�
     let b = note(&storage, "나");
     let c = note(&storage, "다");
     // 직접 정한 순서는 가, 나, 다이고, 최근 수정순은 나, 가, 다이다.
-    block_on(storage.reorder_notes(vec![a.clone(), b.clone(), c.clone()], false)).unwrap();
+    block_on(storage.reorder_notes(vec![a.clone(), b.clone(), c.clone()], NoteOrder::Manual))
+        .unwrap();
     let storage = edit_db(
         storage,
         &path,
@@ -154,8 +156,59 @@ fn 최근_수정순에서_끌면_보이던_순서에서_끈_메모만_옮겨진�
     assert_eq!(titles(&storage, NoteOrder::Updated), ["나", "가", "다"]);
 
     // 최근 수정순 목록에서 다를 맨 위로 끌었다.
-    block_on(storage.reorder_notes(vec![c, b, a], true)).unwrap();
+    block_on(storage.reorder_notes(vec![c, b, a], NoteOrder::Updated)).unwrap();
     assert_eq!(titles(&storage, NoteOrder::Manual), ["다", "나", "가"]);
+    storage.shutdown();
+}
+
+#[test]
+fn 만든_날짜순과_제목순으로_조회한다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = note(&storage, "banana");
+    let b = note(&storage, "Apple");
+    let c = note(&storage, "");
+    let d = note(&storage, "가나다");
+    let storage = edit_db(
+        storage,
+        &path,
+        &format!(
+            "UPDATE notes SET created_at = '2026-01-01T00:00:00.000Z', updated_at = '2026-02-04T00:00:00.000Z' WHERE id = '{a}';
+             UPDATE notes SET created_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-02-03T00:00:00.000Z' WHERE id = '{b}';
+             UPDATE notes SET created_at = '2026-01-03T00:00:00.000Z', updated_at = '2026-02-02T00:00:00.000Z' WHERE id = '{c}';
+             UPDATE notes SET created_at = '2026-01-04T00:00:00.000Z', updated_at = '2026-02-01T00:00:00.000Z' WHERE id = '{d}';"
+        ),
+    );
+    assert_eq!(
+        titles(&storage, NoteOrder::Updated),
+        ["banana", "Apple", "", "가나다"]
+    );
+    assert_eq!(
+        titles(&storage, NoteOrder::Created),
+        ["가나다", "", "Apple", "banana"]
+    );
+    // 영문은 대소문자를 가리지 않고, 제목이 없는 메모는 맨 뒤에 온다.
+    assert_eq!(
+        titles(&storage, NoteOrder::Title),
+        ["Apple", "banana", "가나다", ""]
+    );
+    storage.shutdown();
+}
+
+#[test]
+fn 제목순에서_끌면_보이던_순서에서_끈_메모만_옮겨진다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let c = note(&storage, "다");
+    let a = note(&storage, "가");
+    let b = note(&storage, "나");
+    assert_eq!(titles(&storage, NoteOrder::Title), ["가", "나", "다"]);
+
+    // 제목순 목록에서 다를 맨 위로 끌었다.
+    block_on(storage.reorder_notes(vec![c, a, b], NoteOrder::Title)).unwrap();
+    assert_eq!(titles(&storage, NoteOrder::Manual), ["다", "가", "나"]);
+    // 제목순으로 보는 목록은 그대로다.
+    assert_eq!(titles(&storage, NoteOrder::Title), ["가", "나", "다"]);
     storage.shutdown();
 }
 
@@ -168,13 +221,15 @@ fn 올바르지_않은_순서는_거부하고_아무것도_바꾸지_않는다()
     let c = note(&storage, "다");
     let order = titles(&storage, NoteOrder::Manual);
 
-    let missing = block_on(storage.reorder_notes(vec![a.clone(), "없는-메모".into()], false));
+    let missing =
+        block_on(storage.reorder_notes(vec![a.clone(), "없는-메모".into()], NoteOrder::Manual));
     assert!(matches!(missing, Err(StorageError::NotFound)));
-    let twice = block_on(storage.reorder_notes(vec![a.clone(), b.clone(), a.clone()], false));
+    let twice =
+        block_on(storage.reorder_notes(vec![a.clone(), b.clone(), a.clone()], NoteOrder::Manual));
     assert!(twice.is_err());
     // 지운 메모는 순서를 바꾸지 않는다. 최근 수정순에서 끌었더라도 번호를 다시 매긴 것까지 되돌린다.
     block_on(storage.delete_notes(vec![c.clone()], Vec::new())).unwrap();
-    let deleted = block_on(storage.reorder_notes(vec![c.clone(), a.clone()], true));
+    let deleted = block_on(storage.reorder_notes(vec![c.clone(), a.clone()], NoteOrder::Updated));
     assert!(matches!(deleted, Err(StorageError::NotFound)));
     block_on(storage.restore_notes(vec![c])).unwrap();
 
@@ -191,7 +246,7 @@ fn 번호가_같은_메모도_끌어서_순서를_정할_수_있다() {
     let c = note(&storage, "다");
     let storage = edit_db(storage, &path, "UPDATE notes SET position = 0;");
 
-    block_on(storage.reorder_notes(vec![b, c, a], false)).unwrap();
+    block_on(storage.reorder_notes(vec![b, c, a], NoteOrder::Manual)).unwrap();
     assert_eq!(titles(&storage, NoteOrder::Manual), ["나", "다", "가"]);
     storage.shutdown();
 }
