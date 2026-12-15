@@ -1,0 +1,252 @@
+//! 설정, 자동 시작, 앱 정보, 작업 표시줄과 바로가기 아이콘 명령이다.
+
+use std::path::Path;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::autostart;
+use crate::shortcut;
+use crate::storage::{Storage, StorageError};
+use crate::taskbar::{self, TaskbarPolicy};
+
+use super::{
+    CALENDAR_WINDOW, CALENDAR_WINDOW_ID, NOTE_WINDOW_PREFIX, SENECA_WINDOW, SENECA_WINDOW_ID,
+    TASKBAR_POLICY_CHANGED, window_error,
+};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    version: String,
+    backup_dir: String,
+    /// 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다.
+    autostart_managed: bool,
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle, storage: State<'_, Storage>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        backup_dir: storage.backup_dir().display().to_string(),
+        autostart_managed: autostart::target().1,
+    }
+}
+
+/// Windows를 켤 때 앱을 자동으로 실행할지 여부다.
+#[tauri::command]
+pub async fn get_autostart(storage: State<'_, Storage>) -> Result<bool, StorageError> {
+    Ok(autostart_enabled(&storage))
+}
+
+#[tauri::command]
+pub async fn set_autostart(storage: State<'_, Storage>, enabled: bool) -> Result<(), StorageError> {
+    storage
+        .set_setting(
+            autostart::SETTING_KEY.into(),
+            if enabled { "1" } else { "0" }.into(),
+        )
+        .await?;
+    autostart::apply(enabled).map_err(StorageError::Other)
+}
+
+/// 설정에 저장된 자동 시작 여부다. 값이 없으면 켜진 것으로 본다.
+pub fn autostart_enabled(storage: &Storage) -> bool {
+    !matches!(
+        storage
+            .get_setting(autostart::SETTING_KEY)
+            .ok()
+            .flatten()
+            .as_deref(),
+        Some("0")
+    )
+}
+
+/// 설정 값을 조회한다. 저장된 값이 없으면 `null`을 반환한다.
+#[tauri::command]
+pub async fn get_setting(
+    storage: State<'_, Storage>,
+    key: String,
+) -> Result<Option<String>, StorageError> {
+    storage.get_setting(&key)
+}
+
+#[tauri::command]
+pub async fn set_setting(
+    storage: State<'_, Storage>,
+    key: String,
+    value: String,
+) -> Result<(), StorageError> {
+    storage.set_setting(key, value).await
+}
+
+/// 작업 표시줄 설정을 반환한다.
+#[tauri::command]
+pub fn get_taskbar_policy(storage: State<'_, Storage>) -> TaskbarPolicy {
+    TaskbarPolicy::load(&storage)
+}
+
+/// 작업 표시줄 설정을 저장하고 열려 있는 위젯 창에 바로 적용한다. 창마다 아이콘을 다시 그리도록 알린다.
+#[tauri::command]
+pub async fn set_taskbar_policy(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    policy: TaskbarPolicy,
+) -> Result<(), StorageError> {
+    let value =
+        serde_json::to_string(&policy).map_err(|error| StorageError::Other(error.to_string()))?;
+    let before = TaskbarPolicy::load(&storage);
+    storage
+        .set_setting(taskbar::SETTING_KEY.to_owned(), value)
+        .await?;
+    for (label, window) in app.webview_windows() {
+        if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
+            taskbar::reapply(&window, before, policy, taskbar::NOTE_KIND, note_id);
+        } else if label == CALENDAR_WINDOW {
+            taskbar::reapply(
+                &window,
+                before,
+                policy,
+                taskbar::CALENDAR_KIND,
+                CALENDAR_WINDOW_ID,
+            );
+        } else if label == SENECA_WINDOW {
+            taskbar::reapply(
+                &window,
+                before,
+                policy,
+                taskbar::SENECA_KIND,
+                SENECA_WINDOW_ID,
+            );
+        }
+    }
+    let _ = app.emit(TASKBAR_POLICY_CHANGED, policy);
+    Ok(())
+}
+
+/// 호출한 창의 큰 아이콘(작업 표시줄, 창 전환 화면)을 바꾼다. 그림은 화면이 테마 색으로 그려 넘긴다.
+#[tauri::command]
+pub fn set_taskbar_icon(
+    app: AppHandle,
+    window: tauri::Window,
+    webview: tauri::Webview,
+    icon: tauri::image::JsImage,
+) -> Result<(), StorageError> {
+    let resources = webview.resources_table();
+    let image = icon.into_img(&resources).map_err(window_error)?;
+    taskbar::set_icon(&app, &window, image.rgba(), image.width(), image.height())
+        .map_err(StorageError::Other)
+}
+
+/// 아이콘을 바꿀 바로가기의 종류다.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShortcutKind {
+    Main,
+    Calendar,
+    Seneca,
+    /// 새 메모 바로가기다.
+    Note,
+}
+
+/// 바로가기 한 종류에 쓸 크기별 아이콘이다. `images`가 없으면 기본 아이콘으로 되돌린다.
+#[derive(serde::Deserialize)]
+pub struct ShortcutIcon {
+    kind: ShortcutKind,
+    images: Option<Vec<tauri::image::JsImage>>,
+}
+
+/// 받은 그림을 정사각형 아이콘 그림으로 바꾼다.
+fn shortcut_images(
+    resources: &tauri::ResourceTable,
+    icons: Option<Vec<tauri::image::JsImage>>,
+) -> Result<Option<Vec<shortcut::IconImage>>, StorageError> {
+    let Some(icons) = icons else {
+        return Ok(None);
+    };
+    let mut images = Vec::with_capacity(icons.len());
+    for icon in icons {
+        let image = icon.into_img(resources).map_err(window_error)?;
+        if image.width() != image.height() {
+            return Err(StorageError::Other("아이콘은 정사각형이어야 해요.".into()));
+        }
+        images.push(shortcut::IconImage {
+            size: image.width(),
+            rgba: image.rgba().to_vec(),
+        });
+    }
+    Ok(Some(images))
+}
+
+/// 시작 메뉴와 바탕화면의 앱·위젯·새 메모 바로가기 아이콘을 바꾼다. `icons`에 있는 종류만 다루고, 그림이 없는
+/// 종류는 기본 아이콘으로 되돌린다. 기본 아이콘은 메인 앱이 실행 파일의 아이콘, 위젯과 새 메모가 설치 폴더의
+/// `icons/widget-종류.ico`다. 설치한 앱의 창 단추와 작업 표시줄에 고정한 단추는 이 바로가기의 아이콘을 쓴다.
+/// 창마다 자기 종류만 넘긴다. 위젯은 위젯에 정한 색으로, 메모 창은 메모의 색으로 그린다.
+#[tauri::command]
+pub async fn set_app_shortcut_icon(
+    app: AppHandle,
+    webview: tauri::Webview,
+    storage: State<'_, Storage>,
+    icons: Vec<ShortcutIcon>,
+) -> Result<(), StorageError> {
+    // 설치 파일이 바로가기에 적는 경로와 같게 긴 경로 접두어를 뗀다
+    let resource_icons = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| taskbar::plain_path(&dir).join("icons"));
+    let widget = |kind: &str, arguments: String, images| shortcut::Target {
+        arguments,
+        default_icon: resource_icons
+            .as_ref()
+            .map(|dir| dir.join(format!("widget-{kind}.ico")))
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        images,
+    };
+    let targets = {
+        let resources = webview.resources_table();
+        let mut targets = Vec::with_capacity(icons.len());
+        for icon in icons {
+            let images = shortcut_images(&resources, icon.images)?;
+            targets.push(match icon.kind {
+                ShortcutKind::Main => shortcut::Target {
+                    arguments: String::new(),
+                    default_icon: String::new(),
+                    images,
+                },
+                ShortcutKind::Calendar => widget(
+                    taskbar::CALENDAR_KIND,
+                    format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::CALENDAR_KIND),
+                    images,
+                ),
+                ShortcutKind::Seneca => widget(
+                    taskbar::SENECA_KIND,
+                    format!("{}{}", taskbar::WIDGET_ARG_PREFIX, taskbar::SENECA_KIND),
+                    images,
+                ),
+                ShortcutKind::Note => {
+                    widget(taskbar::NOTE_KIND, taskbar::NEW_NOTE_ARG.to_owned(), images)
+                }
+            });
+        }
+        targets
+    };
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let data_dir = storage
+        .backup_dir()
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| StorageError::Other("데이터 폴더를 찾지 못했어요.".into()))?;
+    let exe = std::env::current_exe().map_err(|error| StorageError::Other(error.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        shortcut::apply(&data_dir, &exe, &targets, &shortcut::link_dirs())
+    })
+    .await
+    .map_err(|error| StorageError::Other(error.to_string()))?
+    .map(|_| ())
+    .map_err(StorageError::Other)
+}
