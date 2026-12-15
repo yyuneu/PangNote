@@ -47,7 +47,7 @@
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
   import { popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
-  import { setIconPolicy } from "../theme/icons";
+  import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { dayLabel, monthGrid, shortDayLabel, yearMonthOf } from "../ui/calendar";
   import { dragRegion } from "../ui/dragRegion";
@@ -183,6 +183,12 @@
     clearTimeout(appearanceTimer);
     if (!ready || json === saved) return;
     appearanceTimer = setTimeout(() => void persist(json), APPEARANCE_SAVE_DELAY);
+  });
+
+  // 위젯에 정한 색이 바뀌면 창과 바로가기의 아이콘을 다시 그린다. 저장된 모양을 읽은 뒤부터다.
+  $effect(() => {
+    const colors = $state.snapshot(appearance.colors);
+    if (ready) setWidgetIconColors(colors, currentTheme());
   });
 
   async function persist(json: string): Promise<void> {
@@ -360,6 +366,8 @@
       }),
     ]).then(() => {
       ready = true;
+      // 저장된 색을 읽었으므로 아이콘을 위젯의 색으로 그린다.
+      if (!disposed) setWidgetIconColors($state.snapshot(appearance.colors), currentTheme());
       // 기본형으로 바꿔 시작했으면 그 종류를 저장한다. 다음 실행 때 창의 크기와 종류가 어긋나지 않는다.
       if (fresh) void flushAppearance();
     });

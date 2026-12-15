@@ -47,7 +47,7 @@
   } from "../ipc/notes";
   import { fadeIn, fadeSoft, popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
-  import { setIconPolicy } from "../theme/icons";
+  import { setIconPolicy, setNoteWindowsOpen } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
@@ -140,6 +140,11 @@
   let loadFailed = $state(false);
   /** 독립 창에서 편집 중인 메모다. 같은 메모를 두 창에서 동시에 편집하지 않는다. */
   let detached = $state<string[]>([]);
+  // 메모 창이 모두 닫히면 새 메모 바로가기의 아이콘을 이 창이 되돌린다. 열려 있는 동안에는 메모 창이 맡는다.
+  $effect(() => {
+    const open = detached.length > 0;
+    if (ready) void setNoteWindowsOpen(open, currentTheme()).catch(() => {});
+  });
   let error = $state<string | null>(null);
   let noteEditor = $state<NoteEditor | null>(null);
   /** 메모 전환이나 삭제가 진행 중이면 같은 동작을 다시 시작하지 않는다. */

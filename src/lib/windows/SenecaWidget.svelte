@@ -87,7 +87,7 @@
     type PaperPick,
   } from "../seneca/state";
   import { resolveAppShortcut } from "../shortcuts";
-  import { setIconPolicy } from "../theme/icons";
+  import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { dragRegion } from "../ui/dragRegion";
@@ -290,6 +290,12 @@
     clearTimeout(appearanceTimer);
     if (!ready || json === savedAppearance) return;
     appearanceTimer = setTimeout(() => void persistAppearance(json), SAVE_DELAY);
+  });
+
+  // 계산기에 정한 색이 바뀌면 창과 바로가기의 아이콘을 다시 그린다. 저장된 모양을 읽은 뒤부터다.
+  $effect(() => {
+    const colors = appearance.colors;
+    if (ready) setWidgetIconColors(colors, currentTheme());
   });
 
   /** 보이는 오류가 입력이나 모양을 저장하다 난 것인지다. 다음 저장이 되면 그 오류를 지운다. */
@@ -597,6 +603,8 @@
       }),
     ]).then(() => {
       ready = true;
+      // 저장된 색을 읽었으므로 아이콘을 계산기의 색으로 그린다.
+      if (!disposed) setWidgetIconColors(appearance.colors, currentTheme());
     });
 
     keep(appWindow.onMoved(scheduleGeometrySave));

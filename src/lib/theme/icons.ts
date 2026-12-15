@@ -7,12 +7,26 @@
  *
  * 작업 표시줄은 작은 아이콘이 바뀔 때 단추의 그림을 다시 읽는다. 큰 아이콘만 바꾸면 단추에 이전 그림이 남는다.
  * 그래서 큰 아이콘을 먼저 바꾸고, 큰 아이콘이 바뀌었으면 작은 아이콘을 같은 그림이어도 다시 넘긴다.
+ *
+ * 창마다 색의 기준이 다르다. 메모 관리 창은 앱 테마, 메모 창은 메모의 색, 위젯은 위젯에 정한 색(없으면 앱 테마)이다.
+ * 설치한 앱의 단추는 바로가기의 아이콘을 쓰므로 바로가기도 같은 기준으로 바꾼다. 메모 관리 창은 닫혀 있을 수 있으므로
+ * 창마다 자기 종류의 바로가기를 맡고, 메모 관리 창은 창이 없는 종류까지 맡는다.
  */
 import { Image } from "@tauri-apps/api/image";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { setAppShortcutIcon, setTaskbarIcon, type NoteColor, type TaskbarPolicy } from "../ipc/notes";
+import { parseAppearance, WIDGET_KEY } from "../calendar/widgetAppearance";
+import {
+  getSetting,
+  setAppShortcutIcon,
+  setTaskbarIcon,
+  type NoteColor,
+  type ShortcutIcon,
+  type ShortcutKind,
+  type TaskbarPolicy,
+} from "../ipc/notes";
+import { parseSenecaAppearance, SENECA_WIDGET_KEY } from "../seneca/appearance";
 import {
   ART_SIZE,
   artKey,
@@ -20,15 +34,17 @@ import {
   calendarTaskbarArt,
   iconTheme,
   mainArt,
-  noteKindArt,
   noteOwnArt,
+  noteShortcutArt,
   noteTaskbarArt,
   senecaArt,
   senecaTaskbarArt,
   trayArt,
+  widgetIconTheme,
   type IconLayer,
+  type WidgetColors,
 } from "./iconArt";
-import { APP_DEFAULT, appTokens, type ThemeSettings } from "./theme";
+import { APP_DEFAULT, appTokens, type ThemeColors, type ThemeSettings } from "./theme";
 
 /** 배율 100%에서 작은 아이콘의 한 변이다. */
 const SMALL_SIZE = 16;
@@ -110,21 +126,21 @@ async function applyWindow(
 /** 바로가기 아이콘 파일에 넣는 크기다. Windows가 배율과 보기 방식에 맞는 크기를 골라 쓴다. */
 const SHORTCUT_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 
-/** 바로가기마다 쓸 그림이다. `null`이면 기본 아이콘을 쓴다. */
+/** 바로가기 한 종류에 쓸 그림이다. `layers`가 `null`이면 기본 아이콘을 쓴다. */
 interface ShortcutArt {
-  main: IconLayer[] | null;
-  calendar: IconLayer[] | null;
-  seneca: IconLayer[] | null;
-  note: IconLayer[] | null;
+  kind: ShortcutKind;
+  layers: IconLayer[] | null;
 }
 
 /**
  * 시작 메뉴와 바탕화면의 앱·위젯·새 메모 바로가기 아이콘을 바꾼다. 설치한 앱은 창 단추와 고정한 단추에 창의 아이콘이 아닌
- * 같은 앱 사용자 모델 ID를 가진 바로가기의 아이콘을 쓴다.
+ * 같은 앱 사용자 모델 ID를 가진 바로가기의 아이콘을 쓴다. 이 창이 마지막으로 넘긴 그림과 같은 종류는 넘기지 않는다.
  */
-async function applyShortcut(art: ShortcutArt): Promise<void> {
-  const key = JSON.stringify(art);
-  if (applied.get("shortcut") === key) return;
+async function applyShortcut(art: ShortcutArt[]): Promise<void> {
+  const changed = art
+    .map((item) => ({ ...item, slot: `shortcut:${item.kind}`, key: JSON.stringify(item.layers) }))
+    .filter((item) => applied.get(item.slot) !== item.key);
+  if (changed.length === 0) return;
   const images: Image[] = [];
   const draw = async (layers: IconLayer[] | null): Promise<number[] | null> => {
     if (!layers) return null;
@@ -138,13 +154,10 @@ async function applyShortcut(art: ShortcutArt): Promise<void> {
     return rids;
   };
   try {
-    await setAppShortcutIcon({
-      main: await draw(art.main),
-      calendar: await draw(art.calendar),
-      seneca: await draw(art.seneca),
-      note: await draw(art.note),
-    });
-    applied.set("shortcut", key);
+    const icons: ShortcutIcon[] = [];
+    for (const item of changed) icons.push({ kind: item.kind, images: await draw(item.layers) });
+    await setAppShortcutIcon(icons);
+    for (const item of changed) applied.set(item.slot, item.key);
   } finally {
     // 받은 쪽이 픽셀을 복사해 가므로 넘긴 그림은 남겨 두지 않는다.
     await Promise.all(images.map((image) => image.close().catch(() => {})));
@@ -159,6 +172,17 @@ const CALENDAR_WINDOW = "calendar";
 const SENECA_WINDOW = "seneca";
 /** 작업 표시줄 설정이다. 창마다 읽어서 알려 준다. 모르면 테마와 메모 색에 맞춘 창 자신의 아이콘을 쓴다. */
 let policy: TaskbarPolicy | null = null;
+/** 위젯에 따로 정한 색이다. 위젯 창이 알린다. 아직 모르면 `undefined`이고 그동안에는 앱 테마로 그리며 바로가기를 건드리지 않는다. */
+let widgetColors: ThemeColors | null | undefined;
+/** 위젯의 색이 잇달아 바뀔 때 마지막 색으로 한 번만 그리기까지의 시간이다. 단위는 밀리초다. */
+const WIDGET_COLOR_DELAY = 400;
+let widgetTimer: ReturnType<typeof setTimeout> | undefined;
+/** 메모 창이 하나라도 열려 있는지다. 메모 관리 창이 알린다. 아직 모르면 `null`이다. */
+let noteWindowsOpen: boolean | null = null;
+/** 이 메모 창이 새 메모 바로가기의 아이콘을 맡는지다. 열려 있는 메모 창 가운데 하나만 맡는다. */
+let noteShortcutOwner = false;
+/** 새 메모 바로가기의 아이콘을 넘긴 기록의 자리다. */
+const NOTE_SHORTCUT_SLOT = "shortcut:note";
 /** 마지막으로 그린 테마다. 화면 배율이 바뀌면 이 테마로 다시 그린다. */
 let lastSettings: ThemeSettings | null = null;
 let watchingScale = false;
@@ -187,6 +211,65 @@ function watchScale(): void {
 export async function setStickyIconColor(color: NoteColor, settings: ThemeSettings): Promise<void> {
   stickyColor = color;
   await applyThemeIcons(settings);
+}
+
+/**
+ * 위젯 창이 위젯에 정한 색을 알린다. 정하지 않았으면 `null`이다. 처음에는 바로 그린다.
+ * 그 뒤에는 색을 고르는 동안 잇달아 바뀌므로 멈춘 뒤에 한 번 그린다. 그릴 때마다 바로가기 파일을 고치기 때문이다.
+ */
+export function setWidgetIconColors(colors: ThemeColors | null, settings: ThemeSettings): void {
+  const first = widgetColors === undefined;
+  widgetColors = colors;
+  clearTimeout(widgetTimer);
+  const draw = (): void => void applyThemeIcons(lastSettings ?? settings).catch(() => {});
+  if (first) draw();
+  else widgetTimer = setTimeout(draw, WIDGET_COLOR_DELAY);
+}
+
+/**
+ * 메모 관리 창이 메모 창이 열려 있는지를 알린다. 열려 있으면 그 가운데 한 창이 새 메모 바로가기를 메모 색으로 그리고,
+ * 모두 닫히면 메모 관리 창이 메모 창이라는 종류의 아이콘으로 되돌린다.
+ */
+export async function setNoteWindowsOpen(open: boolean, settings: ThemeSettings): Promise<void> {
+  if (noteWindowsOpen === open) return;
+  noteWindowsOpen = open;
+  // 그동안 메모 창이 바로가기를 바꿨을 수 있으므로 이 창이 전에 넘긴 그림과 같아도 다시 넘긴다.
+  applied.delete(NOTE_SHORTCUT_SLOT);
+  await applyThemeIcons(settings);
+}
+
+/** 메모 창이 새 메모 바로가기의 아이콘을 맡는지를 알린다. 맡는 창이 바뀔 때마다 다시 부른다. */
+export async function setNoteShortcutOwner(owner: boolean, settings: ThemeSettings): Promise<void> {
+  if (noteShortcutOwner === owner) return;
+  noteShortcutOwner = owner;
+  // 그동안 다른 창이 바로가기를 바꿨을 수 있으므로 이 창이 전에 넘긴 그림과 같아도 다시 넘긴다.
+  applied.delete(NOTE_SHORTCUT_SLOT);
+  await applyThemeIcons(settings);
+}
+
+/** 위젯마다 따로 정한 색을 설정에서 읽는다. 위젯 창이 열려 있지 않아도 그 위젯의 아이콘을 그릴 수 있다. */
+export async function loadWidgetColors(): Promise<WidgetColors> {
+  const [calendar, seneca] = await Promise.all([getSetting(WIDGET_KEY), getSetting(SENECA_WIDGET_KEY)]);
+  return { calendar: parseAppearance(calendar).colors, seneca: parseSenecaAppearance(seneca).colors };
+}
+
+/** 메모 관리 창이 맡는 바로가기의 그림이다. 메인 앱과 두 위젯, 그리고 메모 창이 없을 때의 새 메모다. */
+async function mainShortcuts(
+  policy: TaskbarPolicy,
+  settings: ThemeSettings,
+  main: IconLayer[],
+): Promise<ShortcutArt[]> {
+  const art: ShortcutArt[] = [{ kind: "main", layers: iconTheme(policy, settings).app ? main : null }];
+  if (noteWindowsOpen === false) art.push({ kind: "note", layers: noteShortcutArt(policy, settings, null) });
+  // 위젯의 색을 읽지 못하면 위젯의 바로가기는 그대로 둔다.
+  const widgets = await loadWidgetColors().catch(() => null);
+  if (widgets) {
+    const calendar = widgetIconTheme(policy, settings, widgets.calendar);
+    const seneca = widgetIconTheme(policy, settings, widgets.seneca);
+    art.push({ kind: "calendar", layers: calendar.app ? calendarArt(calendar) : null });
+    art.push({ kind: "seneca", layers: seneca.app ? senecaArt(seneca) : null });
+  }
+  return art;
 }
 
 /** 창이 작업 표시줄 설정을 알린다. 설정이 바뀌면 다시 부른다. */
@@ -230,34 +313,38 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
   const small = Math.min(MAX_SIZE, Math.max(SMALL_SIZE, Math.round(SMALL_SIZE * scale)));
   const big = Math.min(MAX_SIZE, Math.round(BIG_SIZE * scale) * BIG_OVERSAMPLE);
   const label = getCurrentWindow().label;
-
-  // 앱 테마와 아이콘을 연동하지 않으면 원래 색의 테마로 그린다.
-  const theme = iconTheme(policy, settings);
+  // 그리는 동안 다른 창의 알림으로 값이 바뀔 수 있다. 처음에 읽은 값으로 창과 바로가기를 같은 그림으로 맞춘다.
+  const known = policy;
+  const own = widgetColors;
+  const color = stickyColor;
+  const owner = noteShortcutOwner;
 
   if (label === "main") {
+    // 앱 테마와 아이콘을 연동하지 않으면 원래 색의 테마로 그린다.
+    const theme = iconTheme(known, settings);
     const art = mainArt(theme);
     await applyWindow(art, small, art, big);
     const tray = await TrayIcon.getById("main");
     const trayColor = theme.app ? appTokens(theme.app)["--pn-accent"] : APP_DEFAULT.accent;
     if (tray) await apply("tray", trayArt(trayColor), big, (image) => tray.setIcon(image));
     // 설정을 읽기 전에는 연동 여부를 모르므로 바로가기를 건드리지 않는다.
-    if (policy) {
-      await applyShortcut(
-        theme.app
-          ? { main: art, calendar: calendarArt(theme), seneca: senecaArt(theme), note: noteKindArt(theme) }
-          : { main: null, calendar: null, seneca: null, note: null },
-      ).catch(() => {});
+    if (known) await applyShortcut(await mainShortcuts(known, settings, art)).catch(() => {});
+  } else if (label === CALENDAR_WINDOW || label === SENECA_WINDOW) {
+    const calendar = label === CALENDAR_WINDOW;
+    const colors = own ?? null;
+    const theme = widgetIconTheme(known, settings, colors);
+    const art = calendar ? calendarArt(theme) : senecaArt(theme);
+    const taskbar = calendar ? calendarTaskbarArt(known, settings, colors) : senecaTaskbarArt(known, settings, colors);
+    await applyWindow(art, small, taskbar, big);
+    // 위젯의 색을 읽기 전에 그린 그림은 앱 테마의 것이므로 바로가기에는 쓰지 않는다.
+    if (known && own !== undefined) {
+      const kind: ShortcutKind = calendar ? "calendar" : "seneca";
+      await applyShortcut([{ kind, layers: theme.app ? art : null }]).catch(() => {});
     }
-  } else if (label === CALENDAR_WINDOW) {
-    await applyWindow(calendarArt(theme), small, calendarTaskbarArt(policy, settings), big);
-  } else if (label === SENECA_WINDOW) {
-    await applyWindow(senecaArt(theme), small, senecaTaskbarArt(policy, settings), big);
-  } else if (stickyColor) {
-    await applyWindow(
-      noteOwnArt(policy, settings, stickyColor),
-      small,
-      noteTaskbarArt(policy, settings, stickyColor),
-      big,
-    );
+  } else if (color) {
+    await applyWindow(noteOwnArt(known, settings, color), small, noteTaskbarArt(known, settings, color), big);
+    if (known && owner) {
+      await applyShortcut([{ kind: "note", layers: noteShortcutArt(known, settings, color) }]).catch(() => {});
+    }
   }
 }
