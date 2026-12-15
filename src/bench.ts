@@ -100,6 +100,8 @@ async function measure(paragraphCount: number): Promise<Record<string, number>> 
 const FRAME_WINDOW = 900;
 /** 날짜 선택기를 여닫는 횟수다. 첫 회는 코드와 글꼴이 준비되지 않은 상태다. */
 const PICKER_ROUNDS = 3;
+/** 힙의 크기를 기록하기 전에 기다리는 시간이다. 단위는 밀리초다. 창이 첫 내용을 그리고 한가해진 뒤다. */
+const HEAP_DELAY = 6000;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -130,7 +132,8 @@ async function frames(action: () => void): Promise<{ syncMs: number; maxMs: numb
 }
 
 /**
- * 50 ms를 넘긴 프레임을 모은다. 창이 뜬 때부터의 기록을 포함한다. 항목은 `시작+길이[스크립트=실행 시간/강제 레이아웃 시간]`이다.
+ * 50 ms를 넘긴 프레임을 모은다. 창이 뜬 때부터의 기록을 포함한다.
+ * 항목은 `시작+길이(r그리기 시작,s스타일·배치 시작)[스크립트=실행 시간/강제 레이아웃 시간]`이다.
  * 스크립트가 없는 긴 프레임은 그리기이거나, 화면 프로세스를 함께 쓰는 다른 창의 작업이다.
  */
 function watchLongFrames(): string[] {
@@ -138,6 +141,8 @@ function watchLongFrames(): string[] {
   const observer = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
       const frame = entry as PerformanceEntry & {
+        renderStart: number;
+        styleAndLayoutStart: number;
         scripts?: { invoker: string; sourceFunctionName: string; duration: number; forcedStyleAndLayoutDuration: number }[];
       };
       const scripts = (frame.scripts ?? [])
@@ -146,7 +151,11 @@ function watchLongFrames(): string[] {
             `${script.invoker}|${script.sourceFunctionName}=${round(script.duration)}/${round(script.forcedStyleAndLayoutDuration)}`,
         )
         .join(",");
-      longFrames.push(`${round(frame.startTime)}+${round(frame.duration)}[${scripts}]`);
+      // 그리기를 시작한 때와 스타일·배치를 시작한 때를 프레임의 시작부터 센다. 0이면 그 단계가 없었다.
+      const phase = (at: number): number => (at > 0 ? round(at - frame.startTime) : 0);
+      longFrames.push(
+        `${round(frame.startTime)}+${round(frame.duration)}(r${phase(frame.renderStart)},s${phase(frame.styleAndLayoutStart)})[${scripts}]`,
+      );
     }
   });
   try {
@@ -193,7 +202,20 @@ async function measurePicker(delay: number): Promise<void> {
   await invoke("bench_report", { text: "PICKER DONE" });
 }
 
+/** 창이 자리 잡은 뒤 이 창이 쓰는 JS 힙의 크기를 기록한다. 창들이 화면 프로세스를 함께 쓰면 힙도 함께 쓴다. */
+async function reportHeap(): Promise<void> {
+  await wait(HEAP_DELAY);
+  const memory = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
+  if (!memory) return;
+  const megabytes = (bytes: number): number => round(bytes / 1024 / 1024);
+  const kind = new URLSearchParams(window.location.search).has("note") ? "note" : "main";
+  await invoke("bench_report", {
+    text: `HEAP ${kind} used=${megabytes(memory.usedJSHeapSize)} total=${megabytes(memory.totalJSHeapSize)}`,
+  });
+}
+
 export async function runBenchIfRequested(): Promise<void> {
+  void reportHeap();
   const config = await invoke<{ save: boolean; pickerDelay: number | null }>("bench_config");
   if (new URLSearchParams(window.location.search).has("note")) {
     if (config.pickerDelay !== null) await measurePicker(config.pickerDelay);

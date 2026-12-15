@@ -9,6 +9,7 @@
 //!   값은 창이 뜬 뒤 측정을 시작하기까지 기다리는 밀리초다. 작게 주면 창이 막 떴을 때의 상태를 잰다
 //! - `PANGNOTE_BENCH_WINDOWS`: 열어 둘 독립 메모 창의 개수
 //! - `PANGNOTE_BENCH_CYCLES`: 값이 있으면 창을 열고 닫는 과정을 그 횟수만큼 반복한다
+//! - `PANGNOTE_BENCH_BROWSER_ARGS`: WebView에 덧붙일 브라우저 인자. 인자별 메모리 사용량을 비교할 때 쓴다
 
 use std::io::Write;
 use std::time::Duration;
@@ -27,6 +28,7 @@ const SAVE_ENV: &str = "PANGNOTE_BENCH_SAVE";
 const PICKER_ENV: &str = "PANGNOTE_BENCH_PICKER";
 const WINDOWS_ENV: &str = "PANGNOTE_BENCH_WINDOWS";
 const CYCLES_ENV: &str = "PANGNOTE_BENCH_CYCLES";
+pub const BROWSER_ARGS_ENV: &str = "PANGNOTE_BENCH_BROWSER_ARGS";
 
 /// 날짜 선택기를 측정하기 전에 기다리는 기본 시간이다. 단위는 밀리초다. 편집기와 다른 창이 자리 잡은 뒤다.
 const DEFAULT_PICKER_DELAY: u64 = 3000;

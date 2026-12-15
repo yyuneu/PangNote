@@ -68,8 +68,21 @@ const BROWSER_KEYS: bool = cfg!(debug_assertions);
 /// 모든 창의 화면이 함께 멈춘다. 저장은 Rust 쪽에서 하므로 이미 보낸 저장은 잃지 않는다.
 ///
 /// WebView2는 같은 데이터 폴더의 창이 모두 같은 인자를 써야 만들어진다. 창을 더하면 이 값을 그대로 쓴다.
+///
+/// GPU 쪽 인자는 쓰지 않는다. 2026-12-15 측정에서 `--disable-gpu-rasterization`은 커밋 크기를 약 45 MB 줄였으나
+/// 작업 관리자에 보이는 메모리(전용 작업 집합)는 그대로였다. `--enable-low-end-device-mode`,
+/// `--force-gpu-mem-available-mb`, `--num-raster-threads`도 전용 작업 집합을 줄이지 못했다.
 const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
+
+/// 창을 만들 때 넘기는 브라우저 인자다. 측정용 빌드에서는 환경 변수로 받은 인자를 덧붙여 인자별 영향을 비교한다.
+fn browser_args() -> String {
+    #[cfg(feature = "bench")]
+    if let Ok(extra) = std::env::var(crate::bench::BROWSER_ARGS_ENV) {
+        return format!("{BROWSER_ARGS} {extra}");
+    }
+    BROWSER_ARGS.to_string()
+}
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
 const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 const CALENDAR_WINDOW_SIZE: (f64, f64) = (540.0, 300.0);
@@ -1235,7 +1248,7 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     // 설정에서 숨긴 채 만든다. 화면이 첫 내용을 그린 뒤 보이게 한다.
     let mut config = config.clone();
     config.browser_accelerator_keys = BROWSER_KEYS;
-    config.additional_browser_args = Some(BROWSER_ARGS.to_string());
+    config.additional_browser_args = Some(browser_args());
     let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
     reveal_later(window);
     Ok(())
@@ -1270,7 +1283,7 @@ pub fn open_note_window_for(
         .visible(false)
         .background_color(note_background(color))
         .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(&browser_args())
         .build()?;
     // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
     taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
@@ -1354,7 +1367,7 @@ pub fn open_calendar_widget_for(
         .always_on_top(state.pinned)
         .visible(false)
         .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(&browser_args())
         .build()?;
     taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
     match start {
@@ -1397,7 +1410,7 @@ pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tau
         .always_on_top(state.pinned)
         .visible(false)
         .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(&browser_args())
         .build()?;
     taskbar::assign(&window, policy, taskbar::SENECA_KIND, SENECA_WINDOW_ID);
     place(&window, state.geometry)?;
