@@ -203,6 +203,7 @@ fn create_copy(
 /// 백업 파일의 무결성을 먼저 확인하고, 지금 내용을 복원 직전 백업으로 남긴 뒤 덮어쓴다.
 /// 지금 DB가 손상되었을 때도 되돌릴 수 있도록 복원 직전 백업은 무결성을 따지지 않는다. 그 사본을 만들지
 /// 못하면 덮어쓰지 않는다. 백업이 이전 버전의 앱에서 만들어졌을 수 있으므로 덮어쓴 뒤 마이그레이션을 적용한다.
+/// 이 앱보다 새로운 버전의 앱이 만든 백업은 되돌리지 않는다.
 pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(), StorageError> {
     if kind_of(file_name).is_none() {
         return Err(StorageError::Other("백업 파일을 찾을 수 없어요.".into()));
@@ -215,6 +216,13 @@ pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(),
     if !is_intact(&source) {
         return Err(StorageError::Other(
             "백업 파일이 손상되어 있어요. 다른 백업을 골라 주세요.".into(),
+        ));
+    }
+    // 덮어쓴 뒤에는 되돌릴 수 없으므로 덮어쓰기 전에 확인한다.
+    if db::is_newer(&source)? {
+        return Err(StorageError::Other(
+            "이 백업은 더 새로운 버전의 pangnote에서 만들어졌어요. 앱을 업데이트한 뒤에 되돌려 주세요."
+                .into(),
         ));
     }
 
@@ -260,8 +268,12 @@ pub fn list(dir: &Path) -> Result<Vec<BackupInfo>, StorageError> {
             backups.push(info(&path)?);
         }
     }
-    // 이름의 시각순이 만든 순서다
-    backups.sort_by(|a, b| b.file_name.cmp(&a.file_name));
+    // 최근에 만든 것부터 놓는다. 종류마다 이름의 앞부분이 달라 이름으로는 시각순이 되지 않는다.
+    backups.sort_by(|a, b| {
+        b.created_ms
+            .cmp(&a.created_ms)
+            .then_with(|| b.file_name.cmp(&a.file_name))
+    });
     Ok(backups)
 }
 

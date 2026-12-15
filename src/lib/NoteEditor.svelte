@@ -57,6 +57,7 @@
     autofocus = true,
     onsaved,
     onloaded,
+    onabandon,
     onclose,
     toolbarEnd,
   }: {
@@ -73,6 +74,11 @@
     onsaved?: () => void;
     /** 메모를 불러온 뒤 호출된다. */
     onloaded?: (note: Note) => void;
+    /**
+     * 지워져서 저장할 수 없는 메모를 닫는다. 메모 관리 창이 준다.
+     * 저장을 기다리면 닫을 수 없으므로 받은 쪽은 저장을 확인하지 않고 다른 메모로 옮긴다.
+     */
+    onabandon?: () => void;
     /** 창을 닫기 직전에, 변경을 모두 저장한 뒤 호출된다. */
     onclose?: () => Promise<void> | void;
     /** 도구 모음의 오른쪽 끝에 놓을 버튼이다. */
@@ -718,6 +724,10 @@
       {#if sticky}
         <div class="banner-actions">
           <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+        </div>
+      {:else if onabandon}
+        <div class="banner-actions">
+          <button type="button" class="pn-button" onclick={onabandon}>저장하지 않고 닫기</button>
         </div>
       {/if}
     </div>

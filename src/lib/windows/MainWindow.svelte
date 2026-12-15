@@ -260,7 +260,6 @@
   async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
     const filter: ListFilter = { view, order: noteOrder, folderId, query: query.trim() || null };
-    appliedQuery = filter.query ?? "";
     const [list, nextCounts, nextFolders] = await Promise.all([
       listNotes(filter, LIST_LIMIT, 0),
       countNotes(),
@@ -271,6 +270,8 @@
       ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
     if (token !== refreshToken || filter.view !== view || filter.folderId !== folderId || filter.order !== noteOrder) return;
 
+    // 읽은 뒤에 적는다. 읽지 못한 검색어를 적용한 것으로 두면 같은 검색어로 다시 찾지 않는다.
+    appliedQuery = filter.query ?? "";
     keptStale = false;
     if (extra !== null) {
       list.unshift(extra);
@@ -384,6 +385,21 @@
       if ((await getSetting(HELP_SEEN_KEY)) !== null) return;
       onhelp();
       await setSetting(HELP_SEEN_KEY, "1");
+    } catch (cause) {
+      report(cause);
+    }
+  }
+
+  /**
+   * 지워져서 저장할 수 없는 메모를 닫고 목록을 다시 읽는다.
+   * 이 메모의 저장은 끝나지 않으므로 `afterFlush`를 거치지 않는다. 거치면 다른 메모로 옮길 수 없다.
+   */
+  async function abandonCurrent(): Promise<void> {
+    if (busy) return;
+    error = null;
+    currentId = null;
+    try {
+      await refresh(false);
     } catch (cause) {
       report(cause);
     }
@@ -1117,6 +1133,7 @@
                   autofocus={!keepListFocus && !searching()}
                   onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
                   onsaved={scheduleRefresh}
+                  onabandon={() => void abandonCurrent()}
                 />
               </div>
             {/key}

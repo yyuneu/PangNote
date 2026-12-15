@@ -51,12 +51,13 @@
   async function select(id: number): Promise<void> {
     selectedId = id;
     error = null;
+    // 읽어 둔 버전을 골라도 번호를 올린다. 앞서 고른 버전의 내용이 늦게 도착해 이 버전을 덮지 않게 한다.
+    const token = ++loadToken;
     const cached = cache.get(id);
     if (cached) {
       detail = cached;
       return;
     }
-    const token = ++loadToken;
     try {
       const loaded = await getNoteVersion(id);
       cache.set(id, loaded);
