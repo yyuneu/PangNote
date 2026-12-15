@@ -98,6 +98,18 @@ pub enum NoteView {
     Favorites,
 }
 
+impl NoteView {
+    /// 이 목록에 들어가는 메모의 조건이다.
+    fn condition(self) -> &'static str {
+        match self {
+            NoteView::All => "deleted_at IS NULL",
+            NoteView::Tasks => "deleted_at IS NULL AND open_tasks > 0",
+            NoteView::Scheduled => "deleted_at IS NULL AND next_due IS NOT NULL",
+            NoteView::Favorites => "deleted_at IS NULL AND favorite = 1",
+        }
+    }
+}
+
 /// 메모 목록의 순서다. 예정된 항목은 이 값과 관계없이 마감일이 이른 순서다.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -353,15 +365,10 @@ pub fn list(
     limit: u32,
     offset: u32,
 ) -> Result<Vec<NoteSummary>, StorageError> {
-    let chosen = filter.order.sql();
-    let (view_filter, order) = match filter.view {
-        NoteView::All => ("deleted_at IS NULL", chosen),
-        NoteView::Tasks => ("deleted_at IS NULL AND open_tasks > 0", chosen),
-        NoteView::Scheduled => (
-            "deleted_at IS NULL AND next_due IS NOT NULL",
-            "next_due ASC, updated_at DESC, id DESC",
-        ),
-        NoteView::Favorites => ("deleted_at IS NULL AND favorite = 1", chosen),
+    let view_filter = filter.view.condition();
+    let order = match filter.view {
+        NoteView::Scheduled => "next_due ASC, updated_at DESC, id DESC",
+        _ => filter.order.sql(),
     };
     let terms = search_terms(filter.query.as_deref());
     let mut values: Vec<Value> = vec![
@@ -412,17 +419,39 @@ pub fn list(
 
 /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용, 리비전, 수정 시각은 바꾸지 않는다.
 ///
-/// `from`은 끌 때 보던 목록의 순서다. 직접 정한 순서가 아니면 모든 메모의 번호를 먼저 그 순서로 다시 매겨
-/// 화면에 보이던 순서에서 끈 메모만 옮겨지게 한다.
-pub fn reorder(conn: &mut Connection, ids: &[String], from: NoteOrder) -> Result<(), StorageError> {
+/// `from`은 끌 때 보던 목록이다. 직접 정한 순서로 보던 목록이 아니면, 그 목록에 들어가는 메모(같은 보기, 같은 폴더)의
+/// 번호를 보던 순서대로 먼저 다시 나눠 화면에 보이던 순서에서 끈 메모만 옮겨지게 한다.
+/// 다른 폴더의 메모처럼 그 목록에 없던 메모의 순서는 바꾸지 않는다.
+/// 예정된 항목과 검색어나 색상으로 가린 목록은 순서를 정할 수 없어 거부한다.
+pub fn reorder(
+    conn: &mut Connection,
+    ids: &[String],
+    from: &ListFilter,
+) -> Result<(), StorageError> {
     if ids.len() > MAX_BATCH {
         return Err(StorageError::Other(
             "한 번에 옮길 수 있는 메모 수를 넘었어요.".into(),
         ));
     }
+    let narrowed = !search_terms(from.query.as_deref()).is_empty() || !from.colors.is_empty();
+    if from.view == NoteView::Scheduled || narrowed {
+        return Err(StorageError::Other(
+            "이 목록에서는 순서를 바꿀 수 없어요.".into(),
+        ));
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if from != NoteOrder::Manual {
-        order::renumber(&tx, &NOTE_ORDER, from.sql())?;
+    if from.order != NoteOrder::Manual {
+        let scope = format!(
+            "{} AND (?1 IS NULL OR folder_id = ?1)",
+            from.view.condition()
+        );
+        order::redeal(
+            &tx,
+            &NOTE_ORDER,
+            &scope,
+            &[&from.folder_id],
+            from.order.sql(),
+        )?;
     }
     order::reorder(&tx, &NOTE_ORDER, ids)?;
     tx.commit()?;

@@ -209,9 +209,10 @@ export function listNotes(filter: ListFilter, limit: number, offset: number): Pr
 
 /**
  * 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용과 수정 시각은 바뀌지 않는다.
- * `from`은 끌 때 보던 목록의 순서다. 직접 정한 순서가 아니면 그 순서를 직접 정한 순서의 시작으로 삼는다.
+ * `from`은 끌 때 보던 목록이다. 직접 정한 순서로 보던 목록이 아니면, 그 목록에 들어가는 메모(같은 보기, 같은 폴더)만
+ * 보던 순서를 직접 정한 순서의 시작으로 삼는다. 다른 폴더의 메모는 순서가 그대로다.
  */
-export function reorderNotes(ids: string[], from: NoteOrder): Promise<void> {
+export function reorderNotes(ids: string[], from: ListFilter): Promise<void> {
   return invoke<void>("reorder_notes", { ids, from });
 }
 
