@@ -15,6 +15,15 @@ pub async fn open_link(path: String) -> Result<crate::links::OpenOutcome, Storag
         .map_err(StorageError::Other)
 }
 
+/// 메모의 웹 링크를 기본 브라우저로 연다. `http`와 `https` 주소만 연다.
+#[tauri::command]
+pub async fn open_web_link(url: String) -> Result<(), StorageError> {
+    tauri::async_runtime::spawn_blocking(move || crate::links::open_web(&url))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
+}
+
 /// 링크할 파일이나 폴더를 Windows 기본 선택 창으로 고른다. 고르지 않으면 `None`이다.
 #[tauri::command]
 pub async fn pick_link_path(

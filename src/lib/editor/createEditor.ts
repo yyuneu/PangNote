@@ -9,6 +9,7 @@ import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transiti
 import { BlockMeta } from "./blockMeta";
 import { FileLink, type FileLinkOptions } from "./fileLink";
 import { PointerSelection } from "./pointerSelection";
+import { WebLink, type WebLinkOptions } from "./webLink";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
@@ -230,6 +231,8 @@ export interface NoteEditorConfig {
   onRequestDueDate: (pos: number) => void;
   /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   fileLink?: Partial<FileLinkOptions>;
+  /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
+  webLink?: Partial<WebLinkOptions>;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -247,7 +250,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
     },
     extensions: [
       StarterKit.configure({
-        // 링크를 클릭해도 WebView가 이동하지 않도록 한다.
+        // 링크를 클릭해도 WebView가 이동하지 않도록 한다. 여는 일은 WebLink가 맡는다.
         link: { openOnClick: false },
       }),
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
@@ -256,6 +259,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       DividerMotion,
       PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
+      WebLink.configure(config.webLink ?? {}),
     ],
     onUpdate: config.onUpdate,
   });

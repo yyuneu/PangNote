@@ -24,6 +24,7 @@
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { applyTaskPatch } from "./editor/taskPatch";
+  import { webUrl } from "./editor/webLink";
   import { listCalendar, NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
   import {
     describeError,
@@ -31,6 +32,7 @@
     isNotFound,
     isRevisionConflict,
     openLink,
+    openWebLink,
     pickLinkPath,
     saveNote,
     type Note,
@@ -152,6 +154,11 @@
   let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const NOTICE_MS = 4500;
+  /** 마우스를 올린 웹 링크의 주소를 보여 주는 말풍선이다. `anchor`는 링크의 화면 위치다. */
+  let webTip = $state<{ url: string; anchor: DOMRect } | null>(null);
+  let webTipTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 링크 위를 지나가기만 할 때는 말풍선이 뜨지 않게 기다리는 시간이다. */
+  const WEB_TIP_DELAY = 350;
 
   let editorElement: HTMLElement;
   let titleInput: HTMLInputElement;
@@ -346,6 +353,51 @@
     }
   }
 
+  /** 웹 링크를 기본 브라우저로 연다. */
+  async function openWeb(href: string): Promise<void> {
+    const url = webUrl(href);
+    if (url === null) {
+      showNotice("http나 https로 시작하는 주소만 열 수 있어요.", true);
+      return;
+    }
+    try {
+      await openWebLink(url);
+    } catch (cause) {
+      showNotice(describeError(cause), true);
+    }
+  }
+
+  function hideWebTip(): void {
+    clearTimeout(webTipTimer);
+    webTip = null;
+  }
+
+  function hoverWebLink(link: HTMLAnchorElement | null): void {
+    hideWebTip();
+    if (!link) return;
+    const href = link.getAttribute("href") ?? "";
+    // 열 수 없는 주소에는 열린다는 안내를 띄우지 않는다.
+    if (webUrl(href) === null) return;
+    webTipTimer = setTimeout(() => {
+      if (link.isConnected) webTip = { url: href, anchor: link.getBoundingClientRect() };
+    }, WEB_TIP_DELAY);
+  }
+
+  /** 말풍선을 링크 아래 가운데에 놓는다. 아래에 자리가 없으면 위에 놓고, 메모 밖으로 나가지 않게 한다. */
+  function placeWebTip(node: HTMLElement, anchor: DOMRect): void {
+    const margin = 8;
+    const gap = 9;
+    const base = noteElement.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const center = anchor.left + anchor.width / 2 - base.left;
+    const left = Math.max(margin, Math.min(center - width / 2, base.width - width - margin));
+    const above = anchor.bottom + gap + node.offsetHeight + margin > base.bottom;
+    node.style.left = `${left}px`;
+    node.style.top = `${above ? anchor.top - base.top - node.offsetHeight - gap : anchor.bottom - base.top + gap}px`;
+    node.style.setProperty("--tip-x", `${Math.max(14, Math.min(center - left, width - 14))}px`);
+    node.classList.toggle("above", above);
+  }
+
   function rememberLinkRange(): void {
     if (!editor) return;
     const { from, to } = editor.state.selection;
@@ -526,6 +578,10 @@
         onMenu: openChipMenu,
         onPick: startLink,
       },
+      webLink: {
+        onOpen: (href) => void openWeb(href),
+        onHover: hoverWebLink,
+      },
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
     // 포커스가 드나들 때의 transaction은 문서도 선택 영역도 바꾸지 않으므로 건너뛴다. 포커스를 가진
@@ -649,6 +705,7 @@
     return () => {
       unmounted = true;
       clearTimeout(midnightTimer);
+      clearTimeout(webTipTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
       stopPatchListener?.();
@@ -670,7 +727,10 @@
   onpointerdowncapture={onDueOutsidePointer}
   onpointerdown={() => (windowActive = true)}
   onfocus={() => (windowActive = true)}
-  onblur={() => (windowActive = false)}
+  onblur={() => {
+    windowActive = false;
+    hideWebTip();
+  }}
 />
 
 <section class="note" class:sticky class:tucked={toolbarTucked} bind:this={noteElement}>
@@ -740,7 +800,23 @@
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
+    onscroll={hideWebTip}
   ></div>
+
+  {#if webTip}
+    {#key webTip}
+      <div
+        class="web-tip"
+        role="tooltip"
+        use:placeWebTip={webTip.anchor}
+        in:popIn|global={{ y: -4, scale: 0.94, duration: 240 }}
+        out:popOut|global={{ y: -2, scale: 0.97, duration: 140 }}
+      >
+        <span class="web-tip-url">{webTip.url}</span>
+        <span class="web-tip-hint">기본 브라우저에서 열기</span>
+      </div>
+    {/key}
+  {/if}
 
   {#if chipMenu}
     {@const target = chipMenu}
@@ -1328,6 +1404,90 @@
     bottom: 56px;
   }
 
+  /* 웹 링크의 주소를 보여 주는 말풍선이다. 글자색을 바탕으로 써서 밝은 테마와 어두운 테마 모두 본문과 뚜렷이 구별된다. */
+  .web-tip {
+    position: absolute;
+    z-index: 35;
+    display: grid;
+    gap: 2px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(320px, calc(100% - 16px));
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--pn-text) 92%, var(--pn-accent));
+    box-shadow: var(--pn-shadow-md);
+    color: var(--pn-surface);
+    font-size: 12px;
+    line-height: 1.45;
+    pointer-events: none;
+  }
+
+  .web-tip::before {
+    position: absolute;
+    top: -4px;
+    left: var(--tip-x);
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    border-radius: 2px;
+    background: inherit;
+    content: "";
+    rotate: 45deg;
+  }
+
+  .web-tip:global(.above)::before {
+    top: auto;
+    bottom: -4px;
+  }
+
+  .web-tip-url {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .web-tip-hint {
+    opacity: 0.72;
+  }
+
+  /* 웹 링크: 밑줄 그은 글자 뒤에 바깥으로 여는 표시를 둔다. 표시와 움직임은 파일 링크와 같다. */
+  .body :global(.ProseMirror a[href]) {
+    color: var(--pn-accent-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    transition: text-decoration-color 200ms var(--pn-ease-soft);
+  }
+
+  .body :global(.ProseMirror a[href]::after) {
+    display: inline-block;
+    width: 0.78em;
+    height: 0.78em;
+    margin-left: 3px;
+    background: currentColor;
+    content: "";
+    opacity: 0.6;
+    mask: var(--pn-icon-external) center / contain no-repeat;
+    transition:
+      translate 300ms var(--pn-ease-spring),
+      opacity 200ms var(--pn-ease-soft);
+  }
+
+  .body :global(.ProseMirror a[href]:hover) {
+    text-decoration-color: currentColor;
+  }
+
+  .body :global(.ProseMirror a[href]:hover::after) {
+    opacity: 1;
+    translate: 1.5px -1.5px;
+  }
+
   /* 메모 안의 파일·폴더 링크: 종류 아이콘, 이름, 바깥으로 여는 표시 */
   /* 마감일 알약과 같은 모양이다. 테두리 없이 메모 색의 옅은 바탕, 같은 높이와 글자 크기를 쓴다. */
   .body :global(.pn-filelink) {
@@ -1840,6 +2000,10 @@
   .body :global(.pn-block[data-checked="true"] .pn-filelink) {
     background: transparent;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pn-text-done) 35%, transparent);
+    color: var(--pn-text-done);
+  }
+
+  .body :global(.pn-block[data-checked="true"] a[href]) {
     color: var(--pn-text-done);
   }
 
