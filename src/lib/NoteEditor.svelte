@@ -3,6 +3,7 @@
   import Bold from "@lucide/svelte/icons/bold";
   import Check from "@lucide/svelte/icons/check";
   import ChevronsRight from "@lucide/svelte/icons/chevrons-right";
+  import Copy from "@lucide/svelte/icons/copy";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import FolderIcon from "@lucide/svelte/icons/folder";
@@ -12,6 +13,7 @@
   import List from "@lucide/svelte/icons/list";
   import ListOrdered from "@lucide/svelte/icons/list-ordered";
   import SquareCheck from "@lucide/svelte/icons/square-check";
+  import Type from "@lucide/svelte/icons/type";
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
@@ -23,6 +25,7 @@
 
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
+  import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { defaultLinkName, guessLinkKind } from "./editor/linkPath";
@@ -155,6 +158,12 @@
   /** 링크를 오른쪽 클릭해 연 메뉴다. 좌표는 메모 영역 기준이다. */
   let chipMenu = $state<{ pos: number; attrs: FileLinkAttrs; left: number; top: number } | null>(null);
   let chipMenuOpen = $state(false);
+  /** 클릭 복사를 오른쪽 클릭해 연 메뉴다. */
+  let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
+  let copyMenuOpen = $state(false);
+  /** 글자를 복사했다고 잠깐 알리는 표시다. `anchor`는 누른 클릭 복사의 화면 위치다. */
+  let copyTip = $state<{ anchor: DOMRect } | null>(null);
+  let copyTipTimer: ReturnType<typeof setTimeout> | undefined;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
   /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
@@ -210,6 +219,8 @@
     italic: false,
     underline: false,
     strike: false,
+    /** 고른 범위에 클릭 복사가 있는지 여부다. */
+    copyChip: false,
     bulletList: false,
     orderedList: false,
     /** 커서가 있는 문단의 제목 단계다. 본문이면 0이다. */
@@ -290,6 +301,7 @@
       italic: editor.isActive("italic"),
       underline: editor.isActive("underline"),
       strike: editor.isActive("strike"),
+      copyChip: copyChipsIn(editor.state).length > 0,
       bulletList: editor.isActive("bulletList"),
       orderedList: editor.isActive("orderedList"),
       meta:
@@ -431,6 +443,15 @@
     webTipTimer = setTimeout(() => {
       if (link.isConnected) webTip = { url: href, anchor: link.getBoundingClientRect() };
     }, WEB_TIP_DELAY);
+  }
+
+  /** 복사 표시를 누른 글자의 위에 놓는다. 위에 자리가 없으면 아래에 놓는다. */
+  function placeCopyTip(node: HTMLElement, anchor: DOMRect): void {
+    const base = noteElement.getBoundingClientRect();
+    const center = anchor.left + anchor.width / 2 - base.left;
+    const above = anchor.top - base.top - node.offsetHeight - 5;
+    node.style.left = `${Math.max(6, Math.min(center - node.offsetWidth / 2, base.width - node.offsetWidth - 6))}px`;
+    node.style.top = `${above >= 2 ? above : anchor.bottom - base.top + 5}px`;
   }
 
   /** 말풍선을 링크 아래 가운데에 놓는다. 아래에 자리가 없으면 위에 놓고, 메모 밖으로 나가지 않게 한다. */
@@ -596,12 +617,75 @@
   }
 
   function openChipMenu(pos: number, attrs: FileLinkAttrs, x: number, y: number): void {
-    const bounds = noteElement.getBoundingClientRect();
-    // 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기다.
-    const left = Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196));
-    const top = Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190));
-    chipMenu = { pos, attrs, left, top };
+    chipMenu = { pos, attrs, ...menuSpot(x, y) };
     chipMenuOpen = true;
+  }
+
+  /** 오른쪽 클릭 메뉴를 둘 자리다. 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기를 쓴다. */
+  function menuSpot(x: number, y: number): { left: number; top: number } {
+    const bounds = noteElement.getBoundingClientRect();
+    return {
+      left: Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196)),
+      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190)),
+    };
+  }
+
+  function openCopyMenu(pos: number, text: string, x: number, y: number): void {
+    copyMenu = { pos, text, ...menuSpot(x, y) };
+    copyMenuOpen = true;
+  }
+
+  /** 클릭 복사의 글자를 복사하고 그 자리에 잠깐 알린다. */
+  async function copyText(text: string, chip: HTMLElement): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
+      return false;
+    }
+    if (!chip.isConnected) return true;
+    clearTimeout(copyTipTimer);
+    copyTip = { anchor: chip.getBoundingClientRect() };
+    copyTipTimer = setTimeout(hideCopyTip, COPIED_MILLISECONDS);
+    return true;
+  }
+
+  function hideCopyTip(): void {
+    clearTimeout(copyTipTimer);
+    copyTip = null;
+  }
+
+  /** 고른 글자를 클릭 복사로 바꾸거나 글자로 되돌린다. */
+  function toggleCopy(): void {
+    if (!editor) return;
+    const issue = toggleCopyChip(editor);
+    if (issue === "empty") showNotice("누르면 복사되게 할 글자를 먼저 골라 주세요.");
+    else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
+    else if (issue === "long") showNotice(`클릭 복사는 ${COPY_TEXT_LIMIT}자까지 만들 수 있어요.`, true);
+    editor.commands.focus();
+  }
+
+  /** 메뉴를 연 사이에 문서가 바뀌었으면 다른 글자를 고치지 않는다. */
+  function changeCopyChip(change: "restore" | "remove"): void {
+    if (!copyMenu || !editor || !editable) return;
+    const { pos, text } = copyMenu;
+    const node = editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== "copyChip" || node.attrs.text !== text) {
+      showNotice("글자가 바뀌었거나 지워져서 고치지 못했어요.", true);
+      return;
+    }
+    const tr = change === "restore" ? restoreText(editor.state, [pos]) : editor.state.tr.delete(pos, pos + node.nodeSize);
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+  }
+
+  async function copyFromMenu(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      showNotice("글자를 복사했어요.");
+    } catch {
+      showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
+    }
   }
 
   async function copyLinkPath(path: string): Promise<void> {
@@ -715,6 +799,7 @@
         onMenu: openChipMenu,
         onPick: startLink,
       },
+      copyChip: { onCopy: copyText, onMenu: openCopyMenu },
       webLink: {
         onOpen: (href) => void openWeb(href),
         onHover: hoverWebLink,
@@ -854,6 +939,7 @@
       unmounted = true;
       clearTimeout(midnightTimer);
       clearTimeout(webTipTimer);
+      clearTimeout(copyTipTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
       stopPatchListener?.();
@@ -965,7 +1051,10 @@
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
-    onscroll={hideWebTip}
+    onscroll={() => {
+      hideWebTip();
+      hideCopyTip();
+    }}
     onkeydowncapture={onBodyKeydown}
   ></div>
 
@@ -995,6 +1084,42 @@
         <span class="web-tip-hint">기본 브라우저에서 열기</span>
       </div>
     {/key}
+  {/if}
+
+  {#if copyTip}
+    {#key copyTip}
+      <div
+        class="copy-tip"
+        role="status"
+        use:placeCopyTip={copyTip.anchor}
+        in:popIn|global={{ y: 6, scale: 0.8, duration: 320 }}
+        out:popOut|global={{ y: -4, scale: 0.94, duration: 180 }}
+      >
+        <Check size={13} strokeWidth={3} />
+        복사됨
+      </div>
+    {/key}
+  {/if}
+
+  {#if copyMenu}
+    {@const target = copyMenu}
+    <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
+      <PopoverMenu bind:open={copyMenuOpen} label="클릭 복사 메뉴">
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyFromMenu(target.text)}>
+          <Copy size={16} />
+          복사
+        </button>
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("restore")}>
+          <Type size={16} />
+          글자로 되돌리기
+        </button>
+        <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("remove")}>
+          <Trash2 size={16} />
+          지우기
+        </button>
+      </PopoverMenu>
+    </div>
   {/if}
 
   {#if chipMenu}
@@ -1129,6 +1254,25 @@
     </button>
   {/snippet}
 
+  <!-- 시안의 클릭 복사 버튼이다. 서식 묶음의 끝에 있다. 도구 모음과 숨은 도구 메뉴가 함께 쓴다. -->
+  {#snippet copyButton()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      data-help="copy-chip"
+      aria-label="클릭 복사"
+      title="클릭 복사"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.copyChip}
+      disabled={!editable}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={toggleCopy}
+    >
+      <Copy size={ICON_SIZE - 1} />
+    </button>
+  {/snippet}
+
   {#snippet listButtons()}
     <button
       type="button"
@@ -1220,8 +1364,9 @@
       </button>
     </div>
 
-    <div class="group format" data-help="format">
-      {@render formatButtons()}
+    <div class="group format">
+      <div class="format-set" data-help="format">{@render formatButtons()}</div>
+      {@render copyButton()}
     </div>
 
     <div class="group lists" data-help="lists">
@@ -1263,7 +1408,7 @@
         <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
           <!-- 굵게처럼 이어서 누르는 단추라서 눌러도 메뉴를 닫지 않는다. -->
           <div class="overflow-tools">
-            <div class="overflow-row format">{@render formatButtons()}</div>
+            <div class="overflow-row format">{@render formatButtons()}{@render copyButton()}</div>
             <div class="overflow-row">{@render listButtons()}</div>
           </div>
           <div class="menu-separator"></div>
@@ -1437,7 +1582,8 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
-  .group {
+  .group,
+  .format-set {
     display: flex;
     gap: 2px;
   }
@@ -1659,6 +1805,31 @@
     opacity: 0.72;
   }
 
+  /* 복사했다는 표시다. 시안의 "복사됨" 알약이다. */
+  .copy-tip {
+    position: absolute;
+    z-index: 35;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 11px 0 9px;
+    border-radius: 9px;
+    background: var(--pn-surface);
+    box-shadow:
+      var(--pn-shadow-md),
+      inset 0 0 0 1px var(--pn-accent-line);
+    color: var(--pn-text);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .copy-tip > :global(svg) {
+    color: var(--pn-accent);
+  }
+
   /* 웹 링크: 밑줄 그은 글자 뒤에 바깥으로 여는 표시를 둔다. 표시와 움직임은 파일 링크와 같다. */
   .body :global(.ProseMirror a[href]) {
     color: var(--pn-accent-text);
@@ -1777,14 +1948,105 @@
       0 0 0 2px var(--pn-accent-soft);
   }
 
-  /* 지운 링크는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
-  .body :global(.pn-filelink.leaving) {
+  /* 클릭 복사: 시안처럼 옅은 바탕에 가는 테를 두른 둥근 네모다. 높이와 글자 크기는 파일 링크와 같다. */
+  .body :global(.pn-copychip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-sizing: border-box;
+    max-width: min(320px, 100%);
+    height: 22px;
+    margin: 0 2px;
+    padding: 0 8px 0 7px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--pn-surface) 55%, transparent);
+    box-shadow: inset 0 0 0 1px var(--pn-accent-line);
+    color: var(--pn-accent-text);
+    font-size: 12.5px;
+    line-height: 1;
+    vertical-align: -1px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .body :global(.pn-copychip::before) {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    content: "";
+    mask: var(--pn-icon-copy) center / contain no-repeat;
+  }
+
+  .body :global(.pn-copychip-name) {
+    min-width: 0;
+    overflow: hidden;
+    /* 줄 높이가 글자 크기와 같으면 g, y의 아래가 잘린다. */
+    line-height: 1.4;
+    text-overflow: ellipsis;
+  }
+
+  .body :global(.pn-copychip:hover) {
+    background: var(--pn-accent-soft);
+    scale: 1.04;
+  }
+
+  .body :global(.pn-copychip:active) {
+    scale: 0.94;
+  }
+
+  .body :global(.pn-copychip.selected) {
+    box-shadow:
+      inset 0 0 0 1.5px var(--pn-accent),
+      0 0 0 2px var(--pn-accent-soft);
+  }
+
+  /* 복사하면 아이콘이 체크로 바뀌며 튀어나온다. 폭은 바뀌지 않는다. */
+  .body :global(.pn-copychip.copied) {
+    background: var(--pn-accent-soft);
+  }
+
+  .body :global(.pn-copychip.copied::before) {
+    mask-image: var(--pn-icon-check);
+    animation: pn-copy-check 420ms var(--pn-ease-spring);
+  }
+
+  @keyframes -global-pn-copy-check {
+    from {
+      scale: 0.3;
+      rotate: -20deg;
+    }
+  }
+
+  /* 글자로 되돌리면 알약의 바탕이 옅어지며 글자만 남는다. */
+  .body :global(.pn-chip-restored) {
+    border-radius: 8px;
+    animation: pn-chip-restored 420ms var(--pn-ease-soft);
+  }
+
+  @keyframes -global-pn-chip-restored {
+    from {
+      background-color: var(--pn-accent-soft);
+      box-shadow: 0 0 0 3px var(--pn-accent-soft);
+      color: var(--pn-accent-text);
+    }
+  }
+
+  /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
+  .body :global(.pn-filelink.leaving),
+  .body :global(.pn-copychip.leaving) {
     box-sizing: border-box;
     overflow: hidden;
     pointer-events: none;
   }
 
-  .body :global(.pn-filelink.leaving .pn-filelink-name) {
+  .body :global(.pn-filelink.leaving .pn-filelink-name),
+  .body :global(.pn-copychip.leaving .pn-copychip-name) {
     flex: none;
     text-overflow: clip;
   }
@@ -2214,7 +2476,8 @@
   /* 완료한 할 일의 알약(마감일, 링크)은 모두 흐리게 둔다. 마감일은 지났거나 오늘이어도 알리지 않는다.
      누르면 여전히 달력이 열리고 링크가 열린다. */
   .body :global(.pn-block[data-checked="true"] .pn-due),
-  .body :global(.pn-block[data-checked="true"] .pn-filelink) {
+  .body :global(.pn-block[data-checked="true"] .pn-filelink),
+  .body :global(.pn-block[data-checked="true"] .pn-copychip) {
     background: transparent;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pn-text-done) 35%, transparent);
     color: var(--pn-text-done);

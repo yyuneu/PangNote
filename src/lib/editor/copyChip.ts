@@ -1,0 +1,217 @@
+import { mergeAttributes, Node, type Editor } from "@tiptap/core";
+import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+
+import { springPop } from "../motion/transitions";
+import { markRestored } from "./chipLeave";
+
+/** 클릭 복사로 만들 수 있는 최대 글자 수다. 한 줄의 값을 복사하는 용도다. */
+export const COPY_TEXT_LIMIT = 500;
+/** 복사한 뒤 체크 표시를 보이는 시간이다. */
+export const COPIED_MILLISECONDS = 1300;
+
+export interface CopyChipOptions {
+  /** 눌렀을 때 글자를 복사한다. 복사했으면 `true`다. `chip`은 누른 요소다. */
+  onCopy: ((text: string, chip: HTMLElement) => Promise<boolean>) | null;
+  /** 오른쪽 클릭했을 때 메뉴를 연다. 좌표는 화면 기준이다. */
+  onMenu: ((pos: number, text: string, x: number, y: number) => void) | null;
+}
+
+declare module "@tiptap/core" {
+  interface Storage {
+    copyChip: { inserted: boolean };
+  }
+}
+
+/** 클릭 복사로 바꿀 수 없는 이유다. `empty`는 고른 글자가 없음, `line`은 한 줄의 글자가 아님, `long`은 너무 김이다. */
+export type CopyChipIssue = "empty" | "line" | "long";
+
+/** 여러 줄과 연속된 공백을 한 칸으로 바꾼다. 붙여넣은 HTML의 값도 이 규칙으로 정리한다. */
+function oneLine(text: string): string {
+  return [...text.replace(/\s+/g, " ").trim()].slice(0, COPY_TEXT_LIMIT).join("");
+}
+
+/** 선택 범위에 있는 클릭 복사의 위치다. 한 문단 안을 골랐을 때만 찾는다. */
+export function copyChipsIn({ selection, doc }: EditorState): number[] {
+  const found: number[] = [];
+  if (selection.empty || !selection.$from.parent.isTextblock || !selection.$from.sameParent(selection.$to)) return found;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === "copyChip") found.push(pos);
+  });
+  return found;
+}
+
+/** `positions`의 클릭 복사를 보통 글자로 되돌리는 변경이다. 글자의 서식은 그대로다. */
+export function restoreText(state: EditorState, positions: number[]): Transaction {
+  const { tr } = state;
+  const ranges: { from: number; to: number }[] = [];
+  for (const pos of positions) {
+    const node = state.doc.nodeAt(pos);
+    const text = String(node?.attrs.text ?? "");
+    if (node?.type.name !== "copyChip" || text === "") continue;
+    const from = tr.mapping.map(pos);
+    tr.replaceWith(from, from + node.nodeSize, state.schema.text(text, node.marks));
+    ranges.push({ from, to: from + text.length });
+  }
+  if (ranges.length === 0) return tr;
+  tr.setSelection(TextSelection.create(tr.doc, ranges[0].from, ranges[ranges.length - 1].to));
+  return markRestored(tr, ranges);
+}
+
+/** 고른 글자를 클릭 복사로 바꾸는 변경이다. 바꿀 수 없으면 이유를 돌려준다. */
+export function makeCopyChip(state: EditorState): Transaction | CopyChipIssue {
+  const { selection, schema, doc } = state;
+  if (selection.empty) return "empty";
+  const { $from, $to, from, to } = selection;
+  const type = schema.nodes.copyChip;
+  if (
+    selection instanceof NodeSelection ||
+    !$from.sameParent($to) ||
+    !$from.parent.isTextblock ||
+    !$from.parent.canReplaceWith($from.index(), $to.indexAfter(), type)
+  ) {
+    return "line";
+  }
+  let plain = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isInline && !node.isText) plain = false;
+  });
+  if (!plain) return "line";
+
+  const raw = doc.textBetween(from, to);
+  const text = raw.trim();
+  if (text === "") return "empty";
+  if ([...text].length > COPY_TEXT_LIMIT) return "long";
+  // 앞뒤의 공백은 복사할 값이 아니므로 밖에 남긴다.
+  const start = from + raw.length - raw.trimStart().length;
+  const end = start + text.length;
+  // 웹 링크와 코드 서식은 빼고 굵게 같은 서식만 이어받는다. 눌렀을 때 브라우저가 열리지 않게 한다.
+  const marks = doc.resolve(start + 1).marks().filter((mark) => mark.type.name !== "link" && mark.type.name !== "code");
+  const { tr } = state;
+  tr.replaceWith(start, end, type.create({ text: oneLine(text) }, null, marks));
+  // 문단의 끝이면 바로 이어 쓸 수 있게 공백을 하나 둔다(insertFileLink와 같다).
+  if (end === $from.end()) tr.insert(start + 1, schema.text(" "));
+  const next = tr.doc.resolve(start + 1).nodeAfter?.text?.startsWith(" ") ? start + 2 : start + 1;
+  return tr.setSelection(TextSelection.create(tr.doc, next));
+}
+
+/** 고른 글자를 클릭 복사로 바꾸거나, 고른 범위에 클릭 복사가 있으면 글자로 되돌린다. 바꿀 수 없으면 이유를 돌려준다. */
+export function toggleCopyChip(editor: Editor): CopyChipIssue | null {
+  const chips = copyChipsIn(editor.state);
+  const result = chips.length > 0 ? restoreText(editor.state, chips) : makeCopyChip(editor.state);
+  if (typeof result === "string") return result;
+  editor.storage.copyChip.inserted = chips.length === 0;
+  editor.view.dispatch(result.scrollIntoView());
+  editor.storage.copyChip.inserted = false;
+  return null;
+}
+
+/** 누르면 글자가 복사되는 값이다. 글자처럼 커서가 드나들지 않는 하나의 덩어리다. */
+export const CopyChip = Node.create<CopyChipOptions, { inserted: boolean }>({
+  name: "copyChip",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  draggable: false,
+
+  addOptions() {
+    return { onCopy: null, onMenu: null };
+  },
+
+  addStorage() {
+    // 방금 만든 것만 튀어나오게 한다. 문서를 열 때는 튀지 않는다.
+    return { inserted: false };
+  },
+
+  addAttributes() {
+    return {
+      text: {
+        default: "",
+        parseHTML: (element) => oneLine(element.getAttribute("data-text") ?? ""),
+        renderHTML: (attributes) => ({ "data-text": attributes.text }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-copy-chip]",
+        getAttrs: (element) => (oneLine(element.getAttribute("data-text") ?? "") === "" ? false : null),
+      },
+    ];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ["span", mergeAttributes({ "data-copy-chip": "" }, HTMLAttributes), node.attrs.text];
+  },
+
+  renderText({ node }) {
+    return node.attrs.text;
+  },
+
+  addNodeView() {
+    return ({ node, getPos }) => {
+      let text = String(node.attrs.text);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      // 복사와 체크 아이콘은 CSS가 그린다.
+      const dom = document.createElement("span");
+      dom.className = "pn-copychip";
+      dom.contentEditable = "false";
+      dom.setAttribute("role", "button");
+      dom.tabIndex = -1;
+      const label = document.createElement("span");
+      label.className = "pn-copychip-name";
+      dom.append(label);
+
+      const render = (): void => {
+        label.textContent = text;
+        dom.title = text;
+        dom.setAttribute("aria-label", `${text} 복사`);
+      };
+      render();
+
+      // 누르는 순간 편집기가 커서를 옮기거나 선택하지 않게 한다.
+      dom.addEventListener("mousedown", (event) => {
+        if (event.button === 0) event.preventDefault();
+      });
+      dom.addEventListener("click", (event) => {
+        event.preventDefault();
+        void this.options.onCopy?.(text, dom).then((copied) => {
+          if (!copied) return;
+          clearTimeout(timer);
+          dom.classList.add("copied");
+          timer = setTimeout(() => dom.classList.remove("copied"), COPIED_MILLISECONDS);
+        });
+      });
+      dom.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        const pos = getPos();
+        if (typeof pos === "number") this.options.onMenu?.(pos, text, event.clientX, event.clientY);
+      });
+
+      if (this.storage.inserted) {
+        this.storage.inserted = false;
+        queueMicrotask(() => springPop(dom, 0.7));
+      }
+
+      return {
+        dom,
+        update: (updated) => {
+          if (updated.type !== node.type) return false;
+          if (updated.attrs.text !== text) {
+            text = String(updated.attrs.text);
+            render();
+          }
+          return true;
+        },
+        stopEvent: (event) => event.type === "mousedown" || event.type === "click" || event.type === "contextmenu",
+        ignoreMutation: () => true,
+        selectNode: () => dom.classList.add("selected"),
+        deselectNode: () => dom.classList.remove("selected"),
+        destroy: () => clearTimeout(timer),
+      };
+    };
+  },
+});

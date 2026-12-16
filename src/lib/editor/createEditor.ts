@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { BlockMeta } from "./blockMeta";
+import { CopyChip, type CopyChipOptions } from "./copyChip";
 import { FileLink, type FileLinkOptions } from "./fileLink";
 import { PointerSelection } from "./pointerSelection";
 import { WebLink, type WebLinkOptions } from "./webLink";
@@ -231,6 +232,7 @@ export interface NoteEditorConfig {
   onRequestDueDate: (pos: number) => void;
   /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   fileLink?: Partial<FileLinkOptions>;
+  copyChip?: Partial<CopyChipOptions>;
   /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   webLink?: Partial<WebLinkOptions>;
 }
@@ -259,6 +261,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       DividerMotion,
       PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
+      CopyChip.configure(config.copyChip ?? {}),
       WebLink.configure(config.webLink ?? {}),
     ],
     onUpdate: config.onUpdate,
