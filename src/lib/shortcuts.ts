@@ -1,5 +1,5 @@
 /** 창 전체에 적용되는 단축키의 동작이다. 편집기 안의 서식 단축키는 편집기 확장이 처리한다. */
-export type AppAction = "new-note" | "save" | "close-window" | "help" | "search";
+export type AppAction = "new-note" | "save" | "close-window" | "help" | "search" | "find";
 
 type KeyInfo = Pick<
   KeyboardEvent,
@@ -12,6 +12,7 @@ const CODE_BY_KEY: Record<string, string> = {
   s: "KeyS",
   w: "KeyW",
   k: "KeyK",
+  f: "KeyF",
   "/": "Slash",
   f1: "F1",
 };
@@ -38,6 +39,8 @@ export function resolveAppShortcut(event: KeyInfo): AppAction | null {
       return "close-window";
     case "KeyK":
       return "search";
+    case "KeyF":
+      return "find";
     case "Slash":
       return "help";
     default:

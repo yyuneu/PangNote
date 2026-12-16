@@ -252,6 +252,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { name: "새 메모", keys: "Ctrl+N" },
       { name: "검색", keys: "Ctrl+K", only: ["main"] },
+      { name: "메모 안에서 찾기", keys: "Ctrl+F" },
+      { name: "찾은 글자 다음 · 이전", keys: "Enter / Shift+Enter" },
       { name: "바로 저장", keys: "Ctrl+S" },
     ],
   },

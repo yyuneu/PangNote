@@ -28,6 +28,7 @@ describe("resolveAppShortcut", () => {
     // 한글 입력 상태에서는 글자 값이 한글 자모로 전달된다.
     expect(resolveAppShortcut(key("KeyN", "ㅜ", { ctrl: true }))).toBe("new-note");
     expect(resolveAppShortcut(key("KeyS", "ㄴ", { ctrl: true }))).toBe("save");
+    expect(resolveAppShortcut(key("KeyF", "ㄹ", { ctrl: true }))).toBe("find");
     expect(resolveAppShortcut(key("KeyW", "ㅈ", { ctrl: true }))).toBe("close-window");
   });
 
