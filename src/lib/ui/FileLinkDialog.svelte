@@ -407,6 +407,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
     transition: scale 300ms var(--pn-ease-spring);
   }
 
@@ -416,6 +417,22 @@
 
   .tab:active .tab-content {
     scale: 0.92;
+  }
+
+  /* 좁은 메모 창에서는 아이콘을 빼고 글자 길이에 맞춰 칸을 나눈다. 탭 이름이 두 줄로 꺾이지 않는다. */
+  @media (max-width: 460px) {
+    .tabs {
+      grid-template-columns: repeat(4, auto);
+    }
+
+    .tab {
+      padding: 0 4px;
+      font-size: 12.5px;
+    }
+
+    .tab-content > :global(svg) {
+      display: none;
+    }
   }
 
   .field-label {
