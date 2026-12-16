@@ -15,6 +15,7 @@
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
+  import { Selection } from "@tiptap/pm/state";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -48,6 +49,7 @@
   import { warmDatePicker } from "./ui/warmDatePicker";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
+  import StripTitle from "./ui/StripTitle.svelte";
   import { popIn, popOut } from "./motion/transitions";
   import { cssFontFamily } from "./fonts";
   import { SaveClient, type SaveState } from "./save/saveClient";
@@ -62,7 +64,7 @@
     onloaded,
     onabandon,
     onclose,
-    toolbarEnd,
+    strip,
   }: {
     noteId: string;
     /** 내용을 바꿀 수 없게 보여 주는지 여부다. */
@@ -84,8 +86,8 @@
     onabandon?: () => void;
     /** 창을 닫기 직전에, 변경을 모두 저장한 뒤 호출된다. */
     onclose?: () => Promise<void> | void;
-    /** 도구 모음의 오른쪽 끝에 놓을 버튼이다. */
-    toolbarEnd?: Snippet;
+    /** 독립 메모 창의 머리띠다. 편집기 위에 그리며 제목란을 받아 안에 놓는다. 주지 않으면 제목란을 본문 위에 둔다. */
+    strip?: Snippet<[Snippet]>;
   } = $props();
 
   const SAVE_STATE_LABEL: Record<SaveState, string> = {
@@ -178,7 +180,8 @@
   const WEB_TIP_DELAY = 350;
 
   let editorElement: HTMLElement;
-  let titleInput: HTMLInputElement;
+  let titleInput = $state<HTMLInputElement | null>(null);
+  let stripTitle = $state<StripTitle | null>(null);
   let editor: Editor | null = null;
   let client: SaveClient | null = null;
   /** 컴포넌트가 제거된 뒤에 도착한 불러오기 결과를 무시하기 위한 표시다. */
@@ -189,6 +192,8 @@
   let earlyPatches: TaskPatch[] = [];
 
   let title = $state("");
+  /** 본문에 아무것도 없는지 여부다. 체크박스나 마감일만 있는 문단은 비어 있는 것으로 보지 않는다. */
+  let bodyEmpty = $state(false);
   let loaded = $state(false);
   let loading = $state(false);
   let saveState = $state<SaveState>("saved");
@@ -233,11 +238,36 @@
     return client ? client.flush() : true;
   }
 
-  /** 바로 입력할 수 있도록 제목이 비어 있으면 제목에, 아니면 본문의 끝에 커서를 둔다. */
+  /**
+   * 바로 입력할 수 있도록 제목이 비어 있으면 제목에, 아니면 본문의 끝에 커서를 둔다.
+   * 제목이 머리띠에 있으면 늘 본문에 둔다.
+   */
   export function focus(): void {
     if (!editor || !editable) return;
-    if (title === "") titleInput.focus();
+    if (title === "" && titleInput) titleInput.focus();
     else editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
+  }
+
+  /** 머리띠의 제목에서 본문의 처음으로 내려간다. */
+  function enterBody(): void {
+    editor?.chain().focus("start").setMeta(KEEP_DUE, true).run();
+  }
+
+  /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
+  function onBodyKeydown(event: KeyboardEvent): void {
+    if (event.key !== "ArrowUp" || !stripTitle || !editor || !editable || event.isComposing) return;
+    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+    const { doc, selection } = editor.state;
+    const first = Selection.atStart(doc);
+    const { empty } = selection;
+    const at = selection.$from;
+    const onTop = at.parent.isTextblock
+      ? empty && at.sameParent(first.$from) && editor.view.endOfTextblock("up")
+      : selection.eq(first);
+    if (!onTop) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stripTitle.focus();
   }
 
   function scheduleSave(): void {
@@ -250,7 +280,10 @@
 
   function refreshActive(): void {
     if (!editor) return;
-    longDoc = editor.state.doc.childCount > LONG_DOC_BLOCKS;
+    const { doc } = editor.state;
+    longDoc = doc.childCount > LONG_DOC_BLOCKS;
+    const only = doc.childCount === 1 ? doc.firstChild : null;
+    bodyEmpty = only?.type.name === "paragraph" && only.content.size === 0 && only.attrs.checked == null && only.attrs.due == null;
     active = {
       checkbox: editor.state.selection.$from.parent.attrs.checked != null,
       bold: editor.isActive("bold"),
@@ -850,6 +883,19 @@
   }}
 />
 
+{#snippet titleField()}
+  <StripTitle
+    bind:this={stripTitle}
+    bind:value={title}
+    {editable}
+    always={loaded && (title.trim() !== "" || bodyEmpty)}
+    oninput={scheduleSave}
+    onleave={enterBody}
+  />
+{/snippet}
+
+{#if strip}{@render strip(titleField)}{/if}
+
 <section class="note" class:sticky class:tucked={toolbarTucked} bind:this={noteElement}>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
@@ -897,18 +943,20 @@
     </div>
   {/if}
 
-  <input
-    class="title"
-    type="text"
-    spellcheck="false"
-    autocomplete="off"
-    placeholder="제목"
-    aria-label="제목"
-    readonly={!editable}
-    bind:this={titleInput}
-    bind:value={title}
-    oninput={scheduleSave}
-  />
+  {#if !strip}
+    <input
+      class="title"
+      type="text"
+      spellcheck="false"
+      autocomplete="off"
+      placeholder="제목"
+      aria-label="제목"
+      readonly={!editable}
+      bind:this={titleInput}
+      bind:value={title}
+      oninput={scheduleSave}
+    />
+  {/if}
 
   <!-- 메모별 글꼴은 CSS 변수로만 넘긴다. 본문 안의 글에만 적용되고 제목, 도구 모음, 메뉴는 그대로다. -->
   <div
@@ -918,6 +966,7 @@
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
     onscroll={hideWebTip}
+    onkeydowncapture={onBodyKeydown}
   ></div>
 
   {#if dropLine}
@@ -1240,7 +1289,6 @@
           <span class="status-label">{SAVE_STATE_LABEL[saveState]}</span>
         </span>
       {/if}
-      {#if toolbarEnd}{@render toolbarEnd()}{/if}
     </div>
   </footer>
 </section>
@@ -1311,15 +1359,10 @@
   }
 
   /* 독립 메모 창: 에셋 시트의 메모지 모양이다. 도구 모음은 아래쪽에 붙은 띠로 표시한다. */
-  .note.sticky .title {
-    padding: 14px 20px 4px;
-    font-size: 20px;
-  }
-
   /* 도구 모음은 본문 위에 겹쳐 아래에 붙는다. 본문의 끝에는 늘 그 높이만큼 자리를 둔다.
      자리를 바꾸지 않으므로 도구 모음이 오르내려도 글자는 움직이지 않고, 끝까지 내려도 마지막 줄이 가려지지 않는다. */
   .note.sticky .body {
-    padding: 6px 20px 58px;
+    padding: 14px 20px 58px;
   }
 
   .note.sticky .toolbar {

@@ -269,6 +269,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "글자 크기", keys: "Ctrl+Alt+0~3" },
       { name: "굵게 · 기울임 · 밑줄", keys: "Ctrl+B / I / U" },
       { name: "취소선", keys: "Ctrl+Shift+X" },
+      { name: "제목과 본문 오가기", keys: "↑ / ↓", only: ["sticky"] },
       { name: "같은 문단 안에서 줄바꿈", keys: "Shift+Enter" },
       { name: "빈 줄에 쳐서 구분선 넣기", keys: "---" },
       { name: "실행 취소", keys: "Ctrl+Z" },
