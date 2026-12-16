@@ -5,10 +5,7 @@
   import ChevronsRight from "@lucide/svelte/icons/chevrons-right";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import FileText from "@lucide/svelte/icons/file-text";
   import FolderIcon from "@lucide/svelte/icons/folder";
-  import LinkIcon from "@lucide/svelte/icons/link";
-  import Network from "@lucide/svelte/icons/network";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Italic from "@lucide/svelte/icons/italic";
@@ -25,7 +22,6 @@
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
   import type { FileLinkAttrs } from "./editor/fileLink";
-  import { defaultLinkName } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { applyTaskPatch } from "./editor/taskPatch";
   import { listCalendar, NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
@@ -143,8 +139,6 @@
 
   let styleMenuOpen = $state(false);
 
-  /** 파일·폴더 링크의 화면 상태다. */
-  let linkMenuOpen = $state(false);
   /** 좁은 창에서 숨긴 서식·목록·링크 단추를 여는 메뉴다. */
   let overflowMenuOpen = $state(false);
   /** 링크 추가·수정 창이다. `editPos`가 있으면 그 자리의 링크를 고친다. */
@@ -368,29 +362,14 @@
   }
 
   /**
-   * 링크를 넣기 시작한다. 파일과 폴더는 Windows 선택 창을 먼저 띄우고, 고른 경로로 추가 창을 연다.
-   * 네트워크와 직접 입력은 바로 추가 창을 연다.
+   * 링크 추가 창을 연다. 종류는 창의 탭에서 바꾸고, Windows 선택 창은 "찾아보기"를 누를 때만 띄운다.
    */
-  async function startLink(mode: LinkMode): Promise<void> {
-    if (!editable || linkDialog !== null) return;
-    linkMenuOpen = false;
+  function startLink(mode: LinkMode): void {
+    if (!editor || !editable || linkDialog !== null) return;
     overflowMenuOpen = false;
     rememberLinkRange();
-    if (mode === "file" || mode === "folder") {
-      let picked: string | null;
-      try {
-        picked = await browseLinkPath(mode === "folder");
-      } catch (cause) {
-        showNotice(cause instanceof Error ? cause.message : String(cause), true);
-        return;
-      }
-      if (picked === null) {
-        editor?.commands.focus();
-        return;
-      }
-      linkDialog = { mode, path: picked, name: defaultLinkName(picked), editPos: null };
-      return;
-    }
+    // 추가 창은 닫힐 때 열기 전의 포커스로 돌아간다. 도구 모음의 단추가 아니라 본문으로 돌아가게 한다.
+    editor.view.focus();
     linkDialog = { mode, path: "", name: "", editPos: null };
   }
 
@@ -545,7 +524,7 @@
       fileLink: {
         onOpen: openFileLink,
         onMenu: openChipMenu,
-        onPick: (mode) => void startLink(mode),
+        onPick: startLink,
       },
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
@@ -922,29 +901,6 @@
     </button>
   {/snippet}
 
-  <!-- 날짜 선택기와 같은 모양이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
-  {#snippet linkItems()}
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
-      <span class="link-icon"><FileText size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">파일 선택…</span>
-      <kbd class="link-key">Ctrl+O</kbd>
-    </button>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
-      <span class="link-icon"><FolderIcon size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">폴더 선택…</span>
-      <kbd class="link-key">Ctrl+Shift+O</kbd>
-    </button>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
-      <span class="link-icon"><Network size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">네트워크 경로 입력…</span>
-    </button>
-    <div class="menu-separator link-separator"></div>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
-      <span class="link-icon"><Pencil size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">직접 경로 입력…</span>
-    </button>
-  {/snippet}
-
   <footer class="toolbar" inert={toolbarTucked}>
     <div class="group">
       <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
@@ -1018,29 +974,19 @@
     </div>
 
     <div class="group links">
-      <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 위로 고르는 메뉴가 열린다. -->
-      <div class="link-pick pn-soft">
-        <button
-          type="button"
-          class="pn-icon-button"
-          data-help="file-link"
-          aria-label="파일/폴더 링크"
-          title="파일/폴더 링크"
-          aria-haspopup="menu"
-          aria-expanded={linkMenuOpen}
-          disabled={!editable}
-          onclick={() => {
-            rememberLinkRange();
-            linkMenuOpen = !linkMenuOpen;
-          }}
-        >
-          <FolderIcon size={ICON_SIZE} />
-        </button>
-        <PopoverMenu bind:open={linkMenuOpen} placement="above" label="파일/폴더 링크">
-          <p class="link-head" aria-hidden="true"><LinkIcon size={13} strokeWidth={2.4} />파일/폴더 링크</p>
-          {@render linkItems()}
-        </PopoverMenu>
-      </div>
+      <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 링크 추가 창이 열린다. 종류는 창의 탭에서 고른다. -->
+      <button
+        type="button"
+        class="pn-icon-button"
+        data-help="file-link"
+        aria-label="파일/폴더 링크"
+        title="파일/폴더 링크"
+        aria-haspopup="dialog"
+        disabled={!editable}
+        onclick={() => startLink("file")}
+      >
+        <FolderIcon size={ICON_SIZE} />
+      </button>
     </div>
 
     <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
@@ -1055,10 +1001,7 @@
           aria-haspopup="menu"
           aria-expanded={overflowMenuOpen}
           disabled={!editable}
-          onclick={() => {
-            rememberLinkRange();
-            overflowMenuOpen = !overflowMenuOpen;
-          }}
+          onclick={() => (overflowMenuOpen = !overflowMenuOpen)}
         >
           <ChevronsRight size={ICON_SIZE} />
         </button>
@@ -1069,7 +1012,12 @@
             <div class="overflow-row">{@render listButtons()}</div>
           </div>
           <div class="menu-separator"></div>
-          {@render linkItems()}
+          <!-- 날짜 선택기와 같은 모양이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
+          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => startLink("file")}>
+            <span class="link-icon"><FolderIcon size={16} strokeWidth={2.1} /></span>
+            <span class="link-label">파일/폴더 링크…</span>
+            <kbd class="link-key">Ctrl+O</kbd>
+          </button>
         </PopoverMenu>
       </div>
     </div>
@@ -1245,10 +1193,6 @@
     gap: 2px;
   }
 
-  .link-pick {
-    position: relative;
-  }
-
   /* 숨긴 묶음이 있을 때만 보인다. 아래의 너비 조건이 켠다.
      메뉴가 도구 모음을 기준으로 놓이도록 이 묶음은 위치의 기준이 되지 않는다. 그래서 구분선도 흐름 안에 그린다. */
   .toolbar .group.overflow {
@@ -1285,42 +1229,6 @@
   /* 서식 단추는 도구 모음에서 숨겼을 때만 메뉴에 나온다. */
   .overflow-row.format {
     display: none;
-  }
-
-  /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다.
-     카드는 날짜 선택기와 같은 부드러운 면이다(app.css의 .pn-soft). */
-  .link-pick :global(.menu) {
-    min-width: 272px;
-    padding: 8px;
-    border-color: var(--pn-soft-edge);
-    border-radius: 20px;
-    background: var(--pn-soft-card);
-    box-shadow: var(--pn-soft-shadow);
-  }
-
-  .link-pick :global(.pill) {
-    border-radius: 12px;
-    background: var(--pn-soft-hover);
-  }
-
-  /* 메뉴의 머리표다. 날짜 선택기의 날짜 칩과 같은 알약이다. */
-  .link-head {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    gap: 6px;
-    height: 24px;
-    margin: 2px 4px 6px;
-    padding: 0 10px 0 9px;
-    border-radius: 999px;
-    background: var(--pn-soft-tint);
-    color: var(--pn-accent-text);
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .link-head > :global(svg) {
-    color: var(--pn-accent-strong);
   }
 
   .note .link-item {
@@ -1371,11 +1279,6 @@
 
   .link-item:hover .link-key {
     background: var(--pn-soft-card, var(--pn-surface));
-  }
-
-  .note .link-separator {
-    margin: 5px 8px;
-    background: var(--pn-soft-divider, var(--pn-border));
   }
 
   /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */

@@ -152,7 +152,7 @@ describe("파일 링크 노드", () => {
     });
   });
 
-  it("Ctrl+O, Ctrl+Shift+O로 파일과 폴더를 고른다", () => {
+  it("Ctrl+O는 파일, Ctrl+Shift+O는 폴더로 링크 추가를 시작한다", () => {
     setup();
     editor.commands.keyboardShortcut("Mod-o");
     editor.commands.keyboardShortcut("Mod-Shift-o");
