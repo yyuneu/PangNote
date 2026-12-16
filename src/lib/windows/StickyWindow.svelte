@@ -7,7 +7,7 @@
   import X from "@lucide/svelte/icons/x";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
 
   import NoteEditor from "../NoteEditor.svelte";
   import {
@@ -262,6 +262,28 @@
 
 <!-- 에셋 시트의 메모지 창이다. 머리띠를 끌어 바탕화면의 원하는 곳에 둔다. -->
 <div class="sticky" data-note-color={color}>
+  <NoteEditor
+    bind:this={noteEditor}
+    {noteId}
+    sticky
+    fontFamily={font}
+    onloaded={(note) => {
+      color = note.color;
+      colorKnown = true;
+      void claimNoteShortcut();
+      font = note.fontFamily ?? null;
+      markLoaded();
+    }}
+    onclose={beforeClose}
+    {strip}
+  />
+</div>
+
+<!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
+<ResizeGrips edges={false} corner={12} />
+
+<!-- 제목란은 편집기가 준다. 제목도 본문과 함께 저장하기 때문이다. -->
+{#snippet strip(titleField: Snippet)}
   <header class="strip" data-help-bar="sticky" use:dragRegion>
     <button
       type="button"
@@ -274,6 +296,7 @@
     >
       <Plus size={18} />
     </button>
+    {@render titleField()}
     <div class="right">
       <button
         type="button"
@@ -287,6 +310,40 @@
       >
         <Pin size={16} fill={pinned ? "currentColor" : "none"} />
       </button>
+      <div class="more" data-no-drag>
+        <button
+          type="button"
+          class="strip-button"
+          data-help="sticky-more"
+          aria-label="더보기"
+          title="더보기"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onclick={() => (menuOpen = !menuOpen)}
+        >
+          <Ellipsis size={18} />
+        </button>
+        <PopoverMenu bind:open={menuOpen} label="더보기">
+          {#if fontPage}
+            <FontPicker value={font} onselect={chooseFont} onback={() => (fontPage = false)} />
+          {:else}
+            <div class="menu-page" in:fadeIn={{ duration: 180 }}>
+              <div class="menu-label">메모 색상</div>
+              <ColorSwatches value={color} onselect={chooseColor} />
+              <div class="menu-separator"></div>
+              <FontMenuItem value={font} onopen={() => (fontPage = true)} />
+              <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
+                <LayoutList size={16} />
+                메모 목록 열기
+              </button>
+              <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
+                <CircleQuestionMark size={16} />
+                사용법
+              </button>
+            </div>
+          {/if}
+        </PopoverMenu>
+      </div>
       <button
         type="button"
         class="strip-button"
@@ -302,61 +359,6 @@
   {#if error}
     <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
-
-  <NoteEditor
-    bind:this={noteEditor}
-    {noteId}
-    sticky
-    fontFamily={font}
-    onloaded={(note) => {
-      color = note.color;
-      colorKnown = true;
-      void claimNoteShortcut();
-      font = note.fontFamily ?? null;
-      markLoaded();
-    }}
-    onclose={beforeClose}
-    {toolbarEnd}
-  />
-</div>
-
-<!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
-<ResizeGrips edges={false} corner={12} />
-
-{#snippet toolbarEnd()}
-  <div class="more">
-    <button
-      type="button"
-      class="pn-icon-button"
-      data-help="sticky-more"
-      aria-label="더보기"
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      onclick={() => (menuOpen = !menuOpen)}
-    >
-      <Ellipsis size={18} />
-    </button>
-    <PopoverMenu bind:open={menuOpen} placement="above" label="더보기">
-      {#if fontPage}
-        <FontPicker value={font} onselect={chooseFont} onback={() => (fontPage = false)} />
-      {:else}
-        <div class="menu-page" in:fadeIn={{ duration: 180 }}>
-          <div class="menu-label">메모 색상</div>
-          <ColorSwatches value={color} onselect={chooseColor} />
-          <div class="menu-separator"></div>
-          <FontMenuItem value={font} onopen={() => (fontPage = true)} />
-          <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
-            <LayoutList size={16} />
-            메모 목록 열기
-          </button>
-          <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
-            <CircleQuestionMark size={16} />
-            사용법
-          </button>
-        </div>
-      {/if}
-    </PopoverMenu>
-  </div>
 {/snippet}
 
 <style>
@@ -375,6 +377,9 @@
 
   .strip {
     animation: strip-in 0.6s var(--pn-ease-spring) 80ms backwards;
+    /* 더보기 메뉴가 본문 위에 펼쳐지게 한다. */
+    position: relative;
+    z-index: 20;
     display: flex;
     flex: none;
     align-items: center;
@@ -388,12 +393,13 @@
 
   .right {
     display: flex;
+    flex: none;
     gap: 2px;
-    margin-left: auto;
   }
 
   .strip-button {
     display: grid;
+    flex: none;
     place-items: center;
     width: 28px;
     height: 28px;
@@ -429,7 +435,8 @@
     }
   }
 
-  .strip-button[aria-pressed="true"]:not(:disabled) {
+  .strip-button[aria-pressed="true"]:not(:disabled),
+  .strip-button[aria-expanded="true"]:not(:disabled) {
     background: var(--note-pressed);
   }
 
@@ -443,13 +450,25 @@
     flex: none;
   }
 
-  /* 도구 모음의 다른 단추처럼 메모 색을 진하게 한 색으로 표시한다. */
-  .more > .pn-icon-button:hover:not(:disabled) {
-    background: var(--note-hover);
+  /* 낮은 창에서는 메뉴 안에서 굴린다. 창 밖으로 잘려 닿을 수 없는 항목이 생기지 않게 한다. */
+  .more :global(.menu) {
+    box-sizing: border-box;
+    max-height: calc(100vh - 50px);
+    overflow: hidden auto;
   }
 
-  .more > .pn-icon-button[aria-expanded="true"]:not(:disabled) {
-    background: var(--note-pressed);
+  /* 좁은 창에서는 메뉴를 단추가 아니라 창의 오른쪽 끝에 맞춘다. 왼쪽이 잘리지 않는다. */
+  @media (max-width: 340px) {
+    .more {
+      position: static;
+    }
+
+    .more :global(.menu) {
+      right: clamp(0px, calc(100vw - 260px), 6px);
+      padding-inline: 4px;
+      max-height: calc(100vh - 48px);
+      scrollbar-width: none;
+    }
   }
 
   .error {

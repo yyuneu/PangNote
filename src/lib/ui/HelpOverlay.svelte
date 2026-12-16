@@ -477,9 +477,9 @@
         <span class="view-content"><Keyboard size={15} /><span class="text">단축키</span></span>
       </button>
     </div>
-    <button type="button" class="pn-soft-button primary close" bind:this={closeButton} onclick={onclose}>
+    <button type="button" class="pn-soft-button primary close" aria-label="닫기" bind:this={closeButton} onclick={onclose}>
       <X size={15} strokeWidth={2.4} />
-      닫기
+      <span class="text">닫기</span>
     </button>
   </div>
 
@@ -750,7 +750,7 @@
     gap: 5px;
   }
 
-  /* 좁은 창에서는 탭의 글자를 뺀다. 닫기는 늘 글자와 함께 보인다. */
+  /* 좁은 창에서는 탭의 글자를, 아주 좁으면 닫기의 글자도 뺀다. 머리띠의 버튼과 겹치지 않게 한다. */
   @media (max-width: 420px) {
     .view {
       padding: 0 9px;
@@ -758,6 +758,16 @@
 
     .view .text {
       display: none;
+    }
+  }
+
+  @media (max-width: 300px) {
+    .close .text {
+      display: none;
+    }
+
+    .dock .close {
+      padding: 0 9px;
     }
   }
 
