@@ -8,12 +8,17 @@ const LEAVE_MILLISECONDS = 240;
 /** 한 번에 움직이는 링크 수의 한도다. 여러 개를 한꺼번에 지울 때 움직임을 많이 만들지 않는다. */
 const LEAVE_LIMIT = 3;
 
-const leaveKey = new PluginKey<DecorationSet>("fileLinkLeave");
+/** 글자 사이에 놓이는 덩어리다. 파일 링크와 클릭 복사가 같은 움직임을 쓴다. */
+const CHIP_NODES = new Set(["fileLink", "copyChip"]);
+/** 클릭 복사를 글자로 되돌렸을 때 바탕이 옅어지는 애니메이션의 이름과 클래스다. 모양은 편집기의 스타일에 있다. */
+const RESTORED = "pn-chip-restored";
+
+const leaveKey = new PluginKey<DecorationSet>("chipLeave");
 
 /** 지워진 링크의 그림이다. 폭이 줄어들어 뒤의 글이 빈자리로 미끄러져 온다. */
 function leavingChip(chip: HTMLElement, width: number, onEnd: () => void): HTMLElement {
   const ghost = chip.cloneNode(true) as HTMLElement;
-  ghost.classList.remove("selected", "opening");
+  ghost.classList.remove("selected", "opening", "copied");
   ghost.classList.add("leaving");
   ghost.removeAttribute("title");
   ghost.removeAttribute("role");
@@ -33,7 +38,7 @@ function leavingChip(chip: HTMLElement, width: number, onEnd: () => void): HTMLE
 }
 
 /** 이 변경이 지우는 링크의 변경 전 위치다. 한 문단 안에서 지울 때만 센다. 링크를 고치는 변경은 지우는 것이 아니다. */
-export function removedLinks(tr: Transaction): number[] {
+export function removedChips(tr: Transaction): number[] {
   const found: number[] = [];
   tr.steps.forEach((step, index) => {
     const doc = tr.docs[index];
@@ -43,15 +48,20 @@ export function removedLinks(tr: Transaction): number[] {
       const after = tr.docs[index + 1] ?? tr.doc;
       let replaced = false;
       after.nodesBetween(newFrom, newTo, (node) => {
-        if (node.type.name === "fileLink") replaced = true;
+        if (CHIP_NODES.has(node.type.name)) replaced = true;
       });
       if (replaced) return;
       doc.nodesBetween(from, to, (node, pos) => {
-        if (node.type.name === "fileLink") found.push(back.map(pos));
+        if (CHIP_NODES.has(node.type.name)) found.push(back.map(pos));
       });
     });
   });
   return found;
+}
+
+/** 덩어리를 글자로 되돌린 변경임을 표시한다. 줄어드는 그림 대신 되돌린 글자의 바탕이 옅어지며 사라진다. */
+export function markRestored(tr: Transaction, ranges: { from: number; to: number }[]): Transaction {
+  return tr.setMeta(leaveKey, ranges);
 }
 
 /**
@@ -59,7 +69,7 @@ export function removedLinks(tr: Transaction): number[] {
  *
  * 다음 키를 누르면 그림을 바로 치운다. 이어서 한글을 조합하는 동안 커서 옆의 화면이 바뀌면 조합이 끊길 수 있기 때문이다.
  */
-export function fileLinkLeave(): Plugin<DecorationSet> {
+export function chipLeave(): Plugin<DecorationSet> {
   let view: EditorView | null = null;
 
   const clear = (): void => {
@@ -72,12 +82,19 @@ export function fileLinkLeave(): Plugin<DecorationSet> {
     state: {
       init: () => DecorationSet.empty,
       apply(tr, current) {
-        if (tr.getMeta(leaveKey) === "clear") return DecorationSet.empty;
+        const meta: unknown = tr.getMeta(leaveKey);
+        if (meta === "clear") return DecorationSet.empty;
+        if (Array.isArray(meta)) {
+          return DecorationSet.create(
+            tr.doc,
+            (meta as { from: number; to: number }[]).map(({ from, to }) => Decoration.inline(from, to, { class: RESTORED })),
+          );
+        }
         if (!tr.docChanged) return current;
         // 글이 바뀌면 앞선 그림은 치운다. 화면은 아직 변경 전이므로 지워질 링크의 크기를 잴 수 있다.
         if (!view || typeof view.dom.animate !== "function" || prefersReducedMotion()) return DecorationSet.empty;
         const chips: Decoration[] = [];
-        for (const pos of removedLinks(tr)) {
+        for (const pos of removedChips(tr)) {
           if (chips.length >= LEAVE_LIMIT) break;
           const dom = view.nodeDOM(pos);
           const at = tr.mapping.map(pos);
@@ -93,6 +110,10 @@ export function fileLinkLeave(): Plugin<DecorationSet> {
       handleDOMEvents: {
         keydown() {
           clear();
+          return false;
+        },
+        animationend(_, event) {
+          if (event.animationName === RESTORED) clear();
           return false;
         },
       },

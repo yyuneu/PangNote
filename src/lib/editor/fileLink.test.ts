@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewBlocks } from "../ui/docPreview";
 import { createNoteEditor } from "./createEditor";
 import type { FileLinkAttrs } from "./fileLink";
-import { removedLinks } from "./fileLinkLeave";
+import { removedChips } from "./chipLeave";
 import { checkLinkPath, defaultLinkName, guessLinkKind } from "./linkPath";
 
 describe("checkLinkPath", () => {
@@ -159,14 +159,14 @@ describe("파일 링크 노드", () => {
       { type: "paragraph", content: [{ type: "fileLink", attrs: link }] },
     ]);
     const { tr } = editor.state;
-    expect(removedLinks(editor.state.tr.delete(2, 3))).toEqual([2]);
-    expect(removedLinks(editor.state.tr.delete(1, 3))).toEqual([2]);
+    expect(removedChips(editor.state.tr.delete(2, 3))).toEqual([2]);
+    expect(removedChips(editor.state.tr.delete(1, 3))).toEqual([2]);
     // 앞에 글을 넣은 뒤 지워도 변경 전의 위치로 센다
-    expect(removedLinks(tr.insertText("나다", 1).delete(4, 5))).toEqual([2]);
+    expect(removedChips(tr.insertText("나다", 1).delete(4, 5))).toEqual([2]);
     // 글자만 지우기, 링크 고치기, 여러 문단을 함께 지우기는 대상이 아니다
-    expect(removedLinks(editor.state.tr.delete(1, 2))).toEqual([]);
-    expect(removedLinks(editor.state.tr.setNodeMarkup(2, undefined, { ...link, name: "새 이름" }))).toEqual([]);
-    expect(removedLinks(editor.state.tr.delete(2, 6))).toEqual([]);
+    expect(removedChips(editor.state.tr.delete(1, 2))).toEqual([]);
+    expect(removedChips(editor.state.tr.setNodeMarkup(2, undefined, { ...link, name: "새 이름" }))).toEqual([]);
+    expect(removedChips(editor.state.tr.delete(2, 6))).toEqual([]);
   });
 
   it("Ctrl+O는 파일, Ctrl+Shift+O는 폴더로 링크 추가를 시작한다", () => {

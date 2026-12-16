@@ -144,6 +144,11 @@ export const HELP_ITEMS: HelpItem[] = [
     keys: "Ctrl+O",
   },
   {
+    target: "copy-chip",
+    name: "클릭 복사",
+    description: "고른 글자를 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
+  },
+  {
     target: "pin",
     name: "항상 위에",
     description: "다른 창 위에 고정해요",
@@ -287,6 +292,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "폴더 링크", keys: "Ctrl+Shift+O" },
       { name: "파일 · 폴더를 놓아 링크", keys: "끌기" },
       { name: "웹 링크 열기", keys: "클릭" },
+      { name: "클릭 복사한 글자 복사", keys: "클릭" },
     ],
   },
   {
