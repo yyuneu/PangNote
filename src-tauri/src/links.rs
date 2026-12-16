@@ -1,4 +1,4 @@
-//! 메모의 파일·폴더·네트워크 경로 링크를 연다.
+//! 메모의 파일·폴더·네트워크 경로 링크와 웹 링크를 연다.
 //!
 //! 원본을 복사하지 않고 경로만 참조한다. 경로는 셸 명령 문자열에 넣지 않고 Windows 셸 API
 //! (`ShellExecuteW`, `SHOpenFolderAndSelectItems`)에 하나의 인자로 넘긴다. 실행 파일은 열지 않고
@@ -6,6 +6,8 @@
 //! 목록에 없는 형식은 Windows가 위험하다고 보는지(`AssocIsDangerous`)로 다시 확인한다.
 //! 네트워크가 느려도 앱이 멈추지 않게 모든 파일 시스템 접근은 별도 스레드에서 하고, 존재 확인은 정해진
 //! 시간까지만 기다린다. 경로를 주기적으로 확인하지 않는다.
+//!
+//! 웹 링크는 경로와 따로 검사한다(`validate_web`). 경로 검사는 주소를 일부러 거절하므로 함께 쓰지 않는다.
 
 use std::time::Duration;
 
@@ -13,6 +15,8 @@ use serde::Serialize;
 
 /// 경로의 최대 글자 수다. 긴 경로와 네트워크 경로를 담을 만큼 넉넉하다.
 const MAX_PATH_CHARS: usize = 2048;
+/// 웹 주소의 최대 글자 수다.
+const MAX_URL_CHARS: usize = 8192;
 /// 연결되지 않은 NAS처럼 응답이 없는 경로를 기다리는 최대 시간이다.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -287,6 +291,43 @@ pub fn open(raw: &str) -> Result<OpenOutcome, String> {
     Ok(OpenOutcome::Opened)
 }
 
+const NOT_WEB: &str = "http나 https로 시작하는 주소만 열 수 있어요.";
+const BAD_URL: &str = "주소가 올바르지 않아 열지 못했어요.";
+const NO_BROWSER: &str =
+    "기본 브라우저를 열지 못했어요. Windows 설정에서 기본 브라우저를 확인해 주세요.";
+
+/// 기본 브라우저로 열 수 있는 웹 주소인지 검사한다.
+///
+/// `http`와 `https`만 받는다. 다른 이름의 주소는 Windows가 그 주소를 맡은 프로그램을 실행하기 때문이다.
+/// 주소는 브라우저의 실행 인자로 넘어간다. 인자를 나누거나 끝낼 수 있는 공백, 따옴표, 제어 문자는 받지 않는다.
+/// 화면이 주소를 표준 형식으로 바꿔 보내므로 올바른 주소에는 이런 문자가 없다.
+fn validate_web(url: &str) -> Result<&str, &'static str> {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(NOT_WEB);
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return Err(NOT_WEB);
+    }
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let invalid =
+        |c: char| c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>' | '\\' | '`');
+    if host.is_empty()
+        || host.starts_with(':')
+        || url.chars().count() > MAX_URL_CHARS
+        || url.chars().any(invalid)
+    {
+        return Err(BAD_URL);
+    }
+    Ok(url)
+}
+
+/// 웹 주소를 기본 브라우저로 연다. 시간이 걸릴 수 있으므로 화면 스레드에서 부르지 않는다.
+pub fn open_web(url: &str) -> Result<(), String> {
+    let url = validate_web(url)?;
+    shell::open(url).map_err(|_| NO_BROWSER.into())
+}
+
 /// 파일이나 폴더를 고르는 Windows 기본 선택 창을 띄운다. 고르지 않고 닫으면 `None`이다.
 /// `owner`는 선택 창이 앞에 놓일 창의 핸들이다. 선택 창을 닫을 때까지 돌아오지 않는다.
 pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String> {
@@ -505,6 +546,48 @@ mod tests {
             validate(&format!("C:\\{}", "a".repeat(3000))),
             Err(PathError::TooLong)
         );
+    }
+
+    #[test]
+    fn 웹_주소는_http와_https만_받는다() {
+        for url in [
+            "https://example.com/docs",
+            "http://example.com",
+            "HTTPS://EXAMPLE.COM/",
+            "http://localhost:8080/a?b=c&d=%20#e",
+            "https://xn--3e0b707e.kr/%ED%95%9C%EA%B8%80",
+            "http://[::1]:3000/",
+        ] {
+            assert_eq!(validate_web(url), Ok(url), "{url}");
+        }
+        for url in [
+            "",
+            "example.com",
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "mailto:a@example.com",
+            "ms-settings:privacy",
+            "ftp://example.com/a",
+            "shell://startup",
+            " https://example.com",
+            r"C:\Windows\System32\calc.exe",
+        ] {
+            assert_eq!(validate_web(url), Err(NOT_WEB), "{url:?}");
+        }
+        for url in [
+            "https://",
+            "https:///path",
+            "https://user@",
+            "https://:80/",
+            "https://example.com/a b",
+            "https://example.com/\" --flag",
+            "https://example.com\\@evil.test",
+            "https://example.com/\n",
+        ] {
+            assert_eq!(validate_web(url), Err(BAD_URL), "{url:?}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(MAX_URL_CHARS));
+        assert_eq!(validate_web(&long), Err(BAD_URL));
     }
 
     #[test]

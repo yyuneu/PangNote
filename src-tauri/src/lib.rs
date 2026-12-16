@@ -89,6 +89,7 @@ macro_rules! app_commands {
             commands::seneca::seneca_set_history_favorite,
             commands::seneca::seneca_delete_history,
             commands::links::open_link,
+            commands::links::open_web_link,
             commands::links::pick_link_path,
             commands::settings::get_setting,
             commands::settings::set_setting,
