@@ -15,7 +15,7 @@ export interface FileLinkOptions {
   onOpen: ((attrs: FileLinkAttrs) => Promise<void>) | null;
   /** 링크를 오른쪽 클릭했을 때 메뉴를 연다. 좌표는 화면 기준이다. */
   onMenu: ((pos: number, attrs: FileLinkAttrs, x: number, y: number) => void) | null;
-  /** Ctrl+O, Ctrl+Shift+O로 파일이나 폴더를 고른다. */
+  /** Ctrl+O, Ctrl+Shift+O로 링크 추가 창의 파일이나 폴더 탭을 연다. */
   onPick: ((mode: "file" | "folder") => void) | null;
 }
 
