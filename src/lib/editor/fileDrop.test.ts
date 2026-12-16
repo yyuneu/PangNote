@@ -65,6 +65,23 @@ describe("끌어온 파일의 링크", () => {
     expect(outline()).toBe("(가, 나)");
   });
 
+  it("글 옆에는 그 줄에 이어 넣는다", () => {
+    setup(text("가나"), { type: "paragraph", attrs: { checked: false, due: null }, content: [{ type: "text", text: "할 일" }] });
+    expect(dropLinks(editor, { pos: 2, place: "text" }, LINKS)).toBe(true);
+    expect(outline()).toBe("(가[회의록.pdf] [디자인] 나, 할 일)");
+    // 이미 공백이 있는 자리에는 공백을 더하지 않는다
+    const end = editor.state.doc.content.size;
+    dropLinks(editor, { pos: end - 3, place: "text" }, [LINKS[0]]);
+    expect(outline()).toBe("(가[회의록.pdf] [디자인] 나, 할[회의록.pdf] 일)");
+    expect(editor.getJSON().content?.[1].attrs?.checked).toBe(false);
+  });
+
+  it("글 옆에 넣을 수 없게 되면 문서의 끝에 넣는다", () => {
+    setup({ type: "codeBlock", content: [{ type: "text", text: "code" }] });
+    dropLinks(editor, { pos: 2, place: "text" }, [LINKS[0]]);
+    expect(editor.getJSON().content?.map((node) => node.type)).toEqual(["codeBlock", "paragraph"]);
+  });
+
   it("빈 문단은 채우고 빈 할 일은 남긴다", () => {
     setup({ type: "paragraph" });
     dropAt("", false);
@@ -101,10 +118,10 @@ describe("끌어온 파일의 링크", () => {
 
   it("넣을 수 없는 자리가 되었으면 문서의 끝에 넣는다", () => {
     setup(text("가나다"));
-    const tr = insertLinkLines(editor.state, { pos: 2, item: false }, LINKS);
+    const tr = insertLinkLines(editor.state, { pos: 2, place: "line" }, LINKS);
     expect(tr).not.toBeNull();
     editor.view.dispatch(tr!);
     expect(outline()).toBe("(가나다, [회의록.pdf], [디자인])");
-    expect(insertLinkLines(editor.state, { pos: 0, item: false }, [])).toBeNull();
+    expect(insertLinkLines(editor.state, { pos: 0, place: "line" }, [])).toBeNull();
   });
 });
