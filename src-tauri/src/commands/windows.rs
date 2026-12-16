@@ -115,20 +115,30 @@ pub(super) fn resize_on_monitor(
     size: PhysicalSize<u32>,
 ) -> tauri::Result<()> {
     window.set_size(size)?;
-    let Some(monitor) = window.current_monitor()? else {
-        return Ok(());
-    };
-    let area = monitor.work_area();
-    let position = window.outer_position()?;
-    // 바깥 위치는 보이지 않는 크기 조절 테두리까지 포함한다. 같은 기준인 바깥 크기로 계산한다.
-    let outer = window.outer_size()?;
-    let (width, height) = (outer.width.max(size.width), outer.height.max(size.height));
-    let x = slide_into(position.x, width, area.position.x, area.size.width);
-    let y = slide_into(position.y, height, area.position.y, area.size.height);
-    if (x, y) != (position.x, position.y) {
-        window.set_position(PhysicalPosition::new(x, y))?;
+    let position = position_on_monitor(window, size)?;
+    if position != window.outer_position()? {
+        window.set_position(position)?;
     }
     Ok(())
+}
+
+/// 창의 안쪽 크기가 `size`일 때 모니터의 작업 영역 밖으로 넘어가지 않는 위치다. 넘어가지 않으면 지금 위치다.
+pub(super) fn position_on_monitor(
+    window: &WebviewWindow,
+    size: PhysicalSize<u32>,
+) -> tauri::Result<PhysicalPosition<i32>> {
+    let position = window.outer_position()?;
+    let Some(monitor) = window.current_monitor()? else {
+        return Ok(position);
+    };
+    let area = monitor.work_area();
+    // 바깥 위치는 보이지 않는 크기 조절 테두리까지 포함한다. 같은 기준인 바깥 크기로 계산한다.
+    let (outer, inner) = (window.outer_size()?, window.inner_size()?);
+    let width = size.width + outer.width.saturating_sub(inner.width);
+    let height = size.height + outer.height.saturating_sub(inner.height);
+    let x = slide_into(position.x, width, area.position.x, area.size.width);
+    let y = slide_into(position.y, height, area.position.y, area.size.height);
+    Ok(PhysicalPosition::new(x, y))
 }
 
 /// 한 축에서 창이 화면의 끝을 넘지 않는 시작 위치다. 넘지 않으면 그대로 두고, 창이 화면보다

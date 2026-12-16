@@ -6,14 +6,15 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, Webvi
 use crate::storage::{NoteWindowState, Storage, StorageError};
 use crate::taskbar::{self, TaskbarPolicy};
 
-use super::windows::{current_geometry, place, reveal_later};
+use super::note_roll::{RolledNotes, geometry_to_save};
+use super::windows::{place, reveal_later};
 use super::{
-    BROWSER_KEYS, NOTE_WINDOW_OPENED, NOTE_WINDOW_PREFIX, browser_args, notify_main_window,
-    window_error,
+    BROWSER_KEYS, NOTE_WINDOW_OPENED, NOTE_WINDOW_PREFIX, NOTE_WINDOW_RAISED, browser_args,
+    notify_main_window, window_error,
 };
 
 const NOTE_WINDOW_SIZE: (f64, f64) = (420.0, 520.0);
-const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
+pub(super) const NOTE_WINDOW_MIN_SIZE: (f64, f64) = (260.0, 200.0);
 
 /// 메모 창의 바탕색이다. 화면의 기본 메모 색(`--note-body`)과 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
 /// 사용자가 바꾼 색과 내 색 칸의 값은 화면만 알고 있으므로 기본값을 쓴다. 창은 내용을 그린 뒤에 보이므로 차이가 드러나지 않는다.
@@ -101,14 +102,15 @@ pub async fn set_note_window_pinned(
     storage.set_note_window_pinned(note_id, pinned).await
 }
 
-/// 호출한 독립 메모 창의 현재 위치와 크기를 저장한다.
+/// 호출한 독립 메모 창의 현재 위치와 크기를 저장한다. 접혀 있으면 펼친 크기를 저장한다.
 #[tauri::command]
 pub async fn save_note_window_geometry(
     window: WebviewWindow,
     storage: State<'_, Storage>,
+    rolled: State<'_, RolledNotes>,
 ) -> Result<(), StorageError> {
     let note_id = note_id_of(&window)?.to_owned();
-    match current_geometry(&window)? {
+    match geometry_to_save(&window, &rolled)? {
         Some(geometry) => storage.set_note_window_geometry(note_id, geometry).await,
         None => Ok(()),
     }
@@ -143,6 +145,7 @@ pub fn open_note_window_for(
     if let Some(window) = app.get_webview_window(&label) {
         let _ = window.show();
         let _ = window.unminimize();
+        let _ = window.emit_to(window.label(), NOTE_WINDOW_RAISED, ());
         return window.set_focus();
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
@@ -174,7 +177,7 @@ pub(super) fn note_window_label(note_id: &str) -> String {
 }
 
 /// 창의 라벨에서 메모 식별자를 얻는다. 독립 메모 창이 아니면 거부한다.
-fn note_id_of(window: &WebviewWindow) -> Result<&str, StorageError> {
+pub(super) fn note_id_of(window: &WebviewWindow) -> Result<&str, StorageError> {
     window
         .label()
         .strip_prefix(NOTE_WINDOW_PREFIX)
