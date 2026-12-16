@@ -454,6 +454,17 @@ export function openWebLink(url: string): Promise<void> {
   return invoke("open_web_link", { url });
 }
 
+/** 끌어온 경로다. 종류를 제때 확인하지 못하면 `kind`가 `null`이다. */
+export interface DroppedPath {
+  path: string;
+  kind: "file" | "folder" | "network" | null;
+}
+
+/** 끌어온 경로가 파일인지 폴더인지 확인한다. 링크로 쓸 수 없는 경로는 결과에서 빠진다. */
+export function inspectDroppedPaths(paths: string[]): Promise<DroppedPath[]> {
+  return invoke<DroppedPath[]>("inspect_dropped_paths", { paths });
+}
+
 /** Windows 기본 선택 창으로 파일이나 폴더를 고른다. 고르지 않으면 `null`이다. */
 export function pickLinkPath(folder: boolean): Promise<string | null> {
   return invoke<string | null>("pick_link_path", { folder });

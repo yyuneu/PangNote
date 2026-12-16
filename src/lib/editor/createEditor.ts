@@ -57,11 +57,11 @@ const ExtraShortcuts = Extension.create({
 
 const DIVIDER = "horizontalRule";
 /** 한 번에 미끄러지게 하는 블록 수의 한도다. 화면에 보이는 블록만 움직이므로 보통 이보다 적다. */
-const SLIDE_LIMIT = 40;
+export const SLIDE_LIMIT = 40;
 /** 한 번에 사라지는 선을 그리는 한도다. 구분선 여러 개를 한꺼번에 지울 때 그림을 많이 만들지 않는다. */
 const ERASE_LIMIT = 3;
 /** 아래 글이 미끄러지는 시간이다. */
-const SLIDE_MILLISECONDS = 320;
+export const SLIDE_MILLISECONDS = 320;
 /** 아래 글이 자리를 비켜 준 뒤에 선을 긋기 시작하는 지연이다. */
 const DRAW_DELAY_MILLISECONDS = 90;
 
@@ -77,7 +77,7 @@ interface DividerSnapshot {
  * 내용의 아래 끝이다. 마지막 블록의 배치 위치로 잰다. 본문 영역은 화면을 채우도록 최소 높이가 있어 영역의 높이로는 알 수 없다.
  * 배치 값(offsetTop)은 진행 중인 애니메이션의 transform에 영향받지 않는다.
  */
-function contentBottom(root: HTMLElement): number {
+export function contentBottom(root: HTMLElement): number {
   const last = root.lastElementChild;
   return last instanceof HTMLElement ? last.offsetTop + last.offsetHeight : 0;
 }
@@ -108,7 +108,7 @@ function hasDivider(content: Fragment): boolean {
 }
 
 /** `start` 뒤에 오는 요소를 문서 순서대로 준다. 같은 부모의 뒤 형제, 그다음 부모의 뒤 형제 순서로 `root`까지 올라간다. */
-function* followers(start: Element, root: Element): Generator<Element> {
+export function* followers(start: Element, root: Element): Generator<Element> {
   for (let node: Element | null = start; node && node !== root; node = node.parentElement) {
     for (let next = node.nextElementSibling; next; next = next.nextElementSibling) yield next;
   }

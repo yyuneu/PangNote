@@ -20,6 +20,9 @@ export interface FileLinkOptions {
 }
 
 declare module "@tiptap/core" {
+  interface Storage {
+    fileLink: { inserted: Set<string> };
+  }
   interface Commands<ReturnType> {
     fileLink: {
       /** 커서 자리에 링크를 넣고 뒤에 공백을 하나 둔다. 공백이 있어야 링크 뒤에 바로 이어 쓸 수 있다. */
@@ -42,7 +45,7 @@ function attrsOf(node: { attrs: Record<string, unknown> }): FileLinkAttrs {
   return { path: String(node.attrs.path ?? ""), name: String(node.attrs.name ?? ""), kind: kindOf(node.attrs.kind) };
 }
 
-export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }>({
+export const FileLink = Node.create<FileLinkOptions, { inserted: Set<string> }>({
   name: "fileLink",
   group: "inline",
   inline: true,
@@ -57,7 +60,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
 
   addStorage() {
     // 방금 넣은 링크의 경로다. 그 링크만 나타날 때 튀어나온다. 문서를 열 때는 튀지 않는다.
-    return { inserted: null };
+    return { inserted: new Set<string>() };
   },
 
   addAttributes() {
@@ -103,7 +106,8 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
       insertFileLink:
         (attrs) =>
         ({ commands }) => {
-          this.storage.inserted = attrs.path;
+          this.storage.inserted.clear();
+          this.storage.inserted.add(attrs.path);
           return commands.insertContent([
             { type: this.name, attrs },
             { type: "text", text: " " },
@@ -189,10 +193,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
         if (typeof pos === "number") this.options.onMenu?.(pos, current, event.clientX, event.clientY);
       });
 
-      if (this.storage.inserted !== null && this.storage.inserted === current.path) {
-        this.storage.inserted = null;
-        queueMicrotask(() => springPop(dom, 0.5));
-      }
+      if (this.storage.inserted.delete(current.path)) queueMicrotask(() => springPop(dom, 0.5));
 
       return {
         dom,
