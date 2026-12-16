@@ -53,6 +53,7 @@
   import DatePicker from "./ui/DatePicker.svelte";
   import { warmDatePicker } from "./ui/warmDatePicker";
   import FindBar from "./ui/FindBar.svelte";
+  import { noteLabel, type NoteLabel } from "./ui/noteLabel";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
   import StripTitle from "./ui/StripTitle.svelte";
@@ -71,6 +72,8 @@
     onabandon,
     onclose,
     strip,
+    rolled = null,
+    onneedview,
   }: {
     noteId: string;
     /** 내용을 바꿀 수 없게 보여 주는지 여부다. */
@@ -94,6 +97,13 @@
     onclose?: () => Promise<void> | void;
     /** 독립 메모 창의 머리띠다. 편집기 위에 그리며 제목란을 받아 안에 놓는다. 주지 않으면 제목란을 본문 위에 둔다. */
     strip?: Snippet<[Snippet]>;
+    /**
+     * 창을 접고 펴는 동안과 접혀 있는 동안 고정할 편집기의 크기다. 창 크기가 바뀌는 동안 본문을 다시 배치하지 않고,
+     * 스크롤 위치도 그대로 남는다. `hidden`이면 보이지 않고 입력도 받지 않는다.
+     */
+    rolled?: { width: number; height: number; hidden: boolean } | null;
+    /** 저장하지 못한 안내처럼 사용자가 봐야 하는 것이 생기면 호출된다. 접혀 있는 창을 펴는 데 쓴다. */
+    onneedview?: () => void;
   } = $props();
 
   const SAVE_STATE_LABEL: Record<SaveState, string> = {
@@ -275,7 +285,35 @@
     editor?.chain().focus("start").setMeta(KEEP_DUE, true).run();
   }
 
-  /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
+  /** 사용자가 답해야 하는 안내가 떠 있는지 여부다. */
+  const needsView = $derived(closeBlocked || loadError !== null || saveState === "conflict" || saveState === "gone");
+
+  $effect(() => {
+    if (needsView) onneedview?.();
+  });
+
+  /**
+   * 창을 접기 전에 떠 있는 것을 닫고, 접은 창에 보일 이름을 돌려준다. 제목이 없으면 본문 첫 줄이다.
+   * 아직 불러오지 않았거나 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
+   */
+  export function prepareRoll(): NoteLabel | null {
+    if (!editor || !loaded || needsView || linkDialog !== null) return null;
+    dueTargetId = null;
+    styleMenuOpen = false;
+    overflowMenuOpen = false;
+    chipMenuOpen = false;
+    copyMenuOpen = false;
+    hideWebTip();
+    hideCopyTip();
+    closeFind();
+    return noteLabel({ title, preview: title.trim() === "" ? editor.getText({ blockSeparator: "\n" }).trimStart() : "" });
+  }
+
+  /** 본문에 포커스를 돌려준다. 커서와 스크롤 위치는 그대로다. */
+  export function restoreFocus(): void {
+    if (editable) editor?.view.focus();
+  }
+
   /** 찾기 줄을 연다. 한 문단 안에서 고른 글자가 있으면 그 글자를 찾는다. 이미 열려 있으면 입력 칸으로 간다. */
   export function openFind(): void {
     if (!editor || linkDialog !== null) return;
@@ -347,6 +385,7 @@
     }, FIND_FADE);
   }
 
+  /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
   function onBodyKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape" && finding && !event.isComposing && dueTargetId === null) {
       event.preventDefault();
@@ -1077,7 +1116,17 @@
 
 {#if strip}{@render strip(titleField)}{/if}
 
-<section class="note" class:sticky class:tucked={toolbarTucked} bind:this={noteElement}>
+<section
+  class="note"
+  class:sticky
+  class:tucked={toolbarTucked}
+  class:rolled={rolled !== null}
+  class:away={rolled?.hidden}
+  inert={rolled?.hidden}
+  style:width={rolled && `${rolled.width}px`}
+  style:height={rolled && `${rolled.height}px`}
+  bind:this={noteElement}
+>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
@@ -1557,6 +1606,19 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    transition:
+      opacity 240ms var(--pn-ease-soft),
+      translate 280ms var(--pn-ease-soft);
+  }
+
+  /* 창을 접고 펴는 동안의 편집기다. 크기를 고정해 창 크기가 바뀌어도 본문을 다시 배치하지 않는다. */
+  .note.rolled {
+    flex: none;
+  }
+
+  .note.away {
+    opacity: 0;
+    translate: 0 -10px;
   }
 
   .banner {

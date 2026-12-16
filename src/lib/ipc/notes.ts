@@ -431,6 +431,19 @@ export function saveNoteWindowGeometry(): Promise<void> {
   return invoke<void>("save_note_window_geometry");
 }
 
+/**
+ * 이 독립 메모 창을 머리띠만 남기고 접는다. `width`는 접은 창의 너비다. 다 접힌 뒤에 끝난다.
+ * 접은 크기는 저장하지 않으므로 앱을 다시 실행하면 펼친 채로 열린다. 다시 폈을 때의 창 크기를 돌려준다.
+ */
+export function rollNoteWindow(width: number, animate: boolean): Promise<{ width: number; height: number }> {
+  return invoke<{ width: number; height: number }>("roll_note_window", { width, animate });
+}
+
+/** 접은 독립 메모 창을 원래 크기로 편다. 다 펴진 뒤에 끝난다. */
+export function unrollNoteWindow(animate: boolean): Promise<void> {
+  return invoke<void>("unroll_note_window", { animate });
+}
+
 /** 사용자가 이 독립 메모 창을 닫았음을 기록한다. 다음 실행 때 다시 열지 않는다. */
 export function markNoteWindowClosed(): Promise<void> {
   return invoke<void>("mark_note_window_closed");

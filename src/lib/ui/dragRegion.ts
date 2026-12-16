@@ -6,6 +6,8 @@ const DRAG_THRESHOLD = 3;
 export interface DragRegionOptions {
   /** 두 번 누르면 창을 최대화하거나 이전 크기로 되돌린다. */
   maximizeOnDoubleClick?: boolean;
+  /** 빈 곳을 두 번 누르면 호출된다. */
+  ondoubleclick?: () => void;
 }
 
 /**
@@ -74,9 +76,9 @@ export function dragRegion(node: HTMLElement, options: DragRegionOptions = {}) {
   }
 
   function onDoubleClick(event: MouseEvent): void {
-    if (options.maximizeOnDoubleClick && event.button === 0 && isHandle(event)) {
-      void appWindow.toggleMaximize();
-    }
+    if (event.button !== 0 || !isHandle(event)) return;
+    if (options.maximizeOnDoubleClick) void appWindow.toggleMaximize();
+    options.ondoubleclick?.();
   }
 
   node.addEventListener("mousedown", onMouseDown);
