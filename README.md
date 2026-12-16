@@ -1,192 +1,174 @@
-<p align="center">
-  <img src=".github/assets/poster-01-cover.webp" alt="pangnote — 메모와 할 일을 한곳에서" width="100%">
-</p>
+<div align="center">
 
-# pangnote
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+  <img src=".github/assets/logo-light.svg" alt="pangnote" width="236">
+</picture>
 
-**생각은 가볍게, 기록은 안전하게.**
+<h3>메모와 할 일을 한곳에서</h3>
 
-pangnote(팡노트)는 메모부터 할 일, 일정 관리까지 하나의 흐름으로 연결하는 Windows용 로컬 데스크톱 애플리케이션입니다.
+생각은 가볍게, 기록은 안전하게.
 
-떠오르는 생각을 자유롭게 기록하고, 필요한 문단을 할 일로 바꿔 마감일을 설정하세요. 메모에 기록한 할 일은 캘린더에서 일정과 함께 확인하고, 자주 사용하는 메모와 달력은 바탕화면에 띄워 언제든 확인할 수 있습니다.
+[![Release](https://img.shields.io/github/v/release/yyuneu/PangNote?style=flat-square&label=release&labelColor=4F4F55&color=9B72D2)](https://github.com/yyuneu/PangNote/releases/latest) [![Platform](https://img.shields.io/badge/platform-Windows-4B7FBD?style=flat-square&labelColor=4F4F55)](#설치) [![License](https://img.shields.io/badge/license-MIT-5F9E78?style=flat-square&labelColor=4F4F55)](LICENSE) [![Storage](https://img.shields.io/badge/storage-Local-9B72D2?style=flat-square&labelColor=4F4F55)](#데이터와-개인정보)
 
-별도의 계정이나 인터넷 연결 없이 사용할 수 있으며, 모든 기록은 사용자의 PC에 저장됩니다.
+<a href="https://github.com/yyuneu/PangNote/releases/latest">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/download-dark.svg">
+    <img src=".github/assets/download-light.svg" alt="Windows용 다운로드" width="702">
+  </picture>
+</a>
+
+Windows 10 / 11 x64 · 무료 · 오픈소스
+
+[주요 기능](#주요-기능) &nbsp;·&nbsp; [설치](#설치) &nbsp;·&nbsp; [기술 스택](#기술-스택) &nbsp;·&nbsp; [개발 환경](#개발-환경) &nbsp;·&nbsp; [라이선스](#라이선스)
+
+</div>
 
 ---
+
+pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용 데스크톱 애플리케이션입니다. 메모의 문단을 할 일로 바꾸고 마감일을 정하면 캘린더에 표시됩니다. 자주 보는 메모와 달력은 바탕화면에 별도 창으로 띄울 수 있습니다.
+
+계정과 인터넷 연결 없이 사용할 수 있으며, 모든 기록은 사용자의 PC에 저장됩니다.
 
 ## 주요 기능
 
-### 메인 앱
+### 메모와 할 일
 
-<img src=".github/assets/poster-02-main-app.webp" alt="메인 앱 — 메모, 할 일, 예정 항목을 한 화면에서 관리" width="100%">
+<img src=".github/assets/poster-02-main-app.webp" alt="메인 앱. 사이드바, 메모 목록, 편집기로 구성된 화면에서 메모와 할 일, 예정된 항목을 관리" width="100%">
 
-**메모부터 할 일까지, 하나의 작업 공간에서.**
-
-- 문단 단위의 WYSIWYG 편집기와 Markdown 입력 규칙 지원
-- 제목, 굵게, 기울임, 밑줄, 취소선, 글머리 기호, 번호 목록, 인용문, 구분선 등 다양한 서식
-- 원하는 문단을 체크박스로 전환하고 마감일과 D-Day 설정
-- 진행 중인 할 일과 예정된 항목 모아보기
-- 제목·본문 통합 검색(`Ctrl + K`)
-- 폴더, 즐겨찾기, 정렬, 색상 필터를 활용한 체계적인 메모 관리
-- 편리한 키보드 단축키와 사용법 안내
+- 제목, 목록, 인용문, 코드 블록 등의 서식과 Markdown 입력 규칙 지원
+- 문단 단위로 체크박스를 켜고 마감일과 D-Day 표시
+- 폴더, 즐겨찾기, 정렬, 색상 필터로 메모 분류
 
 ### 바탕화면 메모
 
-<img src=".github/assets/poster-03-memo-widget.webp" alt="메모 위젯과 편집 — 바탕화면에서 확인하고 필요할 때 편집" width="100%">
+<img src=".github/assets/poster-03-memo-widget.webp" alt="바탕화면 메모. 체크리스트와 마감일이 있는 메모를 독립된 창에서 편집" width="100%">
 
-**필요한 기록을 언제나 가까이에.**
-
-- 여러 메모를 각각의 독립된 창으로 실행
-- 항상 위에 고정하여 다른 작업 중에도 메모 확인
-- 편집할 때만 표시되는 서식 도구
-- 메인 앱과 바탕화면 메모 간 변경 사항 즉시 반영
-- 메모별 파스텔 색상 및 사용자 지정 색상 적용
-- 작업 표시줄 알림 영역에서 빠르게 접근
+- 메모마다 독립된 창으로 열고, 필요한 창만 항상 위에 고정
+- 열어 둔 메모 창은 앱을 다시 실행할 때 같은 위치에 복원
+- 시작 메뉴의 **pangnote 새 메모** 바로가기로 새 메모 창 열기
 
 ### 캘린더
 
-<img src=".github/assets/poster-04-calendar.webp" alt="캘린더 — 메모와 할 일이 연결되는 일정 관리" width="100%">
+<img src=".github/assets/poster-04-calendar.webp" alt="캘린더. 월간 달력에서 일정과 메모의 할 일을 날짜별로 확인" width="100%">
 
-**기록한 할 일이 일정으로 이어집니다.**
+- 메모의 마감일과 일정을 월간, 주간, 일간, 목록 보기로 확인
+- 캘린더에서 할 일을 완료하면 메모에도 반영
+- 매일, 매주, 매월, 매년 반복 일정 지원
 
-- 월간·주간·일간·목록 보기
-- 메모에 설정한 마감일과 할 일을 날짜별로 확인
-- 캘린더에서 일정과 할 일을 직접 등록하고 수정
-- 매일·매주·매월·매년 반복 일정 지원
-- 메모와 캘린더 간 할 일 및 완료 상태 양방향 연동
+### 위젯과 부가 기능
 
-### 독립 캘린더 위젯
+항목을 펼치면 화면과 설명을 볼 수 있습니다.
 
-<img src=".github/assets/poster-05-calendar-widget.webp" alt="독립 캘린더 위젯 — 기본형, 오늘 중심형, 미니형" width="100%">
+<details>
+<summary><strong>캘린더 위젯</strong> · 바탕화면에서 일정 확인</summary>
+<br>
 
-**필요한 일정만, 원하는 형태로.**
+<img src=".github/assets/poster-05-calendar-widget.webp" alt="캘린더 위젯의 기본형, 오늘 중심형, 미니형" width="100%">
 
-메인 앱을 열지 않아도 바탕화면에서 일정과 할 일을 확인할 수 있습니다.
-
-| 유형 | 특징 |
+| 유형 | 표시 내용 |
 |---|---|
-| 기본형 | 월간 달력과 선택한 날짜의 일정을 함께 확인 |
-| 오늘 중심형 | 오늘의 일정과 할 일에 집중 |
-| 미니형 | 작은 공간에서 월간 달력을 간편하게 확인 |
+| 기본형 | 월간 달력과 선택한 날짜의 일정 |
+| 오늘 중심형 | 오늘의 일정과 할 일 |
+| 미니형 | 작은 크기의 월간 달력 |
 
-- 항상 위에 고정
-- 마지막으로 사용한 창 위치와 크기 복원
-- 메인 앱과 동일한 일정 및 할 일 데이터 공유
-- 위젯별 색상과 투명도 설정
+위젯의 색상과 투명도를 설정할 수 있으며, 창의 위치와 크기는 다음 실행 때 복원됩니다.
 
-### 파일·폴더 링크
+</details>
 
-<img src=".github/assets/poster-07-file-link.webp" alt="파일·폴더 링크 — 메모 안에서 바로 열고 참조" width="100%">
+<details>
+<summary><strong>파일·폴더 링크</strong> · 메모에서 작업 자료 열기</summary>
+<br>
 
-**메모와 작업 자료를 자연스럽게 연결합니다.**
+<img src=".github/assets/poster-07-file-link.webp" alt="파일·폴더 링크 추가 창과 메모에 삽입된 링크" width="100%">
 
-- 로컬 파일, 폴더 및 NAS 등의 네트워크 경로 연결
-- Windows 탐색기를 통한 경로 선택 및 직접 입력
-- 메모에 삽입된 링크를 클릭하여 해당 파일이나 폴더 열기
-- 경로 복사, 링크 수정 및 제거
-- 원본 파일을 복제하지 않고 참조 경로만 저장
+로컬 파일과 폴더, NAS 등의 네트워크 경로를 메모에 연결합니다. 원본 파일은 복사하지 않고 경로만 저장합니다.
 
-### 세네카 계산기
+</details>
 
-<img src=".github/assets/poster-08-seneca.webp" alt="세네카 계산기 — 책등 두께와 작업 크기 계산" width="100%">
+<details>
+<summary><strong>세네카 계산기</strong> · 책등 두께와 표지 작업 크기 계산</summary>
+<br>
 
-**인쇄와 제본에 필요한 규격을 간편하게 계산하세요.**
+<img src=".github/assets/poster-08-seneca.webp" alt="세네카 계산기. 용지와 페이지 수로 책등 두께와 표지 작업 크기를 계산" width="100%">
 
-책등 두께와 표지 작업 크기를 계산할 수 있는 독립형 위젯입니다.
+용지 종류와 평량, 페이지 수, 인쇄 방식으로 책등 두께를 계산하고 판형, 도련, 날개를 반영한 표지 펼침면 크기를 구합니다. 계산 결과는 복사하거나 메모에 추가할 수 있습니다.
 
-- 용지 종류 및 평량에 따른 예상 책등 두께 계산
-- 용지 한 장의 참고 두께(μm) 확인 및 직접 수정
-- 양면·단면 인쇄, 내지 페이지 수, 표지·제본 보정값 반영
-- 판형, 도련, 날개를 고려한 표지 펼침면 작업 크기 계산
-- 계산 기록 및 즐겨찾기 관리
-- 사용자 지정 용지 등록
-- 계산 결과 복사 및 메모에 추가
+> 용지 두께와 제본 조건은 제작 환경에 따라 달라집니다. 계산 결과는 참고용이며, 제작 전에 인쇄업체의 규격을 확인해야 합니다.
 
-용지 두께와 제본 조건은 인쇄업체 및 실제 제작 환경에 따라 달라질 수 있습니다. 계산 결과는 참고용으로 활용하고, 제작 전 인쇄업체의 최종 규격을 확인해 주세요.
+</details>
 
-### 테마와 사용자 지정
+<details>
+<summary><strong>테마와 사용자 지정</strong> · 색상과 글꼴 설정</summary>
+<br>
 
-<img src=".github/assets/poster-06-theme.webp" alt="테마와 사용자 지정 — 테마, 색상, 글꼴 설정" width="100%">
+<img src=".github/assets/poster-06-theme.webp" alt="테마와 사용자 지정 설정 화면" width="100%">
 
-**나만의 색상과 글꼴로 완성하는 작업 공간.**
+7가지 기본 색상 중에서 고르거나 배경색, 강조색, 글자색을 HEX 코드로 직접 지정할 수 있습니다. 글꼴은 PC에 설치된 글꼴을 사용하며 메모별로 다르게 설정할 수 있습니다.
 
-- 라벤더, 로즈, 버터, 세이지, 스카이, 샌드, 화이트 블루의 7가지 기본 색상 프리셋
-- 배경색, 강조색, 글자색을 독립적으로 설정
-- HEX 색상 코드 입력 및 사용자 지정 색상 저장
-- 기본 글꼴 및 메모별 로컬 글꼴 설정
-- 캘린더와 세네카 계산기 위젯의 색상 및 투명도 설정
-- 작업 표시줄의 창 표시 방식과 아이콘 색상 설정
-
----
-
-## 데이터와 개인정보
-
-**기록의 소유권은 언제나 사용자에게 있습니다.**
-
-pangnote는 로컬 저장 방식을 기반으로 개인정보 보호와 데이터 안정성을 중요하게 고려합니다.
-
-| 기능 | 설명 |
-|---|---|
-| 자동 저장 | 작성 및 수정한 내용을 자동으로 저장 |
-| 로컬 데이터베이스 | 모든 기록을 사용자 PC의 SQLite 데이터베이스에 저장 |
-| 자동 백업 | 정기적인 데이터 백업 지원 |
-| 백업 복원 | 백업 데이터를 복원하고, 복원 직전의 데이터도 별도로 백업 |
-| 메모 변경 이력 | 메모의 이전 버전을 확인하고 필요한 내용을 복원 |
-| 삭제 복구 | 삭제 직후 실행 취소 및 30일간 복구 지원 |
-
-삭제한 메모는 설정의 **지운 메모**에서 30일 동안 복구할 수 있으며, 보관 기간이 지나면 영구 삭제됩니다.
-
-계정 등록, 클라우드 동기화, 사용 기록 수집 및 텔레메트리를 사용하지 않습니다.
-
----
+</details>
 
 ## 설치
 
-**[최신 버전 다운로드 — GitHub Releases](https://github.com/yyuneu/PangNote/releases/latest)**
-
-1. GitHub Releases에서 `pangnote_<버전>_x64-setup.exe` 파일을 다운로드합니다.
+1. [최신 릴리스](https://github.com/yyuneu/PangNote/releases/latest)에서 `pangnote_<버전>_x64-setup.exe`를 다운로드합니다.
 2. 설치 파일을 실행하고 안내에 따라 설치합니다.
-3. pangnote를 실행합니다.
 
-현재 사용자 계정에 설치되므로 별도의 관리자 권한이 필요하지 않습니다.
+현재 사용자 계정에 설치되므로 관리자 권한이 필요하지 않습니다.
 
-### 설치 전 참고 사항
+> [!NOTE]
+> 설치 파일에 코드 서명이 적용되어 있지 않아 Windows SmartScreen 경고가 표시될 수 있습니다. 이 저장소의 릴리스에서 받은 파일인지 확인한 후 **추가 정보 → 실행**을 선택합니다.
+>
+> WebView2 Runtime이 없는 PC에서는 설치 중에 인터넷 연결이 필요합니다. 설치 후에는 오프라인에서 사용할 수 있습니다.
 
-- WebView2 Runtime이 설치되지 않은 PC에서는 설치 과정 중 인터넷 연결이 필요할 수 있습니다. 설치가 완료되면 오프라인에서도 사용할 수 있습니다.
-- 현재 설치 파일에는 코드 서명이 적용되어 있지 않아 Windows SmartScreen 경고가 표시될 수 있습니다. 공식 GitHub Releases에서 다운로드한 파일인지 확인한 후, **추가 정보 → 실행**을 선택해 설치해 주세요.
+## 데이터와 개인정보
 
----
+계정 등록, 클라우드 동기화, 사용 기록 수집 기능이 없습니다. 데이터는 `%LOCALAPPDATA%\com.pangnote.desktop`의 SQLite 데이터베이스에 저장됩니다.
+
+| 항목 | 동작 |
+|---|---|
+| 자동 저장 | 수정한 내용을 자동으로 저장하고, 실패하면 내용을 유지한 채 재시도 |
+| 자동 백업 | 하루 한 번 PC에 백업하고 최근 7개 이상 보관 |
+| 백업 복원 | 설정에서 백업을 선택해 복원. 복원 직전의 데이터도 별도로 백업 |
+| 변경 이력 | 메모마다 최근 50개의 이전 버전을 보관하고 복원 지원 |
+| 삭제 복구 | 삭제한 메모를 30일 동안 보관. 설정의 **지운 메모**에서 복구 |
 
 ## 기술 스택
 
-가벼운 실행 환경과 안정적인 로컬 데이터 관리를 위해 Tauri와 Rust를 기반으로 개발했습니다.
-
 | 영역 | 기술 |
 |---|---|
-| Desktop Framework | Tauri 2 |
-| Core / Backend | Rust |
-| Frontend | Svelte 5, TypeScript, Vite |
-| Editor | Tiptap Core, ProseMirror |
-| Database | SQLite (rusqlite) |
-| Target OS | Windows 10 / 11 x64 |
+| 데스크톱 프레임워크 | Tauri 2 |
+| 백엔드 | Rust |
+| 프론트엔드 | Svelte 5, TypeScript, Vite |
+| 편집기 | Tiptap 3 (ProseMirror) |
+| 데이터베이스 | SQLite (rusqlite) |
+| 테스트 | Vitest, Cargo test |
 
----
+### 구조
+
+```text
+src/                    Svelte 화면
+├─ lib/editor/          편집기 확장
+├─ lib/save/            자동 저장과 재시도
+├─ lib/ipc/             Rust 명령 호출
+└─ lib/windows/         메인, 메모, 위젯 창
+src-tauri/
+├─ src/commands/        화면에서 호출하는 명령
+├─ src/storage/         저장, 검색, 백업, 변경 이력
+├─ migrations/          데이터베이스 마이그레이션
+└─ tests/               저장소 통합 테스트
+```
+
+화면은 Tauri IPC로 Rust 명령을 호출하며 데이터베이스에 직접 접근하지 않습니다. 쓰기는 전용 스레드 하나가 순서대로 처리하고 조회는 읽기 전용 연결을 사용합니다. SQLite는 WAL 모드와 `synchronous=FULL`로 동작합니다.
 
 ## 개발 환경
-
-로컬 개발 및 빌드를 위해 다음 환경이 필요합니다.
 
 | 도구 | 요구사항 |
 |---|---|
 | Node.js | 24 이상 |
 | pnpm | 10 |
-| Rust | 1.92 이상 (MSVC Toolchain) |
-| Build Tools | MSVC C++ Build Tools, Windows SDK |
-| Runtime | WebView2 Runtime |
-
-### 개발 및 빌드
-
-저장소를 복제한 후 프로젝트 루트 디렉터리에서 다음 명령을 실행합니다.
+| Rust | 1.92 이상 (MSVC 툴체인) |
+| 빌드 도구 | MSVC C++ Build Tools, Windows SDK |
+| 런타임 | WebView2 Runtime |
 
 ```bash
 # 의존성 설치
@@ -195,54 +177,36 @@ pnpm install
 # 개발 모드 실행
 pnpm tauri dev
 
-# 타입 검사
-pnpm check
-
-# 배포용 Windows 설치 파일(NSIS) 빌드
+# 설치 파일(NSIS) 빌드
 pnpm tauri build
-
-# 외부 라이브러리 라이선스 고지 갱신
-pnpm notices
 ```
 
-빌드가 완료되면 다음 경로에서 Windows 설치 파일을 확인할 수 있습니다.
+설치 파일은 `src-tauri/target/release/bundle/nsis/`에 생성됩니다.
 
-```text
-src-tauri/target/release/bundle/nsis/
+> [!IMPORTANT]
+> 개발 모드는 설치된 pangnote와 같은 데이터 폴더를 사용합니다. 기존 메모가 있다면 실행하기 전에 백업합니다.
+
+### 검사와 테스트
+
+```bash
+# 타입 검사와 프론트엔드 테스트
+pnpm check
+pnpm test
+
+# Rust 테스트와 정적 검사
+cd src-tauri
+cargo test
+cargo clippy --all-targets -- -D warnings
 ```
 
 ### 릴리스
 
-GitHub Actions를 통해 빌드 및 릴리스 과정을 자동화합니다.
-
-`v`로 시작하는 버전 태그(예: `v0.1.0`)를 푸시하면 Windows 설치 파일을 빌드하고 해당 버전의 GitHub Release에 업로드합니다.
-
-버전 태그는 `src-tauri/tauri.conf.json`에 명시된 애플리케이션 버전과 일치해야 합니다.
-
-버전별 변경 사항과 설치 파일은 [GitHub Releases](https://github.com/yyuneu/PangNote/releases)에서 확인할 수 있습니다.
-
----
+`v`로 시작하는 태그를 푸시하면 GitHub Actions가 Windows 설치 파일을 빌드해 GitHub Releases에 올립니다. 태그는 `src-tauri/tauri.conf.json`의 버전과 일치해야 합니다.
 
 ## 피드백 및 기여
 
-pangnote를 사용하면서 발견한 버그, 불편한 점, 개선 아이디어는 [GitHub Issues](https://github.com/yyuneu/PangNote/issues)를 통해 공유해 주세요.
-
-버그 수정, 기능 개선, 문서 보완 등 프로젝트에 대한 기여도 환영합니다.
-
----
+버그 제보와 개선 제안은 [GitHub Issues](https://github.com/yyuneu/PangNote/issues)에 등록해 주세요. 버그 수정, 기능 개선, 문서 보완을 위한 Pull Request도 환영합니다.
 
 ## 라이선스
 
-pangnote는 [**MIT License**](LICENSE)에 따라 배포되는 오픈소스 소프트웨어입니다.
-
-함께 배포되는 외부 라이브러리 및 서체의 라이선스는 [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt)에서 확인할 수 있습니다.
-
-의존성이 변경된 경우 `pnpm notices` 명령으로 라이선스 고지 문서를 갱신합니다.
-
----
-
-<p align="center">
-  <strong>작은 생각부터 소중한 기록까지, 나만의 공간에.</strong>
-  <br>
-  <strong>pangnote.</strong>
-</p>
+[MIT License](LICENSE)에 따라 배포됩니다. 함께 배포되는 외부 라이브러리와 글꼴의 라이선스는 [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt)에 있으며, 의존성을 변경하면 `pnpm notices`로 갱신합니다.
