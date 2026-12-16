@@ -334,6 +334,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     windows: ["main", "sticky", "calendar", "seneca"],
     items: [
       // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
+      { name: "머리띠만 남기고 접기 · 펴기", keys: "머리띠 더블클릭", only: ["sticky"] },
       { name: "메모 창 · 위젯 닫기", keys: "Ctrl+W", only: ["sticky", "calendar", "seneca"] },
       { name: "사용법", keys: "F1 / Ctrl+/" },
     ],

@@ -67,6 +67,8 @@ macro_rules! app_commands {
             commands::note_windows::set_note_window_pinned,
             commands::note_windows::save_note_window_geometry,
             commands::note_windows::mark_note_window_closed,
+            commands::note_roll::roll_note_window,
+            commands::note_roll::unroll_note_window,
             commands::windows::open_main_window,
             commands::widgets::open_calendar_widget,
             commands::widgets::widget_window_state,
@@ -146,6 +148,7 @@ pub fn run() {
             app.manage(storage);
             app.manage(taskbar::TaskbarIcons::default());
             app.manage(commands::WidgetRoom::default());
+            app.manage(commands::RolledNotes::default());
             let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()
@@ -220,6 +223,7 @@ pub fn run() {
             ..
         } => {
             taskbar::forget_icon(app_handle, &label);
+            app_handle.state::<commands::RolledNotes>().forget(&label);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
             }

@@ -1,13 +1,16 @@
 <script lang="ts">
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
   import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import Pin from "@lucide/svelte/icons/pin";
   import Plus from "@lucide/svelte/icons/plus";
+  import StickyNote from "@lucide/svelte/icons/sticky-note";
   import X from "@lucide/svelte/icons/x";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
 
   import NoteEditor from "../NoteEditor.svelte";
   import {
@@ -19,15 +22,18 @@
     noteWindowState,
     openMainWindow,
     openNoteWindow,
+    rollNoteWindow,
     saveNoteWindowGeometry,
     setNoteColor,
     setNoteFont,
     setNoteWindowPinned,
+    unrollNoteWindow,
     type NoteColor,
     type TaskbarPolicy,
   } from "../ipc/notes";
   import { resolveAppShortcut } from "../shortcuts";
-  import { fadeIn, popIn, popOut, springPop } from "../motion/transitions";
+  import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { fadeIn, fadeSoft, popIn, popOut, slideFrom, springPop } from "../motion/transitions";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import FontMenuItem from "../ui/FontMenuItem.svelte";
   import FontPicker from "../ui/FontPicker.svelte";
@@ -37,6 +43,8 @@
   import { currentTheme, onThemeChange } from "../theme/store";
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import type { NoteLabel } from "../ui/noteLabel";
+  import { ROLL_MILLISECONDS, rolledWidth } from "../ui/rollUp";
 
   let {
     noteId,
@@ -79,12 +87,111 @@
   });
   let pinButton = $state<HTMLButtonElement | null>(null);
   let error = $state<string | null>(null);
+  /** 머리띠만 남기고 접은 창에 보이는 이름이다. 펴져 있으면 `null`이다. */
+  let rolled = $state<NoteLabel | null>(null);
+  /** 접고 펴는 동안과 접혀 있는 동안 고정하는 편집기의 크기다. */
+  let editorSize = $state<{ width: number; height: number } | null>(null);
+  /** 접고 펴는 일의 줄이다. 앞의 움직임이 끝난 뒤에 다음을 시작한다. */
+  let rolling: Promise<void> = Promise.resolve();
+  let root: HTMLElement;
+  let header: HTMLElement;
+  let barName = $state<HTMLElement | null>(null);
+  let barPin = $state<HTMLButtonElement | null>(null);
   let busy = $state(false);
   let geometryTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 메모를 불러오면 창을 보인다. 그 전에는 숨겨져 있다. */
   let markLoaded: () => void = () => {};
   const loaded = new Promise<void>((resolve) => (markLoaded = resolve));
+
+  // 도움말이나 오류처럼 펼쳐야 보이는 것이 생기면 편다.
+  $effect(() => {
+    if (helpOpen || error !== null) untrack(() => void unroll());
+  });
+
+  function roll(): void {
+    rolling = rolling.then(rollNow).catch((cause: unknown) => {
+      error = describeError(cause);
+    });
+  }
+
+  /** 접혀 있으면 편다. 다 펴진 뒤에 끝난다. 펴져 있으면 아무것도 하지 않는다. */
+  function unroll(): Promise<void> {
+    rolling = rolling.then(unrollNow).catch((cause: unknown) => {
+      error = describeError(cause);
+    });
+    return rolling;
+  }
+
+  function toggleRoll(): void {
+    if (rolled) void unroll();
+    else roll();
+  }
+
+  async function rollNow(): Promise<void> {
+    if (rolled || helpOpen) return;
+    const name = noteEditor?.prepareRoll();
+    if (!name) return;
+    error = null;
+    menuOpen = false;
+    // 보이지 않는 본문에 입력이 들어가지 않게 한다.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const from = titleLeft();
+    const bar = header.offsetHeight;
+    paintPage();
+    editorSize = { width: window.innerWidth, height: window.innerHeight - bar };
+    rolled = name;
+    await tick();
+    const text = barName;
+    if (from !== null && text) slideFrom(text, from - text.getBoundingClientRect().left, 0, ROLL_MILLISECONDS);
+    try {
+      const name = text?.firstElementChild as HTMLElement | null;
+      const open = await rollNoteWindow(rolledWidth(name?.offsetWidth ?? 0), !prefersReducedMotion());
+      // 최대화한 창을 접었으면 최대화하기 전의 크기로 펴진다. 펴는 동안 본문이 다시 배치되지 않게 미리 맞춘다.
+      editorSize = { width: open.width, height: open.height - bar };
+    } catch (cause) {
+      rolled = null;
+      editorSize = null;
+      throw cause;
+    }
+  }
+
+  async function unrollNow(): Promise<void> {
+    if (!rolled) return;
+    const from = barName?.getBoundingClientRect().left ?? null;
+    const before = rolled;
+    paintPage();
+    rolled = null;
+    await tick();
+    const to = titleLeft();
+    if (from !== null && to !== null) {
+      slideFrom(header.querySelector(".strip-title .field"), from - to, 0, ROLL_MILLISECONDS);
+    }
+    try {
+      await unrollNoteWindow(!prefersReducedMotion());
+    } catch (cause) {
+      rolled = before;
+      throw cause;
+    }
+    editorSize = null;
+    // 접기 전의 커서 자리에서 바로 이어 쓸 수 있게 한다.
+    if (!helpOpen) noteEditor?.restoreFocus();
+  }
+
+  /**
+   * 페이지의 바탕을 메모 색으로 칠한다. 창이 커지는 동안 화면이 한 프레임 늦게 따라오면 그 자리에 페이지의 바탕이 비친다.
+   */
+  function paintPage(): void {
+    document.body.style.backgroundColor = getComputedStyle(root).backgroundColor;
+  }
+
+  /** 머리띠에 있는 제목 글자의 왼쪽 끝이다. 제목이 보이지 않으면 `null`이다. */
+  function titleLeft(): number | null {
+    const title = header.querySelector(".strip-title");
+    const text = title?.querySelector(".sizer");
+    if (!title || !text) return null;
+    return text.getBoundingClientRect().left + 9;
+  }
 
   export function focusEditor(): void {
     noteEditor?.focus();
@@ -96,7 +203,7 @@
       await setNoteWindowPinned(next);
       pinned = next;
       // 고정하면 핀이 스프링 곡선으로 커졌다가 돌아온다.
-      if (next) springPop(pinButton?.querySelector("svg"), 0.4);
+      if (next) springPop((barPin ?? pinButton)?.querySelector("svg"), 0.4);
       error = null;
     } catch (cause) {
       error = describeError(cause);
@@ -198,7 +305,7 @@
         void noteEditor?.flush();
         break;
       case "find":
-        noteEditor?.openFind();
+        void unroll().then(() => noteEditor?.openFind());
         break;
       case "close-window":
         // 닫기 요청은 저장 확인을 거친다.
@@ -245,6 +352,8 @@
         void setIconPolicy(event.payload, currentTheme()).catch(() => {});
       }),
     );
+    // 메모 관리 창에서 이 창을 보려고 하면 펴서 내용을 보여 준다.
+    keep(appWindow.listen("note-window-raised", () => void unroll()));
     // 메모 관리 창에서 글꼴을 바꾸면 이 창의 본문도 맞춘다.
     keep(
       listen<{ id: string; font: string | null }>("note-font-changed", (event) => {
@@ -264,7 +373,7 @@
 </script>
 
 <!-- 에셋 시트의 메모지 창이다. 머리띠를 끌어 바탕화면의 원하는 곳에 둔다. -->
-<div class="sticky" data-note-color={color}>
+<div class="sticky" data-note-color={color} bind:this={root}>
   <NoteEditor
     bind:this={noteEditor}
     {noteId}
@@ -278,16 +387,26 @@
       markLoaded();
     }}
     onclose={beforeClose}
+    onneedview={() => void unroll()}
+    rolled={editorSize && { ...editorSize, hidden: rolled !== null }}
     {strip}
   />
 </div>
 
 <!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
-<ResizeGrips edges={false} corner={12} />
+{#if !rolled}
+  <ResizeGrips edges={false} corner={12} />
+{/if}
 
 <!-- 제목란은 편집기가 준다. 제목도 본문과 함께 저장하기 때문이다. -->
 {#snippet strip(titleField: Snippet)}
-  <header class="strip" data-help-bar="sticky" use:dragRegion>
+  <header
+    class="strip"
+    class:rolled={rolled !== null}
+    data-help-bar="sticky"
+    bind:this={header}
+    use:dragRegion={{ ondoubleclick: toggleRoll }}
+  >
     <button
       type="button"
       class="strip-button"
@@ -335,6 +454,11 @@
               <ColorSwatches value={color} onselect={chooseColor} />
               <div class="menu-separator"></div>
               <FontMenuItem value={font} onopen={() => (fontPage = true)} />
+              <!-- 제목이 길어 머리띠에 두 번 누를 빈 곳이 없을 때도 접을 수 있게 한다. -->
+              <button type="button" class="menu-item" role="menuitem" onclick={roll}>
+                <ChevronsDownUp size={16} />
+                머리띠만 남기고 접기
+              </button>
               <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
                 <LayoutList size={16} />
                 메모 목록 열기
@@ -357,6 +481,46 @@
         <X size={18} />
       </button>
     </div>
+
+    <!-- 접은 창이다(컴팩트 바 시안). 머리띠 위에 겹쳐 두고, 마우스를 올리면 핀, 더보기, 닫기가 나온다. -->
+    {#if rolled}
+      <div class="bar" in:fadeSoft={{ duration: 200 }} out:fadeSoft={{ duration: 140 }}>
+        <span class="bar-icon"><StickyNote size={16} /></span>
+        <span class="bar-name" class:empty={rolled.empty} title={rolled.name} bind:this={barName}>
+          <span>{rolled.name}</span>
+        </span>
+        <div class="bar-tools">
+          <button
+            type="button"
+            class="strip-button"
+            bind:this={barPin}
+            aria-label="항상 위에 고정"
+            aria-pressed={pinned}
+            title={pinned ? "고정 해제" : "항상 위에 고정"}
+            onclick={togglePin}
+          >
+            <Pin size={16} fill={pinned ? "currentColor" : "none"} />
+          </button>
+          <!-- 메뉴는 접은 창에 들어가지 않으므로 펴고 나서 연다. -->
+          <button
+            type="button"
+            class="strip-button"
+            aria-label="더보기"
+            title="더보기"
+            onclick={() => void unroll().then(() => (menuOpen = true))}
+          >
+            <Ellipsis size={18} />
+          </button>
+          <button type="button" class="strip-button" aria-label="닫기" title="닫기" onclick={() => void appWindow.close()}>
+            <X size={18} />
+          </button>
+          <span class="bar-line" aria-hidden="true"></span>
+        </div>
+        <button type="button" class="strip-button open" aria-label="펴기" title="펴기" onclick={() => void unroll()}>
+          <ChevronDown size={18} />
+        </button>
+      </div>
+    {/if}
   </header>
 
   {#if error}
@@ -392,6 +556,98 @@
     background: var(--note-head);
     user-select: none;
     transition: background-color 200ms var(--pn-ease-out);
+  }
+
+  /* 접으면 머리띠의 원래 단추와 제목이 사라지고 접은 창의 모양이 나타난다. */
+  .strip > :global(*:not(.bar)) {
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      opacity 180ms var(--pn-ease-soft),
+      visibility 180ms;
+  }
+
+  .strip.rolled {
+    border-bottom-color: transparent;
+  }
+
+  .strip.rolled > :global(*:not(.bar)) {
+    visibility: hidden;
+    opacity: 0 !important;
+    transition-duration: 90ms;
+  }
+
+  .bar {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 4px 0 11px;
+  }
+
+  .bar-icon {
+    display: grid;
+    flex: none;
+    margin-right: 10px;
+    color: var(--pn-accent-strong);
+  }
+
+  .bar-icon > :global(svg) {
+    fill: var(--pn-surface);
+  }
+
+  .bar-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--pn-text);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 26px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bar-name.empty {
+    color: var(--pn-text-secondary);
+    font-weight: 600;
+  }
+
+  /* 긴 제목 위에 겹칠 때 글자가 비치지 않도록 왼쪽이 옅어지는 바탕을 둔다. */
+  .bar-tools {
+    position: absolute;
+    top: 0;
+    right: 32px;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-left: 18px;
+    background: linear-gradient(to right, transparent, var(--note-head) 16px);
+    opacity: 0;
+    pointer-events: none;
+    translate: 8px 0;
+    transition:
+      opacity 200ms var(--pn-ease-soft),
+      translate 320ms var(--pn-ease-spring);
+  }
+
+  .bar:hover .bar-tools,
+  .bar:focus-within .bar-tools {
+    opacity: 1;
+    pointer-events: auto;
+    translate: 0;
+  }
+
+  .bar-line {
+    width: 1px;
+    height: 16px;
+    margin: 0 4px 0 3px;
+    background: var(--note-line);
+  }
+
+  .open:hover > :global(svg) {
+    translate: 0 1px;
   }
 
   .right {

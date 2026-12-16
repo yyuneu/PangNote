@@ -6,6 +6,7 @@ pub mod backup;
 pub mod calendar;
 pub mod folders;
 pub mod links;
+pub mod note_roll;
 pub mod note_windows;
 pub mod notes;
 pub mod seneca;
@@ -17,6 +18,7 @@ use tauri::{AppHandle, Emitter, WebviewWindow};
 
 use crate::storage::StorageError;
 
+pub use note_roll::RolledNotes;
 pub use note_windows::{open_new_note_window, open_note_window_for};
 pub use settings::autostart_enabled;
 pub use widgets::{
@@ -55,6 +57,8 @@ const NOTE_TASK_PATCHED: &str = "note-task-patched";
 /// 메모 창이 새로 열렸음을 모든 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 /// 메모 관리 창은 이 메모를 편집하지 않도록 바로 막고, 메모 창은 새 메모 바로가기의 아이콘을 맡을 창을 다시 정한다.
 const NOTE_WINDOW_OPENED: &str = "note-window-opened";
+/// 이미 열려 있는 메모 창을 다시 열려고 했음을 그 창에 알리는 이벤트다. 접혀 있으면 펴서 내용을 보여 준다.
+const NOTE_WINDOW_RAISED: &str = "note-window-raised";
 
 /// WebView의 브라우저 단축키(F5·Ctrl+R 새로 고침, Ctrl+P 인쇄, Ctrl+F 찾기, F12 개발자 도구 등)를 켤지다.
 /// 배포판에서는 끈다. 창을 새로 고치면 아직 저장하지 못한 입력과 조합 중인 한글이 사라진다.
