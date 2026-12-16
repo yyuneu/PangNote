@@ -152,6 +152,8 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
                 .unwrap_or("");
             preview.push(name);
         }
+        // 클릭 복사로 만든 글자도 보통 글자처럼 미리보기와 검색에 들어간다.
+        "copyChip" => preview.push(copy_text(object)),
         "paragraph" => {
             if let Some(attrs) = object.get("attrs") {
                 index_paragraph(object, attrs, index);
@@ -167,6 +169,14 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
         // 블록이 끝나면 다음 블록의 글자와 붙지 않게 한다.
         preview.separate();
     }
+}
+
+/// 클릭 복사가 담은 글자다.
+fn copy_text(node: &Map<String, Value>) -> &str {
+    node.get("attrs")
+        .and_then(|attrs| attrs.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
 }
 
 fn index_paragraph(node: &Map<String, Value>, attrs: &Value, index: &mut DocIndex) {
@@ -212,6 +222,7 @@ fn paragraph_title(node: &Map<String, Value>) -> String {
         match child.get("type").and_then(Value::as_str) {
             Some("text") => title.push(child.get("text").and_then(Value::as_str).unwrap_or("")),
             Some("hardBreak") => title.separate(),
+            Some("copyChip") => title.push(child.as_object().map_or("", copy_text)),
             Some("fileLink") => title.push(
                 child
                     .get("attrs")
@@ -291,6 +302,16 @@ mod tests {
         let index = index_doc(source);
         assert_eq!(index.preview, "인쇄 데이터: 표지_최종.pdf 확인");
         assert_eq!(index.text, "인쇄 데이터: 표지_최종.pdf 확인");
+    }
+
+    #[test]
+    fn 클릭_복사의_글자도_미리보기와_검색과_할_일_제목에_들어간다() {
+        let source = r#"{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"a","checked":false,"due":"2026-12-18"},"content":[
+            {"type":"text","text":"코드: "},{"type":"copyChip","attrs":{"text":"PANG-2026"}},{"type":"text","text":" 확인"}]}]}"#;
+        let index = index_doc(source);
+        assert_eq!(index.preview, "코드: PANG-2026 확인");
+        assert_eq!(index.text, "코드: PANG-2026 확인");
+        assert_eq!(index.tasks[0].title, "코드: PANG-2026 확인");
     }
 
     #[test]
