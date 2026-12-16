@@ -6,6 +6,7 @@
 
   import { HELP_ITEMS, shortcutGroupsFor, type HelpItem, type HelpWindow } from "../help/items";
   import { layoutCoachMarks, type CoachLayout, type CoachTarget } from "../help/layout";
+  import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -64,7 +65,10 @@
   let root: HTMLElement;
   let dock: HTMLElement;
   let closeButton: HTMLButtonElement;
-  let sheetButton: HTMLButtonElement;
+  let views: HTMLElement;
+  let viewPick: HTMLElement;
+  let guideButton: HTMLButtonElement;
+  let viewSlider: SlidingIndicator | undefined;
   /** 설명 글의 크기를 재기 위한 요소다. 항목의 `target`으로 찾는다. */
   const labelElements: Record<string, HTMLElement | null> = {};
 
@@ -273,13 +277,15 @@
     }
   }
 
-  function toggleSheet(): void {
-    sheetOpen = !sheetOpen;
+  /** 버튼 설명과 단축키 목록 가운데 볼 것을 고른다. 고른 쪽으로 선택 표시가 미끄러진다. */
+  function showSheet(open: boolean): void {
+    sheetOpen = open;
+    viewSlider?.place(`[data-view="${open ? "shortcuts" : "guide"}"]`, "select");
   }
 
   /** 막을 누르면 펼친 단축키 목록을 먼저 접고, 접혀 있으면 안내를 닫는다. */
   function onScrim(): void {
-    if (sheetOpen) sheetOpen = false;
+    if (sheetOpen) showSheet(false);
     else onclose();
   }
 
@@ -289,8 +295,8 @@
       event.preventDefault();
       event.stopPropagation();
       if (sheetOpen) {
-        sheetOpen = false;
-        sheetButton.focus();
+        showSheet(false);
+        guideButton.focus();
       } else {
         onclose();
       }
@@ -310,6 +316,8 @@
     window.addEventListener("keydown", onKeydown, true);
     // 단추 줄은 처음부터 제자리에 있으므로 바로 포커스를 준다.
     closeButton.focus();
+    viewSlider = new SlidingIndicator(views, viewPick, "horizontal");
+    viewSlider.place('[data-view="guide"]', "instant");
 
     // 열린 직후에는 등장 애니메이션과 글꼴 적용으로 버튼이 움직이므로 매 프레임 위치를 확인한다.
     // 그 뒤에는 창 크기 변경, 요소 크기 변화, 애니메이션 끝, 글꼴 로드가 있을 때만 확인한다.
@@ -340,6 +348,8 @@
 
     return () => {
       cancelAnimationFrame(frame);
+      viewSlider?.destroy();
+      viewSlider = undefined;
       observer.disconnect();
       window.removeEventListener("resize", schedule);
       document.removeEventListener("transitionend", schedule, true);
@@ -443,19 +453,30 @@
     style:left={dockCenter === null ? null : `${dockCenter}px`}
     bind:this={dock}
   >
-    <span class="dock-title"><CircleQuestionMark size={14} strokeWidth={2.4} />사용법</span>
-    <button
-      type="button"
-      class="pn-soft-button tint sheet-toggle"
-      aria-expanded={sheetOpen}
-      aria-controls="help-shortcuts"
-      aria-label="단축키"
-      bind:this={sheetButton}
-      onclick={toggleSheet}
-    >
-      <Keyboard size={15} />
-      <span class="text">단축키</span>
-    </button>
+    <div class="views" bind:this={views}>
+      <span class="view-pick" aria-hidden="true" bind:this={viewPick}></span>
+      <button
+        type="button"
+        class="view"
+        data-view="guide"
+        aria-label="사용법"
+        aria-pressed={!sheetOpen}
+        bind:this={guideButton}
+        onclick={() => showSheet(false)}
+      >
+        <span class="view-content"><CircleQuestionMark size={15} /><span class="text">사용법</span></span>
+      </button>
+      <button
+        type="button"
+        class="view"
+        data-view="shortcuts"
+        aria-label="단축키"
+        aria-pressed={sheetOpen}
+        onclick={() => showSheet(true)}
+      >
+        <span class="view-content"><Keyboard size={15} /><span class="text">단축키</span></span>
+      </button>
+    </div>
     <button type="button" class="pn-soft-button primary close" bind:this={closeButton} onclick={onclose}>
       <X size={15} strokeWidth={2.4} />
       닫기
@@ -653,7 +674,7 @@
     gap: 3px;
     box-sizing: border-box;
     height: 30px;
-    padding: 0 3px 0 11px;
+    padding: 0 3px;
     border-radius: 999px;
     background: var(--pn-soft-card);
     box-shadow: var(--coach-shadow);
@@ -661,19 +682,64 @@
     animation: pop-pill 460ms var(--pn-ease-spring) backwards;
   }
 
-  .dock-title {
+  /* 버튼 설명과 단축키 목록을 고르는 탭이다. 고른 탭으로 선택 표시가 미끄러진다. */
+  .views {
+    position: relative;
+    display: flex;
+    gap: 2px;
+  }
+
+  .view-pick {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--pn-soft-badge);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .view {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--pn-accent-text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .view:focus-visible {
+    outline: 2px solid var(--pn-accent);
+    outline-offset: 1px;
+  }
+
+  .view-content {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-right: 6px;
-    color: var(--pn-accent-text);
-    font-size: 12.5px;
-    font-weight: 700;
     white-space: nowrap;
+    transition: scale 300ms var(--pn-ease-spring);
   }
 
-  .dock-title :global(svg) {
+  .view-content > :global(svg) {
     color: var(--pn-accent);
+  }
+
+  .view[aria-pressed="false"]:hover .view-content {
+    scale: 1.06;
+  }
+
+  .view:active .view-content {
+    scale: 0.92;
   }
 
   .dock .pn-soft-button {
@@ -684,28 +750,14 @@
     gap: 5px;
   }
 
-  .sheet-toggle[aria-expanded="true"] {
-    background: var(--pn-soft-badge);
-  }
-
-  /* 좁은 창에서는 제목을, 더 좁으면 단축키 단추의 글자를 뺀다. 닫기는 늘 글자와 함께 보인다. */
+  /* 좁은 창에서는 탭의 글자를 뺀다. 닫기는 늘 글자와 함께 보인다. */
   @media (max-width: 420px) {
-    .dock {
-      padding-left: 3px;
+    .view {
+      padding: 0 9px;
     }
 
-    .dock-title {
+    .view .text {
       display: none;
-    }
-  }
-
-  @media (max-width: 330px) {
-    .sheet-toggle .text {
-      display: none;
-    }
-
-    .dock .sheet-toggle {
-      padding: 0 8px;
     }
   }
 
