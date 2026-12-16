@@ -16,12 +16,15 @@
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
+  import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import type { FileLinkAttrs } from "./editor/fileLink";
+  import { defaultLinkName, guessLinkKind } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { applyTaskPatch } from "./editor/taskPatch";
   import { webUrl } from "./editor/webLink";
@@ -29,12 +32,14 @@
   import {
     describeError,
     getNote,
+    inspectDroppedPaths,
     isNotFound,
     isRevisionConflict,
     openLink,
     openWebLink,
     pickLinkPath,
     saveNote,
+    type DroppedPath,
     type Note,
   } from "./ipc/notes";
   import { pressPop } from "./motion/pressPop";
@@ -154,6 +159,18 @@
   let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const NOTICE_MS = 4500;
+  /** 끌어온 파일이 놓일 자리의 선이다. 좌표는 메모 영역 기준이다. */
+  let dropLine = $state<DropLine | null>(null);
+  /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
+  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number } | null = null;
+  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. */
+  let dropping: DropTarget | null = null;
+  /** 한 번에 놓을 수 있는 항목의 수다. */
+  const DROP_LIMIT = 100;
+  /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
+  const DROP_SCROLL_EDGE = 28;
+  /** 본문을 넘기는 속도다. 화면을 한 번 그릴 때의 픽셀이다. */
+  const DROP_SCROLL_STEP = 7;
   /** 마우스를 올린 웹 링크의 주소를 보여 주는 말풍선이다. `anchor`는 링크의 화면 위치다. */
   let webTip = $state<{ url: string; anchor: DOMRect } | null>(null);
   let webTipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -398,6 +415,92 @@
     node.classList.toggle("above", above);
   }
 
+  /** 끌고 있는 포인터가 가리키는 자리다. 본문 밖이거나 위에 다른 창이 떠 있으면 놓을 수 없다. */
+  function dropSpot(x: number, y: number): ReturnType<typeof dropTargetAt> {
+    if (!editor || !editable || linkDialog !== null) return null;
+    const hit = document.elementFromPoint(x, y);
+    return hit && editorElement.contains(hit) ? dropTargetAt(editor.view, x, y) : null;
+  }
+
+  function showDropLine(): void {
+    if (!drag) return;
+    drag.frame = 0;
+    const spot = dropSpot(drag.x, drag.y);
+    if (!spot) {
+      dropLine = null;
+      return;
+    }
+    const bounds = editorElement.getBoundingClientRect();
+    const base = noteElement.getBoundingClientRect();
+    dropLine = {
+      left: spot.line.left - base.left,
+      top: Math.min(Math.max(spot.line.top, bounds.top + 2), bounds.bottom - 2) - base.top,
+      width: spot.line.width,
+    };
+    // 긴 메모의 보이지 않는 자리에도 놓을 수 있게 끝에서는 본문을 넘긴다. 더 넘어가지 않으면 멈춘다.
+    const step =
+      drag.y < bounds.top + DROP_SCROLL_EDGE ? -DROP_SCROLL_STEP : drag.y > bounds.bottom - DROP_SCROLL_EDGE ? DROP_SCROLL_STEP : 0;
+    if (step === 0) return;
+    const before = editorElement.scrollTop;
+    editorElement.scrollTop = before + step;
+    if (editorElement.scrollTop !== before) drag.frame = requestAnimationFrame(showDropLine);
+  }
+
+  function endDrag(): void {
+    if (drag) cancelAnimationFrame(drag.frame);
+    drag = null;
+    dropLine = null;
+  }
+
+  /** 탐색기에서 끌어온 파일과 폴더를 다룬다. 파일을 복사하지 않고 경로만 링크로 넣는다. */
+  function onFileDrag(event: DragDropEvent): void {
+    if (event.type === "leave") {
+      endDrag();
+      return;
+    }
+    // 받은 좌표는 실제 화면의 픽셀이다. 화면 배율로 나누어 화면 안의 좌표로 바꾼다.
+    const x = event.position.x / window.devicePixelRatio;
+    const y = event.position.y / window.devicePixelRatio;
+    if (event.type === "enter") {
+      endDrag();
+      hideWebTip();
+      if (!editable) return;
+      const paths = inspectDroppedPaths(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
+      drag = { total: event.paths.length, paths, x, y, frame: 0 };
+    }
+    if (!drag) return;
+    if (event.type === "drop") {
+      const { total, paths } = drag;
+      const spot = dropSpot(x, y);
+      endDrag();
+      if (spot) void insertDropped(spot.target, total, paths);
+      return;
+    }
+    drag.x = x;
+    drag.y = y;
+    if (drag.frame === 0) drag.frame = requestAnimationFrame(showDropLine);
+  }
+
+  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
+    const spot = { ...target };
+    dropping = spot;
+    const dropped = await paths;
+    if (dropping === spot) dropping = null;
+    if (!editor || !editable) return;
+    const links = (dropped ?? []).map(({ path, kind }) => ({
+      path,
+      name: defaultLinkName(path),
+      kind: kind ?? guessLinkKind(path),
+    }));
+    if (!dropLinks(editor, spot, links)) {
+      showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
+    } else if (total > DROP_LIMIT) {
+      showNotice(`한 번에 ${DROP_LIMIT}개까지 넣을 수 있어요. 앞의 ${links.length}개를 넣었어요.`);
+    } else if (links.length < total) {
+      showNotice(`링크로 쓸 수 없는 ${total - links.length}개는 넣지 않았어요.`);
+    }
+  }
+
   function rememberLinkRange(): void {
     if (!editor) return;
     const { from, to } = editor.state.selection;
@@ -588,6 +691,7 @@
     // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
     // 오류(state_unsafe_mutation)를 낸다.
     created.on("transaction", ({ transaction }) => {
+      if (dropping && transaction.docChanged) dropping.pos = transaction.mapping.map(dropping.pos);
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });
@@ -657,6 +761,7 @@
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
     let stopCloseListener: (() => void) | undefined;
     let stopPatchListener: (() => void) | undefined;
+    let stopDragListener: (() => void) | undefined;
 
     function refreshIfDayChanged(): void {
       const today = todayLocal();
@@ -682,6 +787,15 @@
       })
       .catch(() => {
         // 알림을 받을 수 없는 환경에서는 이 창의 편집만 저장한다
+      });
+    void getCurrentWebview()
+      .onDragDropEvent((event) => onFileDrag(event.payload))
+      .then((unlisten) => {
+        if (unmounted) unlisten();
+        else stopDragListener = unlisten;
+      })
+      .catch(() => {
+        // 끌어온 파일을 받을 수 없어도 링크 추가 창으로 넣을 수 있다
       });
     load().catch(reportLoadError);
     scheduleMidnightRefresh();
@@ -709,6 +823,8 @@
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
       stopPatchListener?.();
+      stopDragListener?.();
+      endDrag();
 
       const closingEditor = editor;
       const closingClient = client;
@@ -802,6 +918,17 @@
     bind:this={editorElement}
     onscroll={hideWebTip}
   ></div>
+
+  {#if dropLine}
+    <div
+      class="drop-line"
+      aria-hidden="true"
+      style:width="{dropLine.width}px"
+      style:translate="{dropLine.left}px {dropLine.top}px"
+      in:popIn={{ y: 0, scale: 0.7, duration: 240, origin: "left" }}
+      out:popOut={{ y: 0, scale: 0.9, duration: 140, origin: "left" }}
+    ></div>
+  {/if}
 
   {#if webTip}
     {#key webTip}
@@ -1402,6 +1529,32 @@
 
   .note.sticky .link-notice {
     bottom: 56px;
+  }
+
+  /* 끌어온 파일이 놓일 자리다. 포인터를 따라 줄 사이를 미끄러진다. */
+  .drop-line {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    z-index: 4;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--pn-accent);
+    pointer-events: none;
+    transition:
+      translate 180ms var(--pn-ease-soft),
+      width 180ms var(--pn-ease-soft);
+  }
+
+  .drop-line::before {
+    position: absolute;
+    top: -6px;
+    left: 0;
+    width: 2px;
+    height: 14px;
+    border-radius: 999px;
+    background: inherit;
+    content: "";
   }
 
   /* 웹 링크의 주소를 보여 주는 말풍선이다. 글자색을 바탕으로 써서 밝은 테마와 어두운 테마 모두 본문과 뚜렷이 구별된다. */

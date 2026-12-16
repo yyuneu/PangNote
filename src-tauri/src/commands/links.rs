@@ -24,6 +24,16 @@ pub async fn open_web_link(url: String) -> Result<(), StorageError> {
         .map_err(StorageError::Other)
 }
 
+/// 끌어온 경로가 파일인지 폴더인지 확인한다. 파일을 열거나 읽지 않는다. 링크로 쓸 수 없는 경로는 뺀다.
+#[tauri::command]
+pub async fn inspect_dropped_paths(
+    paths: Vec<String>,
+) -> Result<Vec<crate::links::DroppedPath>, StorageError> {
+    tauri::async_runtime::spawn_blocking(move || crate::links::inspect_dropped(&paths))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))
+}
+
 /// 링크할 파일이나 폴더를 Windows 기본 선택 창으로 고른다. 고르지 않으면 `None`이다.
 #[tauri::command]
 pub async fn pick_link_path(

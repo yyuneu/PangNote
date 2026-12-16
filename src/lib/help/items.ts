@@ -284,6 +284,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "마감일", keys: "Ctrl+Shift+D" },
       { name: "파일 링크", keys: "Ctrl+O" },
       { name: "폴더 링크", keys: "Ctrl+Shift+O" },
+      { name: "파일 · 폴더를 놓아 링크", keys: "끌기" },
       { name: "웹 링크 열기", keys: "클릭" },
     ],
   },

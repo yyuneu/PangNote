@@ -9,7 +9,7 @@
 //!
 //! 웹 링크는 경로와 따로 검사한다(`validate_web`). 경로 검사는 주소를 일부러 거절하므로 함께 쓰지 않는다.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -19,6 +19,9 @@ const MAX_PATH_CHARS: usize = 2048;
 const MAX_URL_CHARS: usize = 8192;
 /// 연결되지 않은 NAS처럼 응답이 없는 경로를 기다리는 최대 시간이다.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 끌어온 경로 전체의 종류를 확인하는 최대 시간이다. 놓은 뒤 링크가 늦게 나타나지 않게 짧게 둔다.
+const DROP_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 열면 실행되는 형식이다. 이런 파일은 실행하지 않고 파일 탐색기에서 위치만 보여 준다.
 const EXECUTABLE_EXTENSIONS: &[&str] = &[
@@ -216,6 +219,22 @@ struct Target {
     real: Option<String>,
 }
 
+/// 링크의 종류다. 화면의 `LinkKind`와 같다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkKind {
+    File,
+    Folder,
+    Network,
+}
+
+/// 탐색기에서 끌어온 경로다. 종류를 제때 확인하지 못하면 `kind`가 없다.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct DroppedPath {
+    path: String,
+    kind: Option<LinkKind>,
+}
+
 /// 링크를 연 결과다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -276,6 +295,63 @@ fn inspect(path: &str) -> Result<Target, String> {
         }),
         Err(_) => Err(TIMEOUT.into()),
     }
+}
+
+/// 끌어온 경로의 종류를 확인한다. 링크로 쓸 수 없는 경로는 뺀다. 순서는 그대로다.
+///
+/// 이름만으로는 점이 든 폴더와 확장자 없는 파일을 구별할 수 없어 파일 시스템에 한 번 묻는다. 응답이 없는 네트워크
+/// 경로가 있어도 정해진 시간까지만 기다린다. 확인하던 스레드는 응답이 오면 스스로 끝난다.
+pub fn inspect_dropped(paths: &[String]) -> Vec<DroppedPath> {
+    let mut dropped: Vec<DroppedPath> = paths
+        .iter()
+        .filter_map(|path| validate(path).ok())
+        .map(|path| DroppedPath {
+            kind: is_share(&path).then_some(LinkKind::Network),
+            path,
+        })
+        .collect();
+    let unknown: Vec<(usize, String)> = dropped
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind.is_none())
+        .map(|(index, item)| (index, item.path.clone()))
+        .collect();
+    if unknown.is_empty() {
+        return dropped;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("pangnote-drop-check".into())
+        .spawn(move || {
+            for (index, path) in unknown {
+                let kind = std::fs::metadata(path).ok().map(|meta| {
+                    if meta.is_dir() {
+                        LinkKind::Folder
+                    } else {
+                        LinkKind::File
+                    }
+                });
+                // 받는 쪽이 기다리기를 그만두었으면 남은 경로를 확인하지 않는다.
+                if sender.send((index, kind)).is_err() {
+                    return;
+                }
+            }
+        });
+    if spawned.is_ok() {
+        let deadline = Instant::now() + DROP_CHECK_TIMEOUT;
+        while let Ok((index, kind)) =
+            receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            dropped[index].kind = kind;
+        }
+    }
+    dropped
+}
+
+/// `\\서버\공유`처럼 공유 폴더 자체를 가리키는 경로인지 확인한다.
+fn is_share(path: &str) -> bool {
+    path.strip_prefix(r"\\")
+        .is_some_and(|rest| rest.split('\\').filter(|part| !part.is_empty()).count() <= 2)
 }
 
 /// 링크를 연다. 파일은 기본 연결 프로그램으로, 폴더와 네트워크 위치는 파일 탐색기로 연다.
@@ -618,6 +694,36 @@ mod tests {
             Some(r"\\?\D:\문서\보고서.pdf")
         ));
         assert!(!should_reveal(r"D:\문서\보고서.pdf", None));
+    }
+
+    #[test]
+    fn 끌어온_경로의_종류를_확인하고_쓸_수_없는_경로는_뺀다() {
+        let dir = std::env::temp_dir().join(format!("pangnote-drop-{}", std::process::id()));
+        let folder = dir.join("자료.v2");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = dir.join("확장자 없는 파일");
+        std::fs::write(&file, "").unwrap();
+        let text = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+        let missing = text(&dir.join("없는 파일.pdf"));
+
+        let dropped = inspect_dropped(&[
+            text(&folder),
+            "shell:startup".into(),
+            text(&file),
+            missing.clone(),
+            r"\\NAS\공유".into(),
+        ]);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let expected = [
+            (text(&folder), Some(LinkKind::Folder)),
+            (text(&file), Some(LinkKind::File)),
+            (missing, None),
+            (r"\\NAS\공유".to_owned(), Some(LinkKind::Network)),
+        ]
+        .map(|(path, kind)| DroppedPath { path, kind });
+        assert_eq!(dropped, expected);
+        assert_eq!(inspect_dropped(&[]), []);
     }
 
     #[test]

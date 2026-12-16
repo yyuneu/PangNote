@@ -91,6 +91,7 @@ macro_rules! app_commands {
             commands::links::open_link,
             commands::links::open_web_link,
             commands::links::pick_link_path,
+            commands::links::inspect_dropped_paths,
             commands::settings::get_setting,
             commands::settings::set_setting,
             commands::settings::get_taskbar_policy,
