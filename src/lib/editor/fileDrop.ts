@@ -9,18 +9,25 @@ import type { FileLinkAttrs } from "./fileLink";
 
 /** 끌어온 파일의 링크가 들어갈 자리다. */
 export interface DropTarget {
-  /** 새 줄이 들어갈 문서 위치다. */
+  /** 링크가 들어갈 문서 위치다. */
   pos: number;
-  /** 목록의 항목 사이인지 여부다. 이때는 줄마다 목록 항목으로 넣어 목록이 끊기지 않는다. */
-  item: boolean;
+  /**
+   * 넣는 방식이다. `text`는 글 옆에 이어 넣고, `line`은 줄 사이에 줄마다 하나씩 넣는다.
+   * `item`은 목록의 항목 사이다. 이때는 줄마다 목록 항목으로 넣어 목록이 끊기지 않는다.
+   */
+  place: "text" | "line" | "item";
 }
 
-/** 놓일 자리에 그을 선의 화면 위치다. */
+/** 놓일 자리에 그을 선의 화면 위치다. `height`가 있으면 글 옆에 세우는 선이고, 없으면 줄 사이에 눕히는 선이다. */
 export interface DropLine {
   left: number;
   top: number;
   width: number;
+  height?: number;
 }
+
+/** 줄의 위아래 끝에서 이 안을 가리키면 줄 사이에 넣는다. 나머지는 글 옆이다. */
+const LINE_EDGE = 7;
 
 /** 빈 문단인지 확인한다. 체크박스나 마감일이 있으면 사용자가 만든 할 일이므로 비어 있어도 채우지 않는다. */
 function isBlank(state: EditorState, pos: number): boolean {
@@ -41,13 +48,26 @@ export function climbLists($pos: ResolvedPos, depth: number, after: boolean): Dr
   while (at > 1 && $pos.node(at - 1).type.name === "listItem" && edge(at - 1)) {
     // 이제 목록 항목의 앞이나 뒤다
     at -= 1;
-    if (!edge(at - 1)) return { pos: after ? $pos.after(at) : $pos.before(at), item: true };
+    if (!edge(at - 1)) return { pos: after ? $pos.after(at) : $pos.before(at), place: "item" };
     at -= 1;
   }
-  return { pos: after ? $pos.after(at) : $pos.before(at), item: false };
+  return { pos: after ? $pos.after(at) : $pos.before(at), place: "line" };
 }
 
-/** 화면의 점에서 가장 가까운 줄과 줄 사이를 찾는다. 점은 본문 영역 안이어야 한다. */
+/** 글자 사이에 세울 선이다. 줄이 꺾이는 자리는 앞줄의 끝과 뒷줄의 처음이 같은 위치이므로 가리킨 줄 쪽을 쓴다. */
+function caretLine(view: EditorView, pos: number, y: number): DropLine {
+  let box = view.coordsAtPos(pos, -1);
+  if (y < box.top || y > box.bottom) {
+    const other = view.coordsAtPos(pos, 1);
+    if (y >= other.top && y <= other.bottom) box = other;
+  }
+  return { left: box.left, top: box.top, width: 2, height: box.bottom - box.top };
+}
+
+/**
+ * 화면의 점에서 가장 가까운 자리를 찾는다. 글 위나 글 옆을 가리키면 그 줄의 글자 사이, 줄의 위아래 끝을 가리키면
+ * 줄 사이다. 점은 본문 영역 안이어야 한다.
+ */
 export function dropTargetAt(view: EditorView, x: number, y: number): { target: DropTarget; line: DropLine } | null {
   const { state } = view;
   const root = view.dom.getBoundingClientRect();
@@ -72,15 +92,26 @@ export function dropTargetAt(view: EditorView, x: number, y: number): { target: 
   const box = dom.getBoundingClientRect();
   if (isBlank(state, start)) {
     return {
-      target: { pos: start, item: false },
+      target: { pos: start, place: "line" },
       line: { left: box.left, top: box.top + box.height / 2, width: root.right - box.left },
     };
+  }
+
+  // 코드 블록처럼 링크를 넣을 수 없는 글은 줄 사이에만 넣는다.
+  const edge = Math.min(LINE_EDGE, box.height / 4);
+  if (
+    $pos.parent.isTextblock &&
+    y >= box.top + edge &&
+    y <= box.bottom - edge &&
+    $pos.parent.canReplaceWith($pos.index(), $pos.index(), state.schema.nodes.fileLink)
+  ) {
+    return { target: { pos: $pos.pos, place: "text" }, line: caretLine(view, $pos.pos, y) };
   }
 
   const after = y > box.top + box.height / 2;
   let target: DropTarget;
   if (depth === -1) {
-    target = { pos: after ? start + (state.doc.nodeAt(start)?.nodeSize ?? 1) : start, item: false };
+    target = { pos: after ? start + (state.doc.nodeAt(start)?.nodeSize ?? 1) : start, place: "line" };
   } else {
     target = climbLists($inside, depth, after);
   }
@@ -88,24 +119,36 @@ export function dropTargetAt(view: EditorView, x: number, y: number): { target: 
 }
 
 /**
- * 링크를 줄마다 하나씩 넣는 변경을 만든다. 빈 문단에 놓으면 그 문단을 채운다.
+ * 링크를 넣는 변경을 만든다. 글 옆이면 그 줄에 이어 넣고, 줄 사이면 줄마다 하나씩 넣는다.
+ * 빈 문단에 놓으면 그 문단을 채운다.
  * 놓은 뒤 문서가 바뀌어 그 자리에 넣을 수 없으면 문서의 끝에 넣는다.
  */
 export function insertLinkLines(state: EditorState, target: DropTarget, links: FileLinkAttrs[]): Transaction | null {
   const { paragraph, listItem, fileLink } = state.schema.nodes;
   if (links.length === 0) return null;
   // 링크 뒤의 공백은 이어서 쓸 자리다(insertFileLink와 같다).
+  if (target.place === "text" && target.pos <= state.doc.content.size) {
+    const $at = state.doc.resolve(target.pos);
+    if ($at.parent.isTextblock && $at.parent.canReplaceWith($at.index(), $at.index(), fileLink)) {
+      const inline = links.flatMap((attrs) => [fileLink.create(attrs), state.schema.text(" ")]);
+      // 뒤에 이미 공백이 있으면 공백을 겹쳐 넣지 않는다.
+      if ($at.nodeAfter?.isText && /^\s/.test($at.nodeAfter.text ?? "")) inline.pop();
+      const tr = state.tr.insert(target.pos, inline);
+      const size = inline.reduce((sum, node) => sum + node.nodeSize, 0);
+      return tr.setSelection(TextSelection.create(tr.doc, target.pos + size));
+    }
+  }
   const lines = links.map((attrs) => paragraph.create(null, [fileLink.create(attrs), state.schema.text(" ")]));
 
   const { tr, doc } = state;
   let from = Math.min(target.pos, doc.content.size);
   let to = from;
   let nodes = lines;
-  if (!target.item && isBlank(state, from)) {
+  if (target.place !== "item" && isBlank(state, from)) {
     to = from + (doc.nodeAt(from)?.nodeSize ?? 0);
   } else {
     const $from = doc.resolve(from);
-    const items = target.item ? lines.map((line) => listItem.create(null, line)) : lines;
+    const items = target.place === "item" ? lines.map((line) => listItem.create(null, line)) : lines;
     if ($from.parent.canReplaceWith($from.index(), $from.index(), items[0].type)) nodes = items;
     else from = to = doc.content.size;
   }

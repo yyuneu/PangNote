@@ -436,6 +436,7 @@
       left: spot.line.left - base.left,
       top: Math.min(Math.max(spot.line.top, bounds.top + 2), bounds.bottom - 2) - base.top,
       width: spot.line.width,
+      height: spot.line.height,
     };
     // 긴 메모의 보이지 않는 자리에도 놓을 수 있게 끝에서는 본문을 넘긴다. 더 넘어가지 않으면 멈춘다.
     const step =
@@ -922,8 +923,10 @@
   {#if dropLine}
     <div
       class="drop-line"
+      class:caret={dropLine.height !== undefined}
       aria-hidden="true"
       style:width="{dropLine.width}px"
+      style:height="{dropLine.height ?? 2}px"
       style:translate="{dropLine.left}px {dropLine.top}px"
       in:popIn={{ y: 0, scale: 0.7, duration: 240, origin: "left" }}
       out:popOut={{ y: 0, scale: 0.9, duration: 140, origin: "left" }}
@@ -1531,7 +1534,7 @@
     bottom: 56px;
   }
 
-  /* 끌어온 파일이 놓일 자리다. 포인터를 따라 줄 사이를 미끄러진다. */
+  /* 끌어온 파일이 놓일 자리다. 줄 사이에서는 눕고 글 옆에서는 선다. 포인터를 따라 모양을 바꾸며 미끄러진다. */
   .drop-line {
     position: absolute;
     top: -1px;
@@ -1543,7 +1546,8 @@
     pointer-events: none;
     transition:
       translate 180ms var(--pn-ease-soft),
-      width 180ms var(--pn-ease-soft);
+      width 180ms var(--pn-ease-soft),
+      height 180ms var(--pn-ease-soft);
   }
 
   .drop-line::before {
@@ -1555,6 +1559,11 @@
     border-radius: 999px;
     background: inherit;
     content: "";
+    transition: scale 180ms var(--pn-ease-soft);
+  }
+
+  .drop-line.caret::before {
+    scale: 1 0;
   }
 
   /* 웹 링크의 주소를 보여 주는 말풍선이다. 글자색을 바탕으로 써서 밝은 테마와 어두운 테마 모두 본문과 뚜렷이 구별된다. */
@@ -1723,6 +1732,18 @@
     box-shadow:
       inset 0 0 0 1.5px var(--pn-accent),
       0 0 0 2px var(--pn-accent-soft);
+  }
+
+  /* 지운 링크는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
+  .body :global(.pn-filelink.leaving) {
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-filelink.leaving .pn-filelink-name) {
+    flex: none;
+    text-overflow: clip;
   }
 
   /* 여는 동안(느린 네트워크 등) 은은하게 깜빡여 눌렸음을 알린다. 여는 동안에만 돈다. */
