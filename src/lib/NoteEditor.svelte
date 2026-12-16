@@ -17,7 +17,7 @@
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
-  import { Selection } from "@tiptap/pm/state";
+  import { Selection, TextSelection } from "@tiptap/pm/state";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -27,6 +27,7 @@
   import { createNoteEditor } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
+  import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { defaultLinkName, guessLinkKind } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
@@ -46,10 +47,12 @@
     type DroppedPath,
     type Note,
   } from "./ipc/notes";
+  import { prefersReducedMotion } from "./motion/prefersReducedMotion";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
   import DatePicker from "./ui/DatePicker.svelte";
   import { warmDatePicker } from "./ui/warmDatePicker";
+  import FindBar from "./ui/FindBar.svelte";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
   import StripTitle from "./ui/StripTitle.svelte";
@@ -163,6 +166,14 @@
   let copyMenuOpen = $state(false);
   /** 글자를 복사했다고 잠깐 알리는 표시다. `anchor`는 누른 클릭 복사의 화면 위치다. */
   let copyTip = $state<{ anchor: DOMRect } | null>(null);
+  /** 찾기 줄이 열려 있는지 여부다. */
+  let finding = $state(false);
+  let findQuery = $state("");
+  let findInfo = $state({ index: -1, total: 0 });
+  let findBar = $state<FindBar | null>(null);
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 찾기를 닫은 뒤 표시가 옅어지는 시간이다. 이 시간이 지나면 표시를 없앤다. */
+  const FIND_FADE = 220;
   let copyTipTimer: ReturnType<typeof setTimeout> | undefined;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
@@ -265,7 +276,84 @@
   }
 
   /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
+  /** 찾기 줄을 연다. 한 문단 안에서 고른 글자가 있으면 그 글자를 찾는다. 이미 열려 있으면 입력 칸으로 간다. */
+  export function openFind(): void {
+    if (!editor || linkDialog !== null) return;
+    dueTargetId = null;
+    const { selection, doc } = editor.state;
+    const picked =
+      selection instanceof TextSelection && selection.$from.sameParent(selection.$to)
+        ? doc.textBetween(selection.from, selection.to).trim()
+        : "";
+    if (picked !== "" && picked.length <= 100 && editor.isFocused) findQuery = picked;
+    else if (!finding) findQuery = "";
+    clearTimeout(findTimer);
+    finding = true;
+    runFind();
+    // 입력 칸의 글자가 바뀐 뒤에 전부 고른다.
+    void tick().then(() => findBar?.focus());
+  }
+
+  function runFind(): void {
+    if (!editor) return;
+    setFindQuery(editor.view, findQuery);
+    showFound();
+  }
+
+  function stepFound(step: 1 | -1): void {
+    if (!editor) return;
+    stepFind(editor.view, step);
+    showFound();
+  }
+
+  /** 지금 보고 있는 결과가 가려져 있으면 본문의 가운데쯤으로 스크롤한다. 커서와 선택 영역은 그대로 둔다. */
+  function showFound(): void {
+    const target = editorElement.querySelector(".pn-find-current");
+    if (!target) return;
+    const body = editorElement.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    // 위는 찾기 줄, 아래는 도구 모음에 가린다.
+    if (box.top >= body.top + 56 && box.bottom <= body.bottom - 58) return;
+    const top = editorElement.scrollTop + box.top - body.top - body.height * 0.4;
+    // 긴 메모는 화면 밖 블록의 높이를 어림하므로 바로 옮긴 뒤 실제 높이로 한 번 더 맞춘다.
+    if (longDoc) {
+      editorElement.scrollTop = top;
+      requestAnimationFrame(() => {
+        if (!target.isConnected) return;
+        editorElement.scrollTop += target.getBoundingClientRect().top - body.top - body.height * 0.4;
+      });
+    } else {
+      editorElement.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
+  }
+
+  /** 찾기를 닫는다. 보고 있던 결과가 있으면 그 글자를 골라 바로 고칠 수 있게 한다. */
+  function closeFind(): void {
+    if (!finding) return;
+    finding = false;
+    if (editor) {
+      const { matches, index } = findState(editor.state);
+      const match = matches[index];
+      const { tr, doc } = editor.state;
+      if (match) {
+        tr.setSelection(TextSelection.create(doc, match.chip ? match.to : match.from, match.to)).setMeta(KEEP_DUE, true);
+        editor.view.dispatch(tr);
+      }
+      editor.view.focus();
+    }
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => {
+      if (editor) setFindQuery(editor.view, "");
+    }, FIND_FADE);
+  }
+
   function onBodyKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && finding && !event.isComposing && dueTargetId === null) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFind();
+      return;
+    }
     if (event.key !== "ArrowUp" || !stripTitle || !editor || !editable || event.isComposing) return;
     if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
     const { doc, selection } = editor.state;
@@ -810,6 +898,10 @@
     // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
     // 오류(state_unsafe_mutation)를 낸다.
     created.on("transaction", ({ transaction }) => {
+      const found = findState(created.state);
+      if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
+        findInfo = { index: found.index, total: found.matches.length };
+      }
       if (dropping && transaction.docChanged) dropping.pos = transaction.mapping.map(dropping.pos);
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
@@ -853,6 +945,8 @@
     loadError = null;
     closeBlocked = false;
     dueTargetId = null;
+    finding = false;
+    findInfo = { index: -1, total: 0 };
     load().catch(reportLoadError);
   }
 
@@ -940,6 +1034,7 @@
       clearTimeout(midnightTimer);
       clearTimeout(webTipTimer);
       clearTimeout(copyTipTimer);
+      clearTimeout(findTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
       stopPatchListener?.();
@@ -1044,10 +1139,27 @@
     />
   {/if}
 
+  <!-- 찾기 줄은 본문의 오른쪽 위에 겹친다. 자리를 차지하지 않는 칸에 두어 위의 제목이나 안내를 밀지 않는다. -->
+  <div class="find-slot">
+    {#if finding}
+      <FindBar
+        bind:this={findBar}
+        bind:query={findQuery}
+        index={findInfo.index}
+        total={findInfo.total}
+        more={findInfo.total >= FIND_LIMIT}
+        oninput={runFind}
+        onstep={stepFound}
+        onclose={closeFind}
+      />
+    {/if}
+  </div>
+
   <!-- 메모별 글꼴은 CSS 변수로만 넘긴다. 본문 안의 글에만 적용되고 제목, 도구 모음, 메뉴는 그대로다. -->
   <div
     class="body"
     class:long={longDoc}
+    class:finding
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
@@ -1501,6 +1613,50 @@
     min-height: 0;
     overflow-y: auto;
     padding: 6px 28px 16px;
+  }
+
+  .find-slot {
+    position: relative;
+    z-index: 20;
+    flex: none;
+    height: 0;
+  }
+
+  /* 찾는 동안 본문이 찾기 줄만큼 내려와 첫 줄의 결과가 가려지지 않는다. 배치를 다시 하지 않도록 translate로 옮기고,
+     끝까지 내려 볼 수 있게 아래 여백을 그만큼 늘린다. */
+  .body > :global(.ProseMirror) {
+    transition: translate 320ms var(--pn-ease-soft);
+  }
+
+  .body.finding > :global(.ProseMirror) {
+    min-height: calc(100% - 46px);
+    margin-bottom: 46px;
+    translate: 0 46px;
+  }
+
+  /* 찾은 글자다. 글자 자리를 밀지 않도록 여백 대신 그림자로 바탕을 조금 넓힌다. */
+  .body :global(.pn-find) {
+    border-radius: 3px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .body.finding :global(.pn-find) {
+    background-color: color-mix(in srgb, var(--pn-find) 60%, transparent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pn-find) 60%, transparent);
+  }
+
+  .body.finding :global(.pn-find-current) {
+    background-color: color-mix(in srgb, var(--pn-find) 82%, transparent);
+    box-shadow: 0 0 0 2px var(--pn-accent);
+    animation: pn-find-current 360ms var(--pn-ease-spring);
+  }
+
+  @keyframes -global-pn-find-current {
+    from {
+      box-shadow: 0 0 0 7px transparent;
+    }
   }
 
   /* 독립 메모 창: 에셋 시트의 메모지 모양이다. 도구 모음은 아래쪽에 붙은 띠로 표시한다. */

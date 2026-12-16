@@ -24,6 +24,8 @@
   --pn-lavender: #c8b6e6;
   --pn-sage: #b8d7bc;
   --pn-butter: #f6dc8e;
+  /* 메모 안에서 찾은 글자의 바탕이다. */
+  --pn-find: #ffd75e;
   --pn-rose: #f3b6b4;
 
   /* 위 토큰에서 파생한 값 */

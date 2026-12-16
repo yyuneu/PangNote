@@ -197,6 +197,9 @@
       case "save":
         void noteEditor?.flush();
         break;
+      case "find":
+        noteEditor?.openFind();
+        break;
       case "close-window":
         // 닫기 요청은 저장 확인을 거친다.
         void appWindow.close();

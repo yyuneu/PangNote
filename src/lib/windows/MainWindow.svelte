@@ -885,6 +885,9 @@
       case "save":
         void flushCurrent();
         break;
+      case "find":
+        noteEditor?.openFind();
+        break;
       case "close-window":
         // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
         break;
