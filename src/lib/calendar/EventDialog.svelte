@@ -35,6 +35,7 @@
   import { weekdayOf } from "../ui/calendar";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { trapFocus } from "../ui/focusTrap";
+  import { noteLabel } from "../ui/noteLabel";
   import Segmented from "../ui/Segmented.svelte";
   import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
@@ -138,7 +139,7 @@
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 
   function noteName(note: NoteSummary): string {
-    return note.title.trim() || "제목 없음";
+    return noteLabel(note).name;
   }
 
   const noteOptions = $derived(notes.map((note) => ({ value: note.id, label: noteName(note) })));
@@ -343,12 +344,13 @@
       {/if}
 
       {#if mode === "task" && editing}
+        {@const source = notes.find((note) => note.id === editing?.noteId)}
         <!-- 할 일의 글은 메모에 있다. 여기에서는 날짜와 완료 여부만 바꾼다. -->
         <div class="task-card" class:done>
           <p class="task-title">{editing.title.trim() || "내용 없는 Todo"}</p>
           <div class="task-source">
             <NotepadText size={14} />
-            <span class="source-name">{editing.noteTitle?.trim() || "제목 없음"}</span>
+            <span class="source-name">{source ? noteName(source) : editing.noteTitle?.trim() || "제목 없음"}</span>
             {#if onopennote && editing.noteId}
               {@const noteId = editing.noteId}
               <button type="button" class="link" onclick={() => openNote(noteId)}>

@@ -19,6 +19,7 @@
   import { formatUpdatedAt } from "../time";
   import ColorSwatches from "./ColorSwatches.svelte";
   import { splitMatches } from "./highlight";
+  import { noteLabel } from "./noteLabel";
   import PopoverMenu from "./PopoverMenu.svelte";
   import SelectMenu from "./SelectMenu.svelte";
   import { currentAfterRemoval } from "./selection";
@@ -441,6 +442,7 @@
     {:else}
       <ul class="items" class:checks-leaving={checksLeaving} use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
         {#each rows as note, index (note.id)}
+          {@const label = noteLabel(note)}
           <li
             class="row"
             data-reorder-id={note.id}
@@ -461,8 +463,8 @@
             >
               <span class="content">
                 <span class="head">
-                  <span class="title" class:untitled={note.title === ""}>
-                    {#if note.title === ""}제목 없음{:else}{@render marked(note.title)}{/if}
+                  <span class="title" class:untitled={label.empty}>
+                    {#if label.empty}{label.name}{:else}{@render marked(label.name)}{/if}
                   </span>
                   {#if note.favorite}
                     <span class="star-slot" in:popIn={{ y: 0, scale: 0.3, duration: 360 }} out:popOut={{ y: 0, scale: 0.5 }}>
@@ -472,7 +474,7 @@
                   <span class="dot" data-note-color={note.color} aria-hidden="true"></span>
                 </span>
                 <span class="preview">
-                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(note.preview || "내용 없음")}{/if}
+                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(label.rest || (label.empty || note.title.trim() !== "" ? "내용 없음" : "\u00a0"))}{/if}
                 </span>
                 <!-- 메모 창으로 떠 있다는 표시는 날짜 줄 안에 놓는다. 줄의 높이가 그대로라 목록이 움직이지 않는다. -->
                 <span class="meta">
@@ -502,7 +504,7 @@
                 class="row-delete"
                 tabindex="-1"
                 data-no-drag
-                aria-label={`${note.title || "제목 없음"} 메모 삭제`}
+                aria-label={`${label.name} 메모 삭제`}
                 title="메모 삭제 (Delete)"
                 disabled={busy}
                 onclick={() => remove([note.id])}

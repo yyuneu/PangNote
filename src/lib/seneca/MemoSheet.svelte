@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
 
   import { describeError, listNotes, type NoteSummary } from "../ipc/notes";
+  import { noteLabel } from "../ui/noteLabel";
   import Sheet from "./Sheet.svelte";
 
   let {
@@ -94,11 +95,12 @@
   {:else}
     <ul class="sn-list">
       {#each notes as note (note.id)}
+        {@const label = noteLabel(note)}
         <li class="sn-row">
           <span class="dot" data-note-color={note.color} aria-hidden="true"></span>
           <button type="button" class="sn-row-main" disabled={busy} onclick={() => onadd(note.id)}>
-            <span class="sn-row-title">{note.title.trim() === "" ? "제목 없는 메모" : note.title}</span>
-            {#if note.preview.trim() !== ""}<span class="sn-row-sub">{note.preview}</span>{/if}
+            <span class="sn-row-title">{label.name}</span>
+            {#if label.rest.trim() !== ""}<span class="sn-row-sub">{label.rest}</span>{/if}
           </button>
         </li>
       {/each}

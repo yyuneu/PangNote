@@ -417,7 +417,7 @@ fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
         .list_notes(&ListFilter::view(NoteView::All), 10, 0)
         .unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].preview, "우유 빵");
+    assert_eq!(list[0].preview, "우유\n빵");
     assert_eq!(list[0].open_tasks, 1);
     assert_eq!(list[0].next_due.as_deref(), Some("2026-12-06"));
     assert_eq!(list[0].color, "lavender");
