@@ -91,15 +91,45 @@
     font-weight: 700;
     letter-spacing: -0.01em;
     line-height: 26px;
-    transition: background-color 200ms var(--pn-ease-soft);
+    transition: scale 420ms var(--pn-ease-spring);
   }
 
-  .field:hover {
+  /* 누르고 있는 동안 살짝 눌린다. 떼면 스프링으로 돌아온다. */
+  .field:active:not(:focus-within) {
+    scale: 0.94;
+    transition-duration: 140ms;
+  }
+
+  /* 바탕은 가운데에서 퍼지며 나타난다. 입력을 시작하면 좌우로 조금 더 넓어지고 테가 생긴다.
+     글자와 입력 칸의 크기는 바꾸지 않으므로 제목의 자리가 움직이지 않는다. */
+  .field::before {
+    position: absolute;
+    inset: 0;
+    border-radius: 9px;
     background: var(--note-hover);
+    box-shadow: inset 0 0 0 1.5px transparent;
+    content: "";
+    opacity: 0;
+    scale: 0.82 0.7;
+    transition:
+      inset 460ms var(--pn-ease-spring),
+      scale 460ms var(--pn-ease-spring),
+      opacity 240ms var(--pn-ease-soft),
+      background-color 240ms var(--pn-ease-soft),
+      box-shadow 240ms var(--pn-ease-soft);
   }
 
-  .field:focus-within {
+  .field:hover::before {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .field:focus-within::before {
+    inset: 0 -5px;
     background: var(--note-pressed);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--pn-accent) 45%, transparent);
+    opacity: 1;
+    scale: 1;
   }
 
   .sizer {
