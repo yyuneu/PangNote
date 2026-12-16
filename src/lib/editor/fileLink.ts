@@ -1,6 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { springPop } from "../motion/transitions";
+import { fileLinkLeave } from "./fileLinkLeave";
 import { checkLinkPath, type LinkKind } from "./linkPath";
 
 /** 메모 안의 파일·폴더·네트워크 경로 링크다. 파일을 복사하지 않고 경로만 기억한다. */
@@ -145,6 +146,10 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: Set<string> }>(
         return true;
       },
     };
+  },
+
+  addProseMirrorPlugins() {
+    return [fileLinkLeave()];
   },
 
   addNodeView() {

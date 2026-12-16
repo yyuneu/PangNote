@@ -1734,6 +1734,18 @@
       0 0 0 2px var(--pn-accent-soft);
   }
 
+  /* 지운 링크는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
+  .body :global(.pn-filelink.leaving) {
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-filelink.leaving .pn-filelink-name) {
+    flex: none;
+    text-overflow: clip;
+  }
+
   /* 여는 동안(느린 네트워크 등) 은은하게 깜빡여 눌렸음을 알린다. 여는 동안에만 돈다. */
   .body :global(.pn-filelink.opening) {
     animation: pn-link-opening 900ms var(--pn-ease-soft) infinite alternate;
