@@ -407,6 +407,17 @@ input {
   }
 }
 
+/*
+ * 원이나 칸의 가운데에 놓는 숫자다. 글꼴이 정한 줄의 높이에는 숫자 위아래의 빈 곳이 다르게 들어 있어, 줄을 가운데에
+ * 두어도 숫자가 아래로 치우친다. 숫자의 윗선과 기준선까지만 남겨 숫자 자체를 가운데에 둔다. 한 글자씩 놓이므로 고정폭
+ * 숫자를 쓰지 않는다. 고정폭의 1은 옆이 비어 한쪽으로 치우쳐 보인다.
+ */
+.pn-digits {
+  display: block;
+  font-variant-numeric: proportional-nums;
+  text-box: trim-both cap alphabetic;
+}
+
 @keyframes rise {
   from {
     opacity: 0;

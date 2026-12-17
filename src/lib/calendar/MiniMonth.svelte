@@ -127,7 +127,7 @@
         onclick={(event) => onDayClick(event, cell.date)}
         ondblclick={() => onopen(clicks.date ?? cell.date)}
       >
-        <span class="num">{cell.day}</span>
+        <span class="num"><span class="pn-digits">{cell.day}</span></span>
         <span class="dots">
           {#each list.slice(0, MAX_DOTS) as item (itemKey(item))}
             <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>
@@ -310,7 +310,6 @@
     border-radius: 999px;
     font-size: 13px;
     font-weight: 700;
-    font-variant-numeric: tabular-nums;
     transition:
       background-color 180ms var(--pn-ease-soft),
       color 180ms var(--pn-ease-soft);
