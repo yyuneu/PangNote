@@ -58,14 +58,17 @@
     node.style.left = `${left}px`;
   }
 
-  // 달력을 처음 열 때 끊기지 않도록 글꼴 조각을 미리 불러 둔다.
-
   function onWindowPointerDown(event: PointerEvent): void {
     if (open && !field.contains(event.target as Node)) open = false;
   }
+
+  /** 달력 밖이 스크롤되면 닫는다. 달력은 자리가 고정되어 있어 그대로 두면 단추에서 떨어져 보인다. */
+  function onWindowScroll(event: Event): void {
+    if (open && event.target instanceof Node && !field.contains(event.target)) open = false;
+  }
 </script>
 
-<svelte:window onpointerdowncapture={onWindowPointerDown} onresize={() => (open = false)} />
+<svelte:window onpointerdowncapture={onWindowPointerDown} onscrollcapture={onWindowScroll} onresize={() => (open = false)} />
 
 <div class="field" bind:this={field}>
   <button

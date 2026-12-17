@@ -128,12 +128,17 @@ export class CalendarData {
     };
     scheduleMidnight();
     // 절전에서 돌아오면 타이머가 늦을 수 있으므로 창을 다시 보거나 마우스를 올릴 때도 확인한다.
-    const onVisible = (): void => {
-      if (document.visibilityState === "visible") this.refreshToday();
+    // 조회가 실패한 채 남아 있으면 같은 시점에 다시 읽는다. 시작 직후의 일시적 실패가 저절로 복구된다.
+    const comeBack = (): void => {
+      this.refreshToday();
+      if (this.loadError !== null) this.scheduleReload();
     };
-    window.addEventListener("focus", this.refreshToday);
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") comeBack();
+    };
+    window.addEventListener("focus", comeBack);
     document.addEventListener("visibilitychange", onVisible);
-    document.documentElement.addEventListener("pointerenter", this.refreshToday);
+    document.documentElement.addEventListener("pointerenter", comeBack);
 
     return () => {
       disposed = true;
@@ -141,9 +146,9 @@ export class CalendarData {
       clearTimeout(midnightTimer);
       clearTimeout(this.#timer);
       clearTimeout(this.#errorTimer);
-      window.removeEventListener("focus", this.refreshToday);
+      window.removeEventListener("focus", comeBack);
       document.removeEventListener("visibilitychange", onVisible);
-      document.documentElement.removeEventListener("pointerenter", this.refreshToday);
+      document.documentElement.removeEventListener("pointerenter", comeBack);
     };
   }
 }

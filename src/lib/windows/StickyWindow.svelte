@@ -69,6 +69,8 @@
   let font = $state<string | null>(null);
   /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
   let fontRequest = 0;
+  /** 색 요청의 순번이다. 연달아 바꿀 때 앞 요청의 실패가 뒤 요청의 색을 덮지 않게 한다. */
+  let colorRequest = 0;
 
   // 메모 창의 작업 표시줄·창 전환 아이콘을 메모 색으로 그린다. 색이나 테마가 바뀌면 다시 그린다.
   $effect(() => {
@@ -213,12 +215,14 @@
   async function chooseColor(next: NoteColor): Promise<void> {
     if (next === color) return;
     const previous = color;
+    const request = ++colorRequest;
     color = next;
     try {
       await setNoteColor(noteId, next);
       error = null;
     } catch (cause) {
-      color = previous;
+      // 마지막 요청만 되돌린다. 뒤 요청이 이미 색을 바꿨으면 그 색이 맞다.
+      if (request === colorRequest) color = previous;
       error = describeError(cause);
     }
   }
