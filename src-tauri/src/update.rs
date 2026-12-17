@@ -55,6 +55,8 @@ struct State {
     available: Option<Update>,
     /// 어느 창이 이번 알림을 보였는지 여부다. 다음 확인 때 지운다.
     shown: bool,
+    /// 지금 알림을 보이고 있는 창의 라벨이다. 사용자가 다 보기 전에 창이 닫히거나 가려지면 차례를 돌려놓는다.
+    holder: Option<String>,
 }
 
 #[derive(Default)]
@@ -67,6 +69,15 @@ impl Updates {
 
     pub fn available(&self) -> Option<Update> {
         self.lock().available.clone()
+    }
+
+    /// 창이 알림을 끝냈다. 다 보이지 못했으면(`seen`이 거짓) 다른 창이 다시 보일 수 있게 차례를 돌려놓는다.
+    pub fn finish(&self, label: &str, seen: bool) {
+        let mut state = self.lock();
+        if state.holder.as_deref() == Some(label) {
+            state.holder = None;
+            state.shown = seen;
+        }
     }
 }
 
@@ -108,6 +119,7 @@ pub fn check(app: &AppHandle) -> Result<Option<Update>, String> {
         let mut state = updates.lock();
         state.available = found.clone();
         state.shown = false;
+        state.holder = None;
     }
     let _ = tray::set_update(app, found.is_some());
     if found.is_some() {
@@ -117,7 +129,7 @@ pub fn check(app: &AppHandle) -> Result<Option<Update>, String> {
 }
 
 /// 알릴 것이 있고 아직 어느 창도 보이지 않았으면 이 창이 보일 차례를 얻는다.
-pub fn claim(app: &AppHandle) -> Option<Update> {
+pub fn claim(app: &AppHandle, label: &str) -> Option<Update> {
     let storage = app.state::<Storage>();
     if !enabled(&storage) {
         return None;
@@ -130,6 +142,7 @@ pub fn claim(app: &AppHandle) -> Option<Update> {
         return None;
     }
     state.shown = true;
+    state.holder = Some(label.to_owned());
     Some(update)
 }
 
@@ -145,14 +158,17 @@ pub async fn snooze(app: &AppHandle) -> Result<(), StorageError> {
 }
 
 /// 새 버전을 받는 곳을 연다. 설치 파일판은 릴리스 페이지, 스토어판은 스토어의 업데이트 화면이다.
+/// 열었으면 설치할 동안 같은 버전을 다시 알리지 않는다. 저장을 기다리므로 별도 스레드에서 부른다.
 pub fn open(app: &AppHandle) -> Result<(), String> {
     match app.state::<Updates>().available() {
         Some(Update {
             version: Some(version),
-        }) => links::open_web(&format!("{RELEASE_PAGE}{version}")),
-        Some(Update { version: None }) => links::open_store(STORE_PAGE),
-        None => Ok(()),
+        }) => links::open_web(&format!("{RELEASE_PAGE}{version}"))?,
+        Some(Update { version: None }) => links::open_store(STORE_PAGE)?,
+        None => return Ok(()),
     }
+    let _ = tauri::async_runtime::block_on(snooze(app));
+    Ok(())
 }
 
 fn now_ms() -> u64 {
@@ -389,6 +405,26 @@ mod tests {
         assert!(!is_snoozed(Some(&value), "0.4.0", day));
         assert!(!is_snoozed(Some("깨진 값"), "0.4.0", day));
         assert!(!is_snoozed(None, "0.4.0", day));
+    }
+
+    #[test]
+    fn 다_보이지_못한_창은_차례를_돌려놓는다() {
+        let updates = Updates::default();
+        let claim = |label: &str| {
+            let mut state = updates.lock();
+            state.shown = true;
+            state.holder = Some(label.into());
+        };
+        claim("main");
+        updates.finish("note-1", false);
+        assert!(updates.lock().shown, "다른 창이 닫혀도 그대로다");
+        updates.finish("main", false);
+        assert!(!updates.lock().shown);
+        claim("main");
+        updates.finish("main", true);
+        // 이미 다 보인 뒤에 창이 닫혀도 다시 알리지 않는다.
+        updates.finish("main", false);
+        assert!(updates.lock().shown);
     }
 
     /// 인터넷이 필요하므로 직접 실행할 때만 확인한다.

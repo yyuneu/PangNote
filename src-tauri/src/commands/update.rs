@@ -1,6 +1,6 @@
 //! 새 버전 확인과 알림 명령이다.
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::storage::StorageError;
 use crate::update::{self, Update, Updates};
@@ -26,8 +26,14 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, StorageError
 
 /// 이 창이 새 버전을 알릴 차례인지 묻는다. 차례가 아니면 `null`이다.
 #[tauri::command]
-pub async fn claim_update_notice(app: AppHandle) -> Option<Update> {
-    update::claim(&app)
+pub async fn claim_update_notice(app: AppHandle, window: WebviewWindow) -> Option<Update> {
+    update::claim(&app, window.label())
+}
+
+/// 이 창의 알림이 끝났다. 다 보이기 전에 가려졌으면 `seen`이 거짓이다.
+#[tauri::command]
+pub fn finish_update_notice(window: WebviewWindow, updates: State<'_, Updates>, seen: bool) {
+    updates.finish(window.label(), seen);
 }
 
 #[tauri::command]
