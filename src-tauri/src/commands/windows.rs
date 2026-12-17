@@ -58,7 +58,9 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     let mut config = config.clone();
     config.browser_accelerator_keys = BROWSER_KEYS;
     config.additional_browser_args = Some(browser_args());
-    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    let window = super::build_webview_window(app, MAIN_WINDOW, || {
+        WebviewWindowBuilder::from_config(app, &config)?.build()
+    })?;
     reveal_later(window);
     Ok(())
 }

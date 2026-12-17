@@ -459,7 +459,7 @@
     height: 40px;
     padding: 0 12px;
     border: 1px solid var(--pn-soft-divider);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-surface);
     transition:
       border-color 200ms var(--pn-ease-soft),

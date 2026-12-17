@@ -50,8 +50,10 @@
   import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { dayLabel, monthGrid, shortDayLabel, yearMonthOf } from "../ui/calendar";
+  import { EASE_SOFT } from "../motion/ease";
   import { dragRegion } from "../ui/dragRegion";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
   let {
@@ -77,7 +79,7 @@
   const SWITCH_OUT = 140;
   const SWITCH_IN = 300;
   /** app.css의 --pn-ease-soft와 같은 곡선이다. */
-  const SOFT_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+  const SOFT_EASING = EASE_SOFT;
 
   const appWindow = getCurrentWindow();
   // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 위젯이 불투명도와 함께 칠한다.
@@ -540,6 +542,8 @@
       />
     </section>
   {/if}
+
+  <UpdateNotice away={modal || roomy || panelOpen || helpOpen} />
 </div>
 
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
@@ -598,6 +602,7 @@
     overflow: hidden;
     border: 1px solid color-mix(in srgb, var(--pn-surface) 50%, var(--pn-border));
     border-radius: 28px;
+    /* 모든 모양이 같은 바탕이다. 흰색까지 내려가지 않아 색을 바꾼 위젯에서도 위아래의 차이가 크지 않다. */
     background: linear-gradient(128deg, var(--pn-app-selected) 0%, var(--pn-bg) 64%);
     color: var(--pn-text);
     container-type: size;
@@ -611,14 +616,10 @@
     --day-row: 40px;
     --day-lead: 48px;
     --panel-top: 44px;
-
-    background: linear-gradient(170deg, var(--pn-app-selected) 0%, var(--pn-bg) 38%, var(--pn-surface) 100%);
   }
 
   .widget[data-type="mini"] {
     --panel-top: 30px;
-
-    background: linear-gradient(170deg, var(--pn-bg) 0%, var(--pn-surface) 62%);
   }
 
   @keyframes widget-in {
@@ -768,7 +769,7 @@
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    border-radius: 20px;
+    border-radius: var(--pn-radius-lg);
     background: var(--pn-surface);
     box-shadow: var(--pn-shadow-sm);
   }

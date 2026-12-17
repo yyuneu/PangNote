@@ -1,4 +1,5 @@
 import type { DateString } from "../editor/dday";
+import { dayLabel } from "../ui/calendar";
 import type { CalendarItem } from "../ipc/calendar";
 import { timeLabel } from "./repeat";
 
@@ -47,6 +48,14 @@ export function withTaskDone(items: CalendarItem[], noteId: string, blockId: str
   return items.map((item) =>
     item.kind === "task" && item.noteId === noteId && item.blockId === blockId ? { ...item, done } : item,
   );
+}
+
+/** 날짜 칸의 접근성 레이블이다. 메인 캘린더와 미니 달력이 함께 쓴다. 예: 12월 18일 (금), 오늘, Todo 2개 */
+export function dayAriaLabel(date: DateString, today: DateString, items: CalendarItem[]): string {
+  const summary = daySummary(items);
+  return [dayLabel(date), date === today ? "오늘" : null, summary === "" ? null : summary]
+    .filter((part) => part !== null)
+    .join(", ");
 }
 
 /** 하루의 항목 수를 문장으로 만든다. 화면 읽기 프로그램이 읽는다. 예: 할 일 2개, 일정 1개 */

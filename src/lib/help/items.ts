@@ -173,7 +173,7 @@ export const HELP_ITEMS: HelpItem[] = [
     // 메모 관리 창의 더보기다. 독립 메모 창의 더보기는 메뉴가 달라 따로 둔다.
     target: "more",
     name: "더보기",
-    description: "메모 색상, 글꼴, 버전 기록, 삭제",
+    description: "메모 색상, 글꼴, 버전 기록, 지우기",
   },
   {
     target: "sticky-more",

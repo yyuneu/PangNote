@@ -232,20 +232,22 @@ pub fn open_calendar_widget_for(
         }
         .into(),
     );
-    let window = WebviewWindowBuilder::new(app, CALENDAR_WINDOW, url)
-        .title("pangnote 캘린더")
-        .inner_size(CALENDAR_WINDOW_SIZE.0, CALENDAR_WINDOW_SIZE.1)
-        .min_inner_size(CALENDAR_WINDOW_MIN_SIZE.0, CALENDAR_WINDOW_MIN_SIZE.1)
-        .decorations(false)
-        .transparent(true)
-        // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
-        .shadow(false)
-        .skip_taskbar(!policy.calendar)
-        .always_on_top(state.pinned)
-        .visible(false)
-        .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(&browser_args())
-        .build()?;
+    let window = super::build_webview_window(app, CALENDAR_WINDOW, || {
+        WebviewWindowBuilder::new(app, CALENDAR_WINDOW, url.clone())
+            .title("pangnote 캘린더")
+            .inner_size(CALENDAR_WINDOW_SIZE.0, CALENDAR_WINDOW_SIZE.1)
+            .min_inner_size(CALENDAR_WINDOW_MIN_SIZE.0, CALENDAR_WINDOW_MIN_SIZE.1)
+            .decorations(false)
+            .transparent(true)
+            // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
+            .shadow(false)
+            .skip_taskbar(!policy.calendar)
+            .always_on_top(state.pinned)
+            .visible(false)
+            .browser_accelerator_keys(BROWSER_KEYS)
+            .additional_browser_args(&browser_args())
+            .build()
+    })?;
     taskbar::assign(&window, policy, taskbar::CALENDAR_KIND, CALENDAR_WINDOW_ID);
     match start {
         WidgetStart::Restore => place(&window, state.geometry)?,
@@ -275,20 +277,22 @@ pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tau
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
     let url = WebviewUrl::App("index.html?widget=seneca".into());
-    let window = WebviewWindowBuilder::new(app, SENECA_WINDOW, url)
-        .title("pangnote 세네카 계산기")
-        .inner_size(SENECA_WINDOW_SIZE.0, SENECA_WINDOW_SIZE.1)
-        .min_inner_size(SENECA_WINDOW_MIN_SIZE.0, SENECA_WINDOW_MIN_SIZE.1)
-        .decorations(false)
-        .transparent(true)
-        // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
-        .shadow(false)
-        .skip_taskbar(!policy.seneca)
-        .always_on_top(state.pinned)
-        .visible(false)
-        .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(&browser_args())
-        .build()?;
+    let window = super::build_webview_window(app, SENECA_WINDOW, || {
+        WebviewWindowBuilder::new(app, SENECA_WINDOW, url.clone())
+            .title("pangnote 세네카 계산기")
+            .inner_size(SENECA_WINDOW_SIZE.0, SENECA_WINDOW_SIZE.1)
+            .min_inner_size(SENECA_WINDOW_MIN_SIZE.0, SENECA_WINDOW_MIN_SIZE.1)
+            .decorations(false)
+            .transparent(true)
+            // 창의 그림자를 켜 두면 Windows가 네모난 테두리와 그림자를 그려 둥근 모서리 밖으로 드러난다.
+            .shadow(false)
+            .skip_taskbar(!policy.seneca)
+            .always_on_top(state.pinned)
+            .visible(false)
+            .browser_accelerator_keys(BROWSER_KEYS)
+            .additional_browser_args(&browser_args())
+            .build()
+    })?;
     taskbar::assign(&window, policy, taskbar::SENECA_KIND, SENECA_WINDOW_ID);
     place(&window, state.geometry)?;
     reveal_later(window);

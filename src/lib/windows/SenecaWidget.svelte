@@ -95,8 +95,9 @@
   import ResizeGrips from "../ui/ResizeGrips.svelte";
   import SelectMenu from "../ui/SelectMenu.svelte";
   import Segmented from "../ui/Segmented.svelte";
-  import Toast from "../ui/Toast.svelte";
+  import WaterDrop from "../ui/WaterDrop.svelte";
   import Toggle from "../ui/Toggle.svelte";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
   /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. 메모 창과 같다. */
@@ -190,6 +191,8 @@
     message: string;
     actionLabel?: string;
     onaction?: () => void;
+    /** 글자 앞의 표시다. 마친 일은 체크, 알려 주는 말은 안내, 하지 못한 일은 경고다. */
+    tone: "check" | "info" | "warn";
   }
   let toast = $state.raw<ToastState | null>(null);
   let toastId = 0;
@@ -369,9 +372,37 @@
     error = null;
   });
 
-  function notify(message: string, actionLabel?: string, onaction?: () => void): void {
-    toast = { id: ++toastId, message, actionLabel, onaction };
+  function notify(message: string, actionLabel?: string, onaction?: () => void, tone: ToastState["tone"] = "check"): void {
+    toast = { id: ++toastId, message, actionLabel, onaction, tone };
   }
+
+  /** 창의 아래에서 솟는 물방울이다. 메모 창의 복사 알림과 같은 모양과 움직임이다. */
+  let drop = $state<WaterDrop | null>(null);
+
+  $effect(() => {
+    const item = toast;
+    if (!item) {
+      drop?.hide();
+      return;
+    }
+    const close = (): void => {
+      if (toast?.id === item.id) toast = null;
+    };
+    void drop?.show({
+      id: item.id,
+      text: item.message,
+      icon: item.tone,
+      duration: TOAST_DURATION,
+      actions:
+        item.actionLabel && item.onaction
+          ? [
+              { label: item.actionLabel, run: item.onaction },
+              { label: "안내 닫기", icon: "close", run: close },
+            ]
+          : [],
+      onexpire: close,
+    });
+  });
 
   /** 묶음 하나를 바꾼다. 용지나 평량이 바뀌었으면 최근에 쓴 용지로 기록한다. */
   function setGroup(index: number, next: GroupState): void {
@@ -413,7 +444,8 @@
     sheet = null;
   }
 
-  async function copy(text: string, message: string, mark: "spine" | "report" | null = null): Promise<void> {
+  /** 복사했으면 `true`다. */
+  async function copy(text: string, message: string, mark: "spine" | "report" | null = null): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
       notify(message);
@@ -422,8 +454,10 @@
         clearTimeout(copiedTimer);
         copiedTimer = setTimeout(() => (copied = null), 1600);
       }
+      return true;
     } catch {
-      notify("복사하지 못했어요.");
+      notify("복사하지 못했어요.", undefined, undefined, "warn");
+      return false;
     }
   }
 
@@ -457,7 +491,7 @@
   async function saveHistory(): Promise<void> {
     const snapshot = makeSnapshot(calc);
     if (!snapshot) {
-      notify("계산을 마친 뒤에 저장할 수 있어요.");
+      notify("계산을 마친 뒤에 저장할 수 있어요.", undefined, undefined, "info");
       return;
     }
     if (await run(() => data.addHistory(snapshot))) {
@@ -481,7 +515,7 @@
   function loadHistory(entry: HistoryEntry): void {
     const loaded = readSnapshot(entry.snapshot);
     if (!loaded) {
-      notify("이 기록은 읽을 수 없어요.");
+      notify("이 기록은 읽을 수 없어요.", undefined, undefined, "warn");
       return;
     }
     sheet = null;
@@ -491,7 +525,7 @@
   function historyLines(entry: HistoryEntry): string[] | null {
     const loaded = readSnapshot(entry.snapshot);
     const lines = loaded ? reportLines(loaded, data.papers) : null;
-    if (!lines) notify("이 기록은 읽을 수 없어요.");
+    if (!lines) notify("이 기록은 읽을 수 없어요.", undefined, undefined, "warn");
     return lines;
   }
 
@@ -948,7 +982,7 @@
         spineMm={result?.spineMm ?? null}
         outcome={computed.cover}
         onchange={setCover}
-        oncopy={(text) => void copy(text, "작업 크기를 복사했어요.")}
+        oncopy={(text) => copy(text, "작업 크기를 복사했어요.")}
       />
     </div>
 
@@ -1059,17 +1093,8 @@
     <MemoSheet {lines} busy={adding} onadd={(noteId) => void addToMemo(noteId, lines)} onclose={() => (sheet = null)} />
   {/if}
 
-  {#if toast}
-    {#key toast.id}
-      <Toast
-        message={toast.message}
-        actionLabel={toast.actionLabel ?? null}
-        duration={TOAST_DURATION}
-        onaction={toast.onaction}
-        onclose={() => (toast = null)}
-      />
-    {/key}
-  {/if}
+  <WaterDrop bind:this={drop} place="window" />
+  <UpdateNotice away={sheet !== null || confirm !== null || helpOpen} />
 
   {#if confirm}
     {@const pending = confirm}

@@ -1,5 +1,6 @@
 import { LIQUID_ORIGIN, liquidKeyframes, type IndicatorBox } from './liquidMotion'
 import { prefersReducedMotion } from './prefersReducedMotion'
+import { EASE_SOFT } from './ease'
 
 /**
  * horizontal: 가로 위치와 폭 일치 (탭)
@@ -19,7 +20,7 @@ const SCROLL_PADDING = 24
 const MOVE_DURATION_MILLISECONDS = 640
 // 목록 항목의 자리 이동(listFlip)과 같은 시간·곡선
 const FOLLOW_DURATION_MILLISECONDS = 420
-const FOLLOW_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const FOLLOW_EASING = EASE_SOFT
 
 const isSameBox = (first: IndicatorBox, second: IndicatorBox): boolean =>
   first.left === second.left &&

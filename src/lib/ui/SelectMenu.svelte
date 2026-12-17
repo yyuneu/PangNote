@@ -239,7 +239,7 @@
     height: 28px;
     padding: 0 6px 0 8px;
     border-color: transparent;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: transparent;
     color: var(--pn-text-subtle);
     font-size: 12.5px;

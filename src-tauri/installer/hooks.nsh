@@ -5,6 +5,11 @@
 ; 고정하면 그 창을 다시 연다.
 ; 이 파일은 UTF-8(BOM 포함)로 저장한다. 바로가기 이름에 한글이 있기 때문이다.
 
+; 라이선스 화면에 동의 체크박스를 둔다. 체크하기 전에는 "다음" 단추가 눌리지 않는다.
+; 이 파일은 설치 페이지 선언보다 먼저 포함되므로 여기의 정의가 MUI_PAGE_LICENSE에 적용된다.
+; 체크박스 문구는 NSIS가 설치 언어(한국어, 영어)에 맞게 넣는다.
+!define MUI_LICENSEPAGE_CHECKBOX
+
 !macro PANGNOTE_SET_LINK_APP_ID shortcut appid
   Push $0
   Push $1

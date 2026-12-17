@@ -10,6 +10,7 @@ mod error;
 mod events;
 mod folders;
 mod index;
+mod location;
 mod notes;
 mod order;
 mod recurrence;
@@ -34,6 +35,7 @@ pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
+pub use location::{needs_move, resolve as resolve_data_dir};
 pub use notes::{
     CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
     NoteOrder, NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
@@ -63,6 +65,8 @@ impl Storage {
     pub fn open(path: &Path) -> Result<Self, StorageError> {
         let backup_dir = backup::dir_for(path);
         let mut write_conn = db::open_write_connection(path)?;
+        // 공용 폴더로 옮긴 뒤 그 폴더가 없어져 원본을 다시 여는 경우다.
+        db::set_moved(&write_conn, false)?;
         backup::before_update(&write_conn, &backup_dir)?;
         db::migrate(&mut write_conn)?;
         let reader = db::open_read_connection(path)?;

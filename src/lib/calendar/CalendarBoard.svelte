@@ -17,6 +17,7 @@
     CALENDAR_WEEKS,
     dateAfterKey,
     DayClicks,
+    DAY_MARK_LIMIT,
     dayLabel,
     isWithinRange,
     monthGrid,
@@ -34,7 +35,8 @@
   import DayLegend from "./DayLegend.svelte";
   import DayList from "./DayList.svelte";
   import EventDialog from "./EventDialog.svelte";
-  import { chipLayout, dayItemsOf, daySummary, itemKey, itemName, type DialogTarget } from "./items";
+  import { GRID_GAP, planBoard, type BoardLayout } from "./boardLayout";
+  import { chipLayout, dayAriaLabel, dayItemsOf, itemKey, itemName, type DialogTarget } from "./items";
   import { timeLabel } from "./repeat";
   import { addTaskToRemembered } from "./taskTarget";
 
@@ -67,26 +69,25 @@
   ];
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
   const WEEK_START = 1;
-  /** 이 폭부터 날짜별 목록을 달력 옆에 둔다. 좁으면 아래에 둔다. */
-  const SIDE_MIN_WIDTH = 640;
-  /** 목록을 달력 아래에 둘 수 있는 가장 낮은 높이다. 더 낮으면 달력만 보인다. */
-  const STACK_MIN_HEIGHT = 460;
   /** 이 폭보다 좁으면 추가 버튼의 글자를 숨긴다. */
   const NARROW_WIDTH = 560;
-  /** 칸의 날짜 줄과 항목 한 줄의 높이, 칸 사이의 틈이다. 칸에 몇 줄이 들어가는지 계산한다. CSS와 같은 값이다. */
+  /** 칸의 날짜 줄과 항목 한 줄의 높이다. 칸에 몇 줄이 들어가는지 계산한다. CSS와 같은 값이다. */
   const CELL_HEAD = 32;
   const CHIP_ROW = 23;
-  const GRID_GAP = 4;
+  /** 요일 줄을 아직 그리지 않았을 때 쓰는 높이다. */
+  const WEEKDAYS_HEIGHT = 29;
   /** 칸이 이보다 좁으면 항목의 제목 대신 색 점만 보인다. */
   const MIN_CHIP_WIDTH = 66;
-  const MAX_DOTS = 3;
 
   const data = new CalendarData();
 
   /** 고른 날짜다. 보이는 달과 주도 이 날짜가 정한다. */
   let selected = $state<DateString>(data.today);
   let dialog = $state<DialogTarget | null>(null);
-  let layout = $state<"side" | "stack" | "mini">("side");
+  let layout = $state<BoardLayout>("side");
+  /** 옆에 둔 날짜 목록의 폭과 달력 영역의 가장 큰 높이다. 칸이 길어지거나 납작해지지 않게 한다(boardLayout.ts). */
+  let panelWidth = $state<number | null>(null);
+  let monthMaxHeight = $state<number | null>(null);
   let narrow = $state(false);
   /** 칸에 들어가는 항목의 줄 수다. */
   let slots = $state(2);
@@ -99,6 +100,7 @@
 
   let root: HTMLElement;
   let grid = $state<HTMLElement | null>(null);
+  let weekdays = $state<HTMLElement | null>(null);
   const clicks = new DayClicks();
   /** 달이나 주가 바뀔 때 밀려 들어오는 영역이다. */
   let pane = $state<HTMLElement | null>(null);
@@ -221,8 +223,17 @@
 
   function measure(): void {
     const width = root.clientWidth;
-    const nextLayout = width >= SIDE_MIN_WIDTH ? "side" : root.clientHeight >= STACK_MIN_HEIGHT ? "stack" : "mini";
-    if (nextLayout !== layout) layout = nextLayout;
+    const plan = planBoard({
+      width,
+      height: root.clientHeight,
+      bodyWidth: pane?.clientWidth ?? width,
+      bodyHeight: pane?.clientHeight ?? root.clientHeight,
+      weekdays: weekdays?.offsetHeight || WEEKDAYS_HEIGHT,
+      month: view === "month",
+    });
+    if (plan.layout !== layout) layout = plan.layout;
+    if (plan.panelWidth !== panelWidth) panelWidth = plan.panelWidth;
+    if (plan.monthMaxHeight !== monthMaxHeight) monthMaxHeight = plan.monthMaxHeight;
     if (narrow !== width < NARROW_WIDTH) narrow = width < NARROW_WIDTH;
     measureGrid();
   }
@@ -249,18 +260,19 @@
     return () => observer?.unobserve(node);
   });
 
-  // 월과 주를 바꾸면 칸의 높이가 달라지므로 줄 수를 다시 잰다.
+  // 월과 주를 바꾸면 칸의 비율을 따지는지와 칸의 높이가 달라지므로 배치와 줄 수를 다시 정한다.
   $effect(() => {
     void view;
-    void tick().then(measureGrid);
+    void tick().then(measure);
   });
 
-  function cellLabel(date: DateString, list: CalendarItem[]): string {
-    const summary = daySummary(list);
-    return [dayLabel(date), date === today ? "오늘" : null, summary === "" ? null : summary]
-      .filter((part) => part !== null)
-      .join(", ");
-  }
+  // 달력과 목록이 놓이는 영역은 알림이 나타나거나 도구 줄이 두 줄이 되면 낮아진다.
+  $effect(() => {
+    const node = pane;
+    if (!node) return;
+    observer?.observe(node);
+    return () => observer?.unobserve(node);
+  });
 
   /** 색 점만 보이는 작은 칸에서는 올렸을 때 제목을 보인다. */
   function cellTitle(list: CalendarItem[]): string | undefined {
@@ -407,8 +419,8 @@
 
   <div class="body" bind:this={pane}>
     {#if view === "month" || view === "week"}
-      <div class="month-pane" in:fadeIn>
-        <div class="weekdays" aria-hidden="true">
+      <div class="month-pane" style:max-height={monthMaxHeight === null ? null : `${monthMaxHeight}px`} in:fadeIn>
+        <div class="weekdays" aria-hidden="true" bind:this={weekdays}>
           {#each weekdayOrder(WEEK_START) as weekday (weekday)}
             <span class:sun={weekday === 0}>{WEEKDAY_LABELS[weekday]}</span>
           {/each}
@@ -437,7 +449,7 @@
               data-date={cell.date}
               aria-pressed={cell.date === selected}
               aria-current={cell.date === today ? "date" : undefined}
-              aria-label={cellLabel(cell.date, list)}
+              aria-label={dayAriaLabel(cell.date, today, list)}
               title={cellTitle(list)}
               tabindex={cell.date === selected ? 0 : -1}
               onclick={(event) => onDayClick(event, cell.date)}
@@ -452,7 +464,7 @@
               {#if compact}
                 {#if list.length > 0}
                   <span class="dots">
-                    {#each list.slice(0, MAX_DOTS) as item (itemKey(item))}
+                    {#each list.slice(0, DAY_MARK_LIMIT) as item (itemKey(item))}
                       <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>
                     {/each}
                   </span>
@@ -483,7 +495,7 @@
       </div>
 
       {#if layout !== "mini"}
-        <aside class="panel" aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
+        <aside class="panel" style:width={panelWidth === null ? null : `${panelWidth}px`} aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
           {@render dayCard()}
         </aside>
       {/if}
@@ -702,6 +714,15 @@
 
   .widget-button:active {
     scale: 0.96;
+  }
+
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .today-button:active:not(:disabled)::after,
+  .add:active::after,
+  .widget-button:active::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
   }
 
   .narrow .add,
@@ -1033,7 +1054,7 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
-  /* 가장 좁을 때도 아래의 더하기 줄에서 "Todo 더하기"가 잘리지 않는 폭이다. */
+  /* 폭은 스크립트가 정한다(boardLayout.ts). 가장 좁을 때도 아래의 더하기 줄에서 "Todo 더하기"가 잘리지 않는다. */
   [data-layout="side"] aside.panel {
     flex: none;
     width: clamp(256px, 30%, 300px);
@@ -1094,7 +1115,7 @@
     gap: 6px;
     margin: 0 8px 8px;
     padding: 4px 4px 4px 5px;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-app-pane);
   }
 
@@ -1110,7 +1131,7 @@
     height: 30px;
     padding: 0 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     outline: 0;
     background: transparent;
     color: var(--pn-text);
@@ -1139,7 +1160,7 @@
     align-items: flex-start;
     gap: 6px;
     padding: 4px 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     transition: background-color 180ms var(--pn-ease-soft);
   }
 

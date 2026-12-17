@@ -8,7 +8,7 @@
 
   import { isCustomColor, NOTE_COLOR_NAMES, NOTE_PRESET_COLORS, type NoteColor } from "../ipc/notes";
   import { contrast, typedHex } from "../theme/color";
-  import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
+  import { applyTheme, currentTheme, onThemeChange, saveSavedSlot, saveTheme } from "../theme/store";
   import {
     APP_DEFAULT,
     APP_SAVED_LIMIT,
@@ -22,7 +22,6 @@
     sameColors,
     type ThemeColors,
     type ThemeSettings,
-    withSaved,
   } from "../theme/theme";
   import { expand, popIn } from "../motion/transitions";
   import ColorPicker from "./ColorPicker.svelte";
@@ -289,8 +288,7 @@
     keeping = true;
     error = null;
     try {
-      const base = currentTheme();
-      await saveTheme({ ...base, saved: withSaved(base.saved, index, value) });
+      await saveSavedSlot(index, value);
       // 저장하면 저장된 테마가 화면에 다시 입혀진다. 미리 보던 색이 있으면 그 색을 다시 입힌다.
       const preview = dirty ? draft() : null;
       if (preview) applyTheme(preview);
@@ -688,6 +686,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .preset:active::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .preset[aria-pressed="true"] {
     box-shadow:
       0 0 0 2px var(--pn-surface),
@@ -868,7 +873,7 @@
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-surface);
     color: var(--pn-text-subtle);
     font: inherit;
@@ -920,7 +925,7 @@
   /* 읽기 어려운 조합의 안내다. 글자색을 따르면 이 문구도 안 보이므로 테마와 관계없는 경고 색을 쓴다. */
   .message.warn {
     padding: 5px 9px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-warning-soft);
     color: var(--pn-warning);
   }

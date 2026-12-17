@@ -1,6 +1,12 @@
 <script lang="ts" module>
   /** 판에 보일 오류를 넘기는 컨텍스트의 이름이다. 계산기 창이 오류를 읽는 함수를 넣는다. */
   export const SHEET_ERROR = "seneca-sheet-error";
+
+  /**
+   * 떠 있는 판의 차례다. 판이 바뀔 때 이전 판은 사라지는 동안에도 keydown 리스너를 들고 있으므로,
+   * 맨 위의 판만 Escape를 받게 하여 이전 판이 새 판을 닫아 버리지 않게 한다.
+   */
+  const sheets: symbol[] = [];
 </script>
 
 <script lang="ts">
@@ -28,19 +34,32 @@
   const readError = getContext<(() => string | null) | undefined>(SHEET_ERROR);
   const error = $derived(readError?.() ?? null);
 
+  const me = Symbol("sheet");
+
+  function leaveSheets(): void {
+    const at = sheets.indexOf(me);
+    if (at >= 0) sheets.splice(at, 1);
+  }
+
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || event.defaultPrevented) return;
+    // 맨 위의 판이 아니면(사라지는 중이거나 위에 다른 판이 있으면) 받지 않는다.
+    if (sheets[sheets.length - 1] !== me) return;
     // 판 안에 떠 있는 목록이나 입력이 먼저 닫히도록 그쪽에서 막지 않은 Escape만 받는다.
     event.preventDefault();
     event.stopPropagation();
+    // 닫히는 판이 다음 Escape까지 받지 않도록 차례에서 바로 빠진다.
+    leaveSheets();
     onclose();
   }
 
   onMount(() => {
+    sheets.push(me);
     // 찾기 칸처럼 먼저 쓰는 칸이 있으면 거기에, 없으면 돌아가기 단추에 포커스를 둔다.
     (sheet.querySelector<HTMLElement>("[data-autofocus]") ?? sheet.querySelector<HTMLElement>("button"))?.focus();
     window.addEventListener("keydown", onWindowKeydown);
     return () => {
+      leaveSheets();
       window.removeEventListener("keydown", onWindowKeydown);
       // 판을 연 메뉴 항목은 닫을 때 이미 사라져 있다. 포커스가 갈 곳이 없으면 판을 여는 단추에 둔다.
       queueMicrotask(() => {

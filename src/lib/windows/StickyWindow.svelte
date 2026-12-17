@@ -44,6 +44,7 @@
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
   import type { NoteLabel } from "../ui/noteLabel";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { ROLL_MILLISECONDS, rolledWidth } from "../ui/rollUp";
 
   let {
@@ -69,6 +70,8 @@
   let font = $state<string | null>(null);
   /** 글꼴을 바꾼 요청의 순번이다. 연달아 고르면 마지막 요청의 결과만 반영한다. */
   let fontRequest = 0;
+  /** 색 요청의 순번이다. 연달아 바꿀 때 앞 요청의 실패가 뒤 요청의 색을 덮지 않게 한다. */
+  let colorRequest = 0;
 
   // 메모 창의 작업 표시줄·창 전환 아이콘을 메모 색으로 그린다. 색이나 테마가 바뀌면 다시 그린다.
   $effect(() => {
@@ -213,12 +216,14 @@
   async function chooseColor(next: NoteColor): Promise<void> {
     if (next === color) return;
     const previous = color;
+    const request = ++colorRequest;
     color = next;
     try {
       await setNoteColor(noteId, next);
       error = null;
     } catch (cause) {
-      color = previous;
+      // 마지막 요청만 되돌린다. 뒤 요청이 이미 색을 바꿨으면 그 색이 맞다.
+      if (request === colorRequest) color = previous;
       error = describeError(cause);
     }
   }
@@ -391,6 +396,7 @@
     rolled={editorSize && { ...editorSize, hidden: rolled !== null }}
     {strip}
   />
+  <UpdateNotice away={rolled !== null || helpOpen} />
 </div>
 
 <!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
@@ -529,6 +535,11 @@
 {/snippet}
 
 <style>
+  /* 메모 안의 물방울과 같은 높이에서 솟아 도구 모음을 가리지 않게 한다. */
+  .sticky {
+    --drop-bottom: 71px;
+  }
+
   /* 메모 창이 열리면 내용이 부드럽게 떠오른다. 머리띠는 위에서 내려온다. */
   .sticky {
     animation: rise-soft 0.5s var(--pn-ease-soft) backwards;

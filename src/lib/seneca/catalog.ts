@@ -1296,8 +1296,8 @@ export function valueUrl(entry: ThicknessValue): string | null {
   return entry.url ?? sourceOf(entry.source).url;
 }
 
-/** 찾는 말을 비교하기 좋게 바꾼다. 빈칸을 없애고 소문자로 맞춘다. */
-function fold(text: string): string {
+/** 찾는 말을 비교하기 좋게 바꾼다. 빈칸을 없애고 소문자로 맞춘다. 용지·기록 검색이 함께 쓴다. */
+export function fold(text: string): string {
   return text.replace(/\s+/g, "").toLowerCase();
 }
 

@@ -40,6 +40,11 @@
   const gsmOk = $derived(positive(gsmText, MAX_GSM));
   const thicknessOk = $derived(positive(thicknessText, MAX_THICKNESS_UM));
 
+  // 고치던 용지가 목록에서 지워지면(지우기 단추) 편집 폼도 닫는다. 지워진 id로 저장하지 않게 한다.
+  $effect(() => {
+    if (editing !== null && editing !== "new" && !papers.some((paper) => paper.id === editing)) editing = null;
+  });
+
   function startNew(): void {
     editing = "new";
     name = "";

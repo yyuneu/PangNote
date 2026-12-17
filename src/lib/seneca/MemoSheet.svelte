@@ -118,7 +118,7 @@
     padding: 10px 12px;
     overflow-y: auto;
     border: 1px solid var(--pn-border);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-surface);
     color: var(--pn-text-subtle);
     font-size: 12px;

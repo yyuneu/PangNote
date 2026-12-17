@@ -288,6 +288,13 @@
     scale: 0.9;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .head-button:active:not(:disabled)::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .head-button:disabled {
     cursor: default;
   }
@@ -476,7 +483,7 @@
     height: 28px;
     padding: 0 12px;
     border: 1px solid var(--pn-border);
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-surface);
     color: var(--pn-text);
     font: inherit;

@@ -8,7 +8,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 
 import { getSetting, setSetting } from "../ipc/notes";
 import { applyThemeIcons } from "./icons";
-import { EMPTY_THEME, parseTheme, themeCss, type ThemeSettings } from "./theme";
+import { EMPTY_THEME, parseTheme, themeCss, withSaved, type ThemeColors, type ThemeSettings } from "./theme";
 
 const NOTES_KEY = "theme.notes";
 const APP_KEY = "theme.app";
@@ -95,6 +95,12 @@ export async function saveTheme(settings: ThemeSettings): Promise<void> {
   // 저장한 글을 다시 읽은 모양으로 둔다. 변경 알림을 받아 다시 읽었을 때 같은 테마로 알아본다.
   commit(parseTheme(notes, app, saved));
   await emit(CHANGED_EVENT);
+}
+
+/** 내 색의 한 칸만 바꿔 저장한다. 앱 색과 메모 색은 건드리지 않는다. 테마와 위젯의 색 편집기가 함께 쓴다. */
+export async function saveSavedSlot(index: number, value: ThemeColors | null): Promise<void> {
+  const base = currentTheme();
+  await saveTheme({ ...base, saved: withSaved(base.saved, index, value) });
 }
 
 /**

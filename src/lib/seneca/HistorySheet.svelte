@@ -9,6 +9,7 @@
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
   import { MAX_NAME_CHARS, type HistoryEntry } from "../ipc/seneca";
+  import { fold } from "./catalog";
   import { expand, listFlip, springPop } from "../motion/transitions";
   import Segmented from "../ui/Segmented.svelte";
   import { formatMm } from "./engine";
@@ -48,11 +49,9 @@
   let draft = $state("");
 
   const shown = $derived.by(() => {
-    const needle = query.replace(/\s+/g, "").toLowerCase();
+    const needle = fold(query);
     return history.filter(
-      (entry) =>
-        (filter === "all" || entry.favorite) &&
-        (needle === "" || entry.title.replace(/\s+/g, "").toLowerCase().includes(needle)),
+      (entry) => (filter === "all" || entry.favorite) && (needle === "" || fold(entry.title).includes(needle)),
     );
   });
 
@@ -134,7 +133,8 @@
                   bind:value={draft}
                   use:focusInput
                   onkeydown={(event) => {
-                    if (event.key === "Enter") commitRename(entry);
+                    // 한글 조합을 끝내는 Enter로는 이름을 확정하지 않는다.
+                    if (event.key === "Enter" && !event.isComposing) commitRename(entry);
                     else if (event.key === "Escape") {
                       event.preventDefault();
                       event.stopPropagation();
@@ -176,7 +176,7 @@
               <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> 이름</button>
               <button type="button" class="sn-link" onclick={() => oncopy(entry)}><Copy size={14} /> 복사</button>
               <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> 메모에</button>
-              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> 삭제</button>
+              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> 지우기</button>
             </div>
           {/if}
         </li>

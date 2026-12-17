@@ -601,7 +601,7 @@
     box-sizing: border-box;
     width: max-content;
     padding: 7px 11px;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-soft-card);
     box-shadow: var(--coach-shadow);
     /* 위치가 계산되기 전에는 크기만 재고 보이지 않게 둔다. */

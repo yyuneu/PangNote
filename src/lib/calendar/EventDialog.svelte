@@ -515,7 +515,7 @@
     <footer class="foot">
       {#if mode === "event"}
         <button type="button" class="pn-button danger-text" disabled={saving || loading} onclick={() => remove()}>
-          삭제
+          지우기
         </button>
       {:else if mode === "task"}
         <button
@@ -559,7 +559,7 @@
   <ConfirmDialog
     title="일정을 지울까요?"
     message={`"${original?.title ?? ""}" 일정이 지워져요. 되돌릴 수 없어요.`}
-    confirmLabel="삭제"
+    confirmLabel="지우기"
     onconfirm={() => remove()}
     oncancel={() => (confirmDelete = false)}
   />
@@ -912,6 +912,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .color:active:not(:disabled)::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .color[aria-pressed="true"] {
     border-color: var(--pn-accent);
   }
@@ -939,7 +946,7 @@
     min-width: 76px;
     height: 38px;
     padding: 0 18px;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
   }
 
   .foot .pn-button {

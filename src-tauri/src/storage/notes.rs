@@ -523,26 +523,44 @@ fn like_pattern(query: &str) -> String {
 /// 본문에서 낱말 가운데 가장 먼저 나오는 것을 찾은 곳의 주변 글자다. 영문은 대소문자를 구분하지 않는다.
 /// 낱말이 제목에만 있으면 `None`이다.
 fn snippet(text: &str, terms: &[String]) -> Option<String> {
-    let haystack: Vec<char> = text.chars().collect();
-    let lower = |ch: &char| ch.to_ascii_lowercase();
+    // 본문이 아주 길 수 있으므로(행마다 최대 SEARCH_TEXT_CHARS자) 복사하지 않고 제자리에서 찾는다.
+    // 이 함수는 읽기 연결의 잠금 안에서 행마다 불린다.
     let (start, length) = terms
         .iter()
-        .filter_map(|term| {
-            let needle: Vec<char> = term.chars().collect();
-            let at = haystack
-                .windows(needle.len())
-                .position(|window| window.iter().map(lower).eq(needle.iter().map(lower)))?;
-            Some((at, needle.len()))
-        })
+        .filter_map(|term| Some((find_ignore_ascii_case(text, term)?, term.len())))
         .min()?;
-    let from = start.saturating_sub(SNIPPET_BEFORE);
-    let to = (start + length + SNIPPET_AFTER).min(haystack.len());
+    let from = text[..start]
+        .char_indices()
+        .rev()
+        .take(SNIPPET_BEFORE)
+        .last()
+        .map_or(start, |(at, _)| at);
+    let tail = start + length;
+    let to = text[tail..]
+        .char_indices()
+        .nth(SNIPPET_AFTER)
+        .map_or(text.len(), |(at, _)| tail + at);
     let mut result = String::new();
     if from > 0 {
         result.push('…');
     }
-    result.extend(&haystack[from..to]);
+    result.push_str(&text[from..to]);
     Some(result)
+}
+
+/// 낱말이 처음 나오는 곳의 바이트 위치다. 영문만 대소문자를 가리지 않으며, 글자 경계에서만 비교한다.
+/// ASCII가 아닌 바이트는 그대로 비교하므로 맞은 자리의 바이트 길이는 낱말과 같다.
+fn find_ignore_ascii_case(text: &str, term: &str) -> Option<usize> {
+    if term.is_empty() || term.len() > text.len() {
+        return None;
+    }
+    let needle = term.as_bytes();
+    let bytes = text.as_bytes();
+    text.char_indices().map(|(at, _)| at).find(|&at| {
+        bytes
+            .get(at..at + needle.len())
+            .is_some_and(|window| window.eq_ignore_ascii_case(needle))
+    })
 }
 
 pub fn counts(conn: &Connection) -> Result<NoteCounts, StorageError> {

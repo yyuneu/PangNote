@@ -9,11 +9,13 @@
   import { formatDday, type DateString } from "../editor/dday";
   import type { CalendarItem } from "../ipc/calendar";
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { EASE_SOFT } from "../motion/ease";
   import { popIn } from "../motion/transitions";
   import {
     compareYearMonth,
     dateAfterKey,
     DayClicks,
+    dayLabel,
     dayMarks,
     fullDayLabel,
     isWithinRange,
@@ -153,7 +155,7 @@
         { opacity: 0, transform: `translateX(${direction * 16}px)` },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      { duration: 260, easing: EASE_SOFT },
     );
   }
 
@@ -237,7 +239,7 @@
           data-date={cell.date}
           aria-pressed={cell.date === selected}
           aria-current={cell.date === today ? "date" : undefined}
-          aria-label={`${cell.date}${cell.date === today ? " 오늘" : ""}${dots ? ` 항목 ${dots.length}개` : ""}`}
+          aria-label={`${dayLabel(cell.date)}${cell.date === today ? " 오늘" : ""}${dots ? ` 항목 ${dots.length}개` : ""}`}
           tabindex={cell.date === focused ? 0 : -1}
           onfocus={() => (focused = cell.date)}
           onclick={(event) => onDayClick(event, cell.date)}
@@ -246,7 +248,7 @@
             apply();
           }}
         >
-          <span class="num">{cell.day}</span>
+          <span class="num pn-digits">{cell.day}</span>
           {#if dots}
             <span class="dots" aria-hidden="true">
               {#each dots as dot, index (index)}
@@ -272,7 +274,7 @@
     </button>
     <div class="actions">
       {#if value !== null && onclear}
-        <button type="button" class="pn-soft-button danger" onclick={onclear}>삭제</button>
+        <button type="button" class="pn-soft-button danger" onclick={onclear}>지우기</button>
       {/if}
       <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
       <button type="button" class="pn-soft-button primary" disabled={selected === null} onclick={apply}>

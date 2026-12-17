@@ -110,16 +110,17 @@ pub fn open_read_connection(path: &Path) -> Result<Connection, StorageError> {
     Ok(conn)
 }
 
+fn has_table(conn: &Connection, name: &str) -> Result<bool, StorageError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?)
+}
+
 /// DB에 적용된 구조의 버전이다. 마이그레이션을 한 번도 적용하지 않은 DB는 0이다.
 pub(super) fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
-    let has_table: bool = conn.query_row(
-        "SELECT EXISTS (
-            SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'
-        )",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_table {
+    if !has_table(conn, "schema_migrations")? {
         return Ok(0);
     }
     Ok(conn.query_row(
@@ -127,6 +128,36 @@ pub(super) fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
         [],
         |row| row.get(0),
     )?)
+}
+
+/// 내용을 공용 폴더로 옮긴 원본에서 `schema_migrations`가 갖는 이름이다.
+const MOVED_TABLE: &str = "schema_migrations_moved";
+
+/// 내용을 공용 폴더로 옮겼다는 표시를 하거나 지운다. 메모와 설정은 바꾸지 않는다.
+///
+/// 공용 폴더를 모르는 이전 버전(v0.3.0까지)은 구조의 버전을 담은 표가 없으면 새 DB로 보고 첫 마이그레이션을 실행한다.
+/// 이때 이미 있는 `notes`를 만들려다 실패하여 앱이 시작되지 않는다. 더 높은 버전 번호를 적는 방법은 v0.2.2까지의 버전이
+/// 확인하지 않고 열어서 쓰지 않는다. 이전 버전에서 적은 메모가 공용 폴더에 없는 일을 막는다.
+pub(super) fn set_moved(conn: &Connection, moved: bool) -> Result<(), StorageError> {
+    if has_table(conn, MOVED_TABLE)? == moved {
+        return Ok(());
+    }
+    if moved {
+        if schema_version(conn)? > 0 {
+            conn.execute_batch(&format!(
+                "ALTER TABLE schema_migrations RENAME TO {MOVED_TABLE};"
+            ))?;
+        }
+        return Ok(());
+    }
+    // 이전 버전이 열려다 실패하면 빈 `schema_migrations`가 남는다.
+    conn.execute_batch(&format!(
+        "BEGIN IMMEDIATE;
+         DROP TABLE IF EXISTS schema_migrations;
+         ALTER TABLE {MOVED_TABLE} RENAME TO schema_migrations;
+         COMMIT;"
+    ))?;
+    Ok(())
 }
 
 /// 이 앱이 아는 가장 높은 구조의 버전이다.

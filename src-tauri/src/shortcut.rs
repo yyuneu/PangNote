@@ -193,16 +193,24 @@ fn remove_old_icons(icon_dir: &Path, keep: &[PathBuf], in_use: &[String]) {
     }
 }
 
-/// 바로가기를 찾을 폴더다. 시작 메뉴의 프로그램, 바탕화면, Windows 10의 작업 표시줄 고정 폴더다.
+/// 바로가기를 찾을 폴더다. 시작 메뉴의 프로그램, 바탕화면, 작업 표시줄 고정 폴더다.
 pub fn link_dirs() -> Vec<PathBuf> {
     let mut dirs = platform::known_dirs();
-    if let Some(app_data) = std::env::var_os("APPDATA") {
-        dirs.push(
-            PathBuf::from(app_data)
-                .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
-        );
-    }
+    dirs.extend(pinned_dir());
     dirs
+}
+
+/// 작업 표시줄에 고정한 바로가기가 있는 폴더다.
+pub fn pinned_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|app_data| {
+        PathBuf::from(app_data)
+            .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+    })
+}
+
+/// 폴더에 이 앱을 `arguments`로 실행하는 바로가기가 있는지다.
+pub fn has_link(dir: &Path, exe: &Path, arguments: &str) -> bool {
+    platform::has_link(dir, exe, arguments)
 }
 
 #[cfg(windows)]
@@ -299,6 +307,42 @@ mod platform {
         updated
     }
 
+    pub fn has_link(dir: &Path, exe: &Path, arguments: &str) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        let _com = Com::init();
+        let exe = normalize(&exe.to_string_lossy());
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+                && matches!(open_link(&path, &exe), Ok(Some((_, found))) if found.trim() == arguments)
+        })
+    }
+
+    /// 바로가기를 읽어 실행 인자와 함께 돌려준다. 읽지 못하거나 이 앱의 실행 파일을 가리키지 않으면 `None`이다.
+    fn open_link(path: &Path, exe: &str) -> windows::core::Result<Option<(IShellLinkW, String)>> {
+        // SAFETY: 이 함수 안에서 만든 COM 객체만 쓰고, 버퍼는 각 호출이 끝날 때까지 유효하다.
+        unsafe {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            let file: IPersistFile = link.cast()?;
+            let mut target = [0u16; MAX_TEXT];
+            let mut find = WIN32_FIND_DATAW::default();
+            if file
+                .Load(&HSTRING::from(path.as_os_str()), STGM_READ)
+                .is_err()
+                || link.GetPath(&mut target, &mut find, 0).is_err()
+                || normalize(&text(&target)) != exe
+            {
+                return Ok(None);
+            }
+            let mut arguments = [0u16; MAX_TEXT];
+            link.GetArguments(&mut arguments)?;
+            Ok(Some((link, text(&arguments))))
+        }
+    }
+
     /// 바로가기가 이 앱의 실행 파일을 `wanted`에 있는 인자로 가리키면 그 아이콘으로 바꾼다.
     /// 이 앱의 바로가기면 바꿨는지 여부와 지금 쓰는 아이콘 위치를 돌려주고, 아니면 `None`이다.
     fn update_link(
@@ -308,22 +352,11 @@ mod platform {
     ) -> windows::core::Result<Option<(bool, String)>> {
         // SAFETY: 이 함수 안에서 만든 COM 객체만 쓰고, 버퍼는 각 호출이 끝날 때까지 유효하다.
         unsafe {
-            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-            let file: IPersistFile = link.cast()?;
-            let wide_path = HSTRING::from(path.as_os_str());
             // 읽지 못하는 바로가기는 이 앱의 것인지 알 수 없으므로 건드리지 않는다. 실패로 세지 않아야 다른 앱의
             // 깨진 바로가기 때문에 이전 아이콘 파일의 정리가 멈추지 않는다.
-            let mut target = [0u16; MAX_TEXT];
-            let mut find = WIN32_FIND_DATAW::default();
-            if file.Load(&wide_path, STGM_READ).is_err()
-                || link.GetPath(&mut target, &mut find, 0).is_err()
-                || normalize(&text(&target)) != exe
-            {
+            let Some((link, arguments)) = open_link(path, exe)? else {
                 return Ok(None);
-            }
-            let mut arguments = [0u16; MAX_TEXT];
-            link.GetArguments(&mut arguments)?;
-            let arguments = text(&arguments);
+            };
             let mut current = [0u16; MAX_TEXT];
             let mut index = 0;
             link.GetIconLocation(&mut current, &mut index)?;
@@ -338,7 +371,8 @@ mod platform {
                 return Ok(Some((false, current)));
             }
             link.SetIconLocation(&HSTRING::from(icon.as_str()), 0)?;
-            file.Save(&wide_path, true)?;
+            let file: IPersistFile = link.cast()?;
+            file.Save(&HSTRING::from(path.as_os_str()), true)?;
             Ok(Some((true, icon.clone())))
         }
     }
@@ -437,6 +471,10 @@ mod platform {
 
     pub fn known_dirs() -> Vec<PathBuf> {
         Vec::new()
+    }
+
+    pub fn has_link(_dir: &Path, _exe: &Path, _arguments: &str) -> bool {
+        false
     }
 
     pub fn update_links(
@@ -566,6 +604,13 @@ mod tests {
             image(32, [155, 126, 219, 255]),
         ];
         let apply_with = |targets: &[Target]| apply(data.path(), &exe, targets, &dirs).unwrap();
+        assert!(has_link(links.path(), &exe, "--widget=seneca"));
+        assert!(!has_link(links.path(), &exe, "--widget=calendar"));
+        assert!(!has_link(
+            &links.path().join("없는 폴더"),
+            &exe,
+            "--widget=seneca"
+        ));
         assert_eq!(apply_with(&targets(Some(first.clone()), None)), 2);
         let (icon, index, app_id) = testing::read(&main);
         assert!(Path::new(&icon).starts_with(data.path().join("icons")));

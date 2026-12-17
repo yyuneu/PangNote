@@ -16,7 +16,9 @@ const MENU_OPEN: &str = "open";
 const MENU_NEW_NOTE: &str = "new-note";
 const MENU_CALENDAR: &str = "calendar";
 const MENU_SENECA: &str = "seneca";
+const MENU_UPDATE: &str = "update";
 const MENU_QUIT: &str = "quit";
+const TRAY_ID: &str = "main";
 /// "종료"를 누른 뒤 창들이 저장하고 닫히기를 기다리는 시간이다. 이 시간이 지나도 앱이 남아 있으면 끝내지 못한 것이다.
 const QUIT_GRACE: Duration = Duration::from_secs(5);
 
@@ -33,9 +35,8 @@ impl Quitting {
     }
 }
 
-pub fn setup(app: &tauri::App) -> tauri::Result<()> {
-    app.manage(Quitting::default());
-
+/// 알림 영역의 메뉴를 만든다. 새 버전이 있으면 맨 위에 업데이트 항목을 둔다.
+fn menu<M: Manager<tauri::Wry>>(app: &M, update: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::with_items(
         app,
         &[
@@ -47,8 +48,28 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
             &MenuItem::with_id(app, MENU_QUIT, "종료", true, None::<&str>)?,
         ],
     )?;
+    if update {
+        menu.prepend_items(&[
+            &MenuItem::with_id(app, MENU_UPDATE, "새 버전으로 업데이트", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+        ])?;
+    }
+    Ok(menu)
+}
 
-    let mut builder = TrayIconBuilder::with_id("main")
+/// 새 버전이 있는지에 맞게 메뉴를 바꾼다.
+pub fn set_update(app: &AppHandle, update: bool) -> tauri::Result<()> {
+    match app.tray_by_id(TRAY_ID) {
+        Some(tray) => tray.set_menu(Some(menu(app, update)?)),
+        None => Ok(()),
+    }
+}
+
+pub fn setup(app: &tauri::App) -> tauri::Result<()> {
+    app.manage(Quitting::default());
+
+    let menu = menu(app, false)?;
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("pangnote")
         .menu(&menu)
         // 왼쪽 클릭은 메모 관리 창을 열고, 오른쪽 클릭은 메뉴를 연다.
@@ -89,6 +110,12 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = commands::show_seneca_widget(&app).await;
+            });
+        }
+        MENU_UPDATE => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = crate::update::open(&app);
             });
         }
         MENU_QUIT => quit(app),

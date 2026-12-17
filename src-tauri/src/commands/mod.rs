@@ -11,10 +11,11 @@ pub mod note_windows;
 pub mod notes;
 pub mod seneca;
 pub mod settings;
+pub mod update;
 pub mod widgets;
 pub mod windows;
 
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::storage::StorageError;
 
@@ -108,4 +109,31 @@ fn notify_main(source: &WebviewWindow) {
 
 fn window_error(error: tauri::Error) -> StorageError {
     StorageError::Other(error.to_string())
+}
+
+/// 창을 만든다. 실패하면 잠깐 쉬고 두 번까지 다시 시도한다.
+///
+/// WebView2 런타임이 뒤에서 갱신되었거나 절전에서 돌아온 직후에는 첫 생성이
+/// "호출된 개체가 해당 클라이언트로부터 연결이 끊겼습니다"(RPC_E_DISCONNECTED, 0x80010108)로
+/// 실패할 수 있다. 새로 시도하면 새 브라우저 프로세스에 붙으므로 대부분 성공한다.
+/// 쉬는 동안 다른 호출이 같은 창을 열었으면 그 창을 돌려준다.
+fn build_webview_window(
+    app: &AppHandle,
+    label: &str,
+    make: impl Fn() -> tauri::Result<WebviewWindow>,
+) -> tauri::Result<WebviewWindow> {
+    let mut error = None;
+    for wait in [0u64, 300, 700] {
+        if wait > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+        if let Some(window) = app.get_webview_window(label) {
+            return Ok(window);
+        }
+        match make() {
+            Ok(window) => return Ok(window),
+            Err(cause) => error = Some(cause),
+        }
+    }
+    Err(error.expect("세 번 모두 실패했을 때만 온다"))
 }

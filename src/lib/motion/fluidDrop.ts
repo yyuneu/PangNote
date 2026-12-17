@@ -48,7 +48,8 @@ export type FluidPhase = 'rising' | 'resting' | 'falling' | 'gone'
 
 export interface Fluid {
   phase: FluidPhase
-  readonly half: number
+  /** 알약의 양 끝 원의 가운데가 가운데에서 떨어진 거리다. 문구가 바뀌면 함께 바뀐다(reshape). */
+  half: number
   readonly nodes: Node[]
   beads: Bead[]
   /** 지금 움직임이 시작된 뒤의 시간이다. */
@@ -110,6 +111,25 @@ export function ripple(fluid: Fluid, towards: 1 | -1): void {
   fluid.phase = 'rising'
   // 다시 솟는 것이 아니므로 처음의 지연과 튀는 물방울은 건너뛴다.
   fluid.time = 1
+  fluid.splashed = true
+}
+
+/**
+ * 떠 있는 물의 폭을 `width`에 맞춘다. 알약을 다시 솟게 하지 않고 지금 자리와 속도에서 양 끝이 새 폭으로 늘거나 줄며,
+ * 가운데가 살짝 출렁인다. 흘러내리는 중이면 폭만 바꾼다.
+ */
+export function reshape(fluid: Fluid, width: number): void {
+  const half = Math.max(1, width / 2 - DROP_RADIUS)
+  const change = half - fluid.half
+  fluid.half = half
+  if (fluid.phase !== 'resting' && fluid.phase !== 'rising') return
+  for (const node of fluid.nodes) {
+    // 넓어지면 가운데가 잠깐 낮아지고, 좁아지면 잠깐 솟는다. 물이 옆으로 옮겨 가는 만큼이다.
+    node.vy += Math.max(-60, Math.min(60, change * 1.2)) * (1 - Math.abs(node.side))
+  }
+  fluid.phase = 'rising'
+  // 다시 솟는 것이 아니므로 처음의 지연과 튀는 물방울은 건너뛴다.
+  fluid.time = Math.max(fluid.time, 1)
   fluid.splashed = true
 }
 

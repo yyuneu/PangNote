@@ -5,6 +5,7 @@ import type { TransitionConfig } from 'svelte/transition'
 
 import { springScaleKeyframes } from './liquidMotion'
 import { prefersReducedMotion } from './prefersReducedMotion'
+import { EASE_SOFT, EASE_SPRING } from './ease'
 
 /**
  * 화면 요소의 등장과 퇴장이다. Svelte의 전환은 Web Animations API로 실행되므로
@@ -155,7 +156,7 @@ export function slideFrom(element: Element | null | undefined, dx: number, dy = 
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
   element.animate(
     [{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` }, { transform: 'none' }],
-    { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    { duration, easing: EASE_SOFT },
   )
 }
 
@@ -169,13 +170,13 @@ export function drawLine(element: Element | null | undefined, delay = 0): void {
     duration: 560,
     delay,
     fill: 'backwards',
-    easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+    easing: EASE_SPRING,
   })
   element.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: 240,
     delay,
     fill: 'backwards',
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    easing: EASE_SOFT,
   })
 }
 
@@ -205,7 +206,7 @@ export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void
       { transform: `${place} scaleX(1)`, opacity: 1 },
       { transform: `${place} scaleX(0.08)`, opacity: 0 },
     ],
-    { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    { duration: 220, easing: EASE_SOFT, fill: 'forwards' },
   )
   const remove = () => ghost.remove()
   animation.finished.then(remove, remove)
@@ -214,9 +215,10 @@ export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void
 /**
  * 켜졌을 때 스프링 곡선으로 커졌다가 돌아오는 반응이다. liquidMotion의 springScaleKeyframes를 쓴다.
  * 즐겨찾기 별, 핀, 체크박스처럼 켜고 끄는 요소에 쓴다. 끝나면 스타일이 남지 않는다.
+ * 누르는 영역을 그대로 두고 그림만 움직이려면 그림을 그리는 의사 요소를 `pseudo`로 넘긴다.
  */
-export function springPop(element: Element | null | undefined, from = 0.5): void {
+export function springPop(element: Element | null | undefined, from = 0.5, pseudo?: string): void {
   // 애니메이션을 지원하지 않는 환경(테스트의 jsdom)에서는 건너뛴다
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
-  element.animate(springScaleKeyframes(from, 1, 6.5, 0.78), { duration: 520, easing: 'linear' })
+  element.animate(springScaleKeyframes(from, 1, 6.5, 0.78), { duration: 520, easing: 'linear', pseudoElement: pseudo })
 }

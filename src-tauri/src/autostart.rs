@@ -47,6 +47,19 @@ pub fn unregister(_name: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// 설치 파일판이 이 PC의 시작 프로그램에 등록되어 있는지다. 스토어판에서도 읽을 수 있다.
+#[cfg(windows)]
+pub fn is_registered() -> bool {
+    windows_registry::CURRENT_USER
+        .open(RUN_KEY)
+        .is_ok_and(|key| key.get_string(target().0).is_ok())
+}
+
+#[cfg(not(windows))]
+pub fn is_registered() -> bool {
+    false
+}
+
 /// 자동 시작 여부를 담는 설정 키다. 값이 없으면 켜진 것으로 본다.
 pub const SETTING_KEY: &str = "autostart.enabled";
 
@@ -69,6 +82,10 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     let (name, managed) = target();
     if !managed {
         return Ok(());
+    }
+    // 스토어판이 레지스트리에 쓴 값은 Windows가 읽지 못한다. 패키지의 자동 시작 항목을 쓴다.
+    if crate::package::is_packaged() {
+        return crate::package::set_startup(enabled);
     }
     let result = if enabled {
         register(name)

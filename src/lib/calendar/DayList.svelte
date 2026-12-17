@@ -93,7 +93,7 @@
     flex: none;
     align-items: center;
     min-height: var(--day-row, 36px);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     transition: background-color 180ms var(--pn-ease-soft);
   }
 

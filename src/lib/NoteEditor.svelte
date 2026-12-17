@@ -23,9 +23,9 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
-  import { KEEP_DUE } from "./editor/blockMeta";
+  import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
-  import { COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
@@ -50,9 +50,8 @@
   import { prefersReducedMotion } from "./motion/prefersReducedMotion";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
-  import CopyDrop from "./ui/CopyDrop.svelte";
+  import WaterDrop from "./ui/WaterDrop.svelte";
   import DatePicker from "./ui/DatePicker.svelte";
-  import { warmDatePicker } from "./ui/warmDatePicker";
   import FindBar from "./ui/FindBar.svelte";
   import { noteLabel, type NoteLabel } from "./ui/noteLabel";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
@@ -176,7 +175,7 @@
   let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
   let copyMenuOpen = $state(false);
   /** 복사했다고 메모 아래에 잠깐 떠오르는 방울이다. */
-  let copyDrop = $state<CopyDrop | null>(null);
+  let copyDrop = $state<WaterDrop | null>(null);
   /** 찾기 줄이 열려 있는지 여부다. */
   let finding = $state(false);
   let findQuery = $state("");
@@ -187,10 +186,10 @@
   const FIND_FADE = 220;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
-  /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
-  let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 링크를 열거나 고른 결과를 잠시 알리는 시간이다. 복사했다는 알림보다 길다. */
   const NOTICE_MS = 4500;
+  /** 물방울로 알린 횟수다. 같은 문구를 다시 알리면 출렁인다. */
+  let dropCount = 0;
   /** 끌어온 파일이 놓일 자리의 선이다. 좌표는 메모 영역 기준이다. */
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
@@ -400,6 +399,14 @@
     }, FIND_FADE);
   }
 
+  /** 제목에서 Enter나 ↓를 누르면 본문의 첫머리로 내려간다. 한글 조합이 끝나기 전에는 움직이지 않는다. */
+  function onTitleKeydown(event: KeyboardEvent): void {
+    if ((event.key !== "Enter" && event.key !== "ArrowDown") || !editor || event.isComposing) return;
+    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+    event.preventDefault();
+    editor.chain().focus("start").run();
+  }
+
   /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
   function onBodyKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape" && finding && !event.isComposing && dueTargetId === null) {
@@ -435,8 +442,7 @@
     if (!editor) return;
     const { doc } = editor.state;
     longDoc = doc.childCount > LONG_DOC_BLOCKS;
-    const only = doc.childCount === 1 ? doc.firstChild : null;
-    bodyEmpty = only?.type.name === "paragraph" && only.content.size === 0 && only.attrs.checked == null && only.attrs.due == null;
+    bodyEmpty = doc.childCount === 1 && isBlankParagraph(doc.firstChild);
     active = {
       checkbox: editor.state.selection.$from.parent.attrs.checked != null,
       bold: editor.isActive("bold"),
@@ -539,11 +545,9 @@
     else chain.setHeading({ level }).run();
   }
 
+  /** 링크를 열거나 고른 결과를 메모 아래의 물방울로 알린다. 복사했다는 알림과 같은 자리다. */
   function showNotice(text: string, danger = false): void {
-    clearTimeout(noticeTimer);
-    copyDrop?.hide();
-    notice = { id: (notice?.id ?? 0) + 1, text, danger };
-    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+    void copyDrop?.show({ id: ++dropCount, text, icon: danger ? "warn" : "info", duration: NOTICE_MS });
   }
 
   /** 링크를 연다. 실행 파일은 위치만 보여 준다. 실패해도 편집기는 그대로 쓸 수 있다. */
@@ -777,15 +781,14 @@
       showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
       return false;
     }
-    clearTimeout(noticeTimer);
-    notice = null;
-    copyDrop?.show(done);
+    void copyDrop?.show({ id: ++dropCount, text: done ?? "복사됨", duration: COPIED_MILLISECONDS });
     return true;
   }
 
   /** 고른 글자나 커서가 놓인 낱말을 클릭 복사로 바꾸거나 글자로 되돌린다. */
   function toggleCopy(): void {
-    if (!editor) return;
+    // 한글 조합이 진행 중이면 건드리지 않는다. 키보드 경로(CopyChipKeys)와 같은 규칙이다.
+    if (!editor || editor.view.composing) return;
     const issue = toggleCopyChip(editor);
     if (issue === "empty") showNotice("복사할 글자에 커서를 두거나 글자를 골라 주세요.");
     else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
@@ -920,12 +923,15 @@
     // 포커스가 드나들 때의 transaction은 문서도 선택 영역도 바꾸지 않으므로 건너뛴다. 포커스를 가진
     // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
     // 오류(state_unsafe_mutation)를 낸다.
-    created.on("transaction", ({ transaction }) => {
+    created.on("transaction", ({ transaction, appendedTransactions }) => {
       const found = findState(created.state);
       if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
         findInfo = { index: found.index, total: found.matches.length };
       }
-      if (transaction.docChanged) for (const spot of dropping) spot.pos = transaction.mapping.map(spot.pos);
+      // 확장이 appendTransaction으로 덧붙인 변경도 자리를 민다. 둘 다 차례대로 반영한다.
+      for (const changed of [transaction, ...appendedTransactions]) {
+        if (changed.docChanged) for (const spot of dropping) spot.pos = changed.mapping.map(spot.pos);
+      }
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });
@@ -992,8 +998,6 @@
   }
 
   onMount(() => {
-    // 달력을 처음 열 때 글꼴 조각을 불러오느라 끊기지 않도록 한가할 때 미리 불러 둔다.
-    warmDatePicker();
     let lastDay = todayLocal();
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
     let stopCloseListener: (() => void) | undefined;
@@ -1169,6 +1173,7 @@
       bind:this={titleInput}
       bind:value={title}
       oninput={scheduleSave}
+      onkeydown={onTitleKeydown}
     />
   {/if}
 
@@ -1228,7 +1233,7 @@
     {/key}
   {/if}
 
-  <CopyDrop bind:this={copyDrop} />
+  <WaterDrop bind:this={copyDrop} />
 
   {#if copyMenu}
     {@const target = copyMenu}
@@ -1275,22 +1280,6 @@
         </button>
       </PopoverMenu>
     </div>
-  {/if}
-
-  {#if notice}
-    {#key notice.id}
-      <button
-        type="button"
-        class="link-notice"
-        class:danger={notice.danger}
-        aria-live="polite"
-        in:popIn={{ y: 8, scale: 0.94, duration: 300 }}
-        out:popOut={{ y: 6, scale: 0.96 }}
-        onclick={() => (notice = null)}
-      >
-        {notice.text}
-      </button>
-    {/key}
   {/if}
 
   {#if linkDialog}
@@ -1839,38 +1828,6 @@
     min-width: 180px;
   }
 
-  /* 링크를 열거나 복사한 결과를 잠시 알린다. 누르면 바로 닫힌다. */
-  .link-notice {
-    position: absolute;
-    bottom: 70px;
-    left: 50%;
-    z-index: 35;
-    max-width: min(420px, calc(100% - 32px));
-    padding: 10px 14px;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-md);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-md);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13px;
-    line-height: 1.45;
-    text-align: left;
-    text-wrap: pretty;
-    translate: -50% 0;
-    cursor: pointer;
-  }
-
-  .link-notice.danger {
-    border-color: var(--pn-danger-soft);
-    background: var(--pn-danger-soft);
-    color: var(--pn-danger);
-  }
-
-  .note.sticky .link-notice {
-    bottom: 56px;
-  }
-
   .note.sticky {
     --drop-bottom: 71px;
   }
@@ -2085,7 +2042,7 @@
     height: 22px;
     margin: 0 2px;
     padding: 0 8px 0 7px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: color-mix(in srgb, var(--pn-surface) 55%, transparent);
     box-shadow: inset 0 0 0 1px var(--pn-accent-line);
     color: var(--pn-accent-text);
@@ -2156,17 +2113,47 @@
     }
   }
 
-  /* 글자로 되돌리면 알약의 바탕이 옅어지며 글자만 남는다. */
+  /*
+   * 글자로 되돌리면 알약이 만들어질 때를 거꾸로 움직인다. 테와 바탕은 글자 쪽으로 좁혀지며 옅어지고, 아이콘은 작아지며
+   * 사라지고, 글자는 본문의 크기로 돌아온다. 만들 때와 같은 시간과 곡선이다. 끝나면 장식을 치운다(chipLeave.ts).
+   */
   .body :global(.pn-chip-restored) {
-    border-radius: 8px;
-    animation: pn-chip-restored 420ms var(--pn-ease-soft);
+    border-radius: var(--pn-radius-sm);
+    animation: pn-chip-restored 380ms var(--pn-ease-soft);
+  }
+
+  .body :global(.pn-chip-restored::before) {
+    display: inline-block;
+    width: 0;
+    height: 12px;
+    background: currentColor;
+    content: "";
+    mask: var(--pn-icon-copy) center / contain no-repeat;
+    opacity: 0;
+    vertical-align: -1px;
+    animation: pn-chip-restored-icon 380ms var(--pn-ease-soft);
   }
 
   @keyframes -global-pn-chip-restored {
     from {
-      background-color: var(--pn-accent-soft);
-      box-shadow: 0 0 0 3px var(--pn-accent-soft);
+      margin: 0 2px;
+      padding: 3px 8px 3px 7px;
+      background-color: color-mix(in srgb, var(--pn-surface) 55%, transparent);
+      box-shadow: inset 0 0 0 1px var(--pn-accent-line);
       color: var(--pn-accent-text);
+      font-size: 12.5px;
+    }
+  }
+
+  @keyframes -global-pn-chip-restored-icon {
+    from {
+      width: 12px;
+      margin-right: 5px;
+      opacity: 1;
+    }
+
+    to {
+      scale: 0.2;
     }
   }
 
@@ -2535,29 +2522,48 @@
 
   /* 시안의 체크박스: 비어 있을 때는 옅은 테두리, 완료하면 메모 색으로 채우고 흰 체크 */
   .body :global(.pn-check) {
+    position: relative;
     width: 18px;
     height: 18px;
     padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  /* 네모는 단추 안에 따로 그린다. 커지고 줄어드는 것은 네모뿐이고 누르는 영역은 그대로다. 단추가 함께 줄면
+     가장자리를 눌렀을 때 마우스가 단추를 벗어나 떨리고 클릭이 취소된다. */
+  .body :global(.pn-check::before) {
+    position: absolute;
+    inset: 0;
     border: 1.5px solid var(--pn-accent-line);
     border-radius: 5px;
     background: var(--pn-surface) center / 12px no-repeat;
-    cursor: pointer;
+    content: "";
     transition:
       background-color 180ms var(--pn-ease-soft),
       border-color 180ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
   }
 
-  .body :global(.pn-check:hover) {
+  /* 네모의 바로 바깥을 눌러도 눌리게 한다. */
+  .body :global(.pn-check::after) {
+    position: absolute;
+    inset: -3px -4px;
+    content: "";
+  }
+
+  .body :global(.pn-check:hover::before) {
     border-color: var(--pn-accent);
     scale: 1.08;
   }
 
-  .body :global(.pn-check:active) {
+  .body :global(.pn-check:active::before) {
     scale: 0.9;
   }
 
-  .body :global(.pn-block[data-checked="true"] .pn-check) {
+  .body :global(.pn-block[data-checked="true"] .pn-check::before) {
     border-color: var(--pn-accent);
     background-color: var(--pn-accent);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -2599,6 +2605,16 @@
 
   .body :global(.pn-due:active) {
     scale: 0.96;
+  }
+
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). 줄 끝의 긴 알약에서 판이 본문의 여백을
+     넘으면 가로 스크롤바가 생기므로 좌우는 여백 안의 길이로 둔다. */
+  .body :global(.pn-due:active::after),
+  .body :global(.pn-filelink:active .pn-filelink-name::after),
+  .body :global(.pn-copychip:active .pn-copychip-name::after) {
+    position: absolute;
+    inset: -12% -12px;
+    content: "";
   }
 
   .body :global(.pn-due::before) {
