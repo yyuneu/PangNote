@@ -146,7 +146,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "copy-chip",
     name: "클릭 복사",
-    description: "고른 글자를 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
+    description: "고른 글자나 커서가 있는 낱말을 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
   },
   {
     target: "pin",
