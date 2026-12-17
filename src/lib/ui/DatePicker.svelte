@@ -274,7 +274,7 @@
     </button>
     <div class="actions">
       {#if value !== null && onclear}
-        <button type="button" class="pn-soft-button danger" onclick={onclear}>삭제</button>
+        <button type="button" class="pn-soft-button danger" onclick={onclear}>지우기</button>
       {/if}
       <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
       <button type="button" class="pn-soft-button primary" disabled={selected === null} onclick={apply}>

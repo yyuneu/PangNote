@@ -327,7 +327,7 @@
         </button>
         <button type="button" class="menu-item danger" role="menuitem" onclick={() => ondeletefolder(target)}>
           <Trash2 size={16} />
-          폴더 삭제
+          폴더 지우기
         </button>
       </PopoverMenu>
     </div>

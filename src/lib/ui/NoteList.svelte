@@ -471,8 +471,8 @@
                 class="row-delete"
                 tabindex="-1"
                 data-no-drag
-                aria-label={`${label.name} 메모 삭제`}
-                title="메모 삭제 (Delete)"
+                aria-label={`${label.name} 메모 지우기`}
+                title="메모 지우기 (Delete)"
                 disabled={busy}
                 onclick={() => remove([note.id])}
               >

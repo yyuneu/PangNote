@@ -176,7 +176,7 @@
               <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> 이름</button>
               <button type="button" class="sn-link" onclick={() => oncopy(entry)}><Copy size={14} /> 복사</button>
               <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> 메모에</button>
-              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> 삭제</button>
+              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> 지우기</button>
             </div>
           {/if}
         </li>

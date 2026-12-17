@@ -9,7 +9,7 @@ const has = (kind: Parameters<typeof glyphsOf>[0], text: string): boolean =>
 describe("창마다 미리 불러 둘 글자", () => {
   it("날짜 선택기와 사용법 안내처럼 그 창에서 나중에 나오는 글자를 담는다", () => {
     for (const kind of ["main", "sticky"] as const) {
-      expect(has(kind, [...WEEKDAY_LABELS, "날짜를 골라 주세요", "오늘", "삭제", "취소", "적용", "·"].join(""))).toBe(true);
+      expect(has(kind, [...WEEKDAY_LABELS, "날짜를 골라 주세요", "오늘", "지우기", "취소", "적용", "·"].join(""))).toBe(true);
     }
     expect(has("seneca", "혼합 내지 추가 도련 포함 제외 최종 작업 크기")).toBe(true);
     expect(has("calendar", "이 날에 일정 추가")).toBe(true);
