@@ -280,13 +280,28 @@
     else editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
   }
 
+  /**
+   * 메모를 불러오는 사이에 사용자가 다른 입력 칸이나 대화 상자로 옮겨 갔는지다. 포커스를 가져오면 이어서 누른 키가
+   * 방금 열린 메모에 입력된다. 닫히는 중인 대화 상자(inert)와 곧 사라질 앞 메모의 칸은 세지 않는다.
+   * `left`는 사용자가 이미 떠난 것으로 보는 입력 칸이다.
+   */
+  function focusTaken(left: Element | null): boolean {
+    const active = document.activeElement;
+    if (active === null || active.closest(".note, [inert]") !== null) return false;
+    if (active.closest('[aria-modal="true"], [data-list-search]') !== null) return true;
+    return active !== left && active.matches("input, textarea, select");
+  }
+
   /** 머리띠의 제목에서 본문의 처음으로 내려간다. */
   function enterBody(): void {
     editor?.chain().focus("start").setMeta(KEEP_DUE, true).run();
   }
 
-  /** 사용자가 답해야 하는 안내가 떠 있는지 여부다. */
-  const needsView = $derived(closeBlocked || loadError !== null || saveState === "conflict" || saveState === "gone");
+  /**
+   * 사용자가 봐야 하는 안내가 떠 있는지 여부다. 저장에 실패하면 저장될 때까지 참이다.
+   * 다시 시도하는 동안에도 실패 상태가 이어지므로 시도할 때마다 바뀌지 않는다.
+   */
+  const needsView = $derived(closeBlocked || loadError !== null || saveState === "error" || stopped);
 
   $effect(() => {
     if (needsView) onneedview?.();
@@ -294,7 +309,7 @@
 
   /**
    * 창을 접기 전에 떠 있는 것을 닫고, 접은 창에 보일 이름을 돌려준다. 제목이 없으면 본문 첫 줄이다.
-   * 아직 불러오지 않았거나 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
+   * 아직 불러오지 않았거나 저장하지 못했거나, 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
    */
   export function prepareRoll(): NoteLabel | null {
     if (!editor || !loaded || needsView || linkDialog !== null) return null;
@@ -880,6 +895,7 @@
   async function loadNote(token: number): Promise<void> {
     // 이 뒤에 받은 변경은 불러온 내용에 들어 있지 않을 수 있으므로 모아 둔다.
     earlyPatches = [];
+    const focusedBefore = document.activeElement;
     const note = await getNote(noteId);
     // 컴포넌트가 제거되었거나 더 새로운 불러오기가 시작되었으면 이 결과는 버린다.
     if (unmounted || token !== loadToken) return;
@@ -934,7 +950,8 @@
     onloaded?.(note);
     await tick();
     if (unmounted || token !== loadToken) return;
-    if (autofocus) focus();
+    // 폴더 이름 칸에서 Ctrl+N으로 만든 새 메모는 그 칸에 포커스가 남아 있어도 가져온다. 한 번도 저장하지 않은 메모가 새 메모다.
+    if (autofocus && !focusTaken(note.revision === 0 ? focusedBefore : null)) focus();
   }
 
   function reportLoadError(error: unknown): void {
