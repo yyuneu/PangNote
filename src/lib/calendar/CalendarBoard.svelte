@@ -17,6 +17,7 @@
     CALENDAR_WEEKS,
     dateAfterKey,
     DayClicks,
+    DAY_MARK_LIMIT,
     dayLabel,
     isWithinRange,
     monthGrid,
@@ -35,7 +36,7 @@
   import DayList from "./DayList.svelte";
   import EventDialog from "./EventDialog.svelte";
   import { GRID_GAP, planBoard, type BoardLayout } from "./boardLayout";
-  import { chipLayout, dayItemsOf, daySummary, itemKey, itemName, type DialogTarget } from "./items";
+  import { chipLayout, dayAriaLabel, dayItemsOf, itemKey, itemName, type DialogTarget } from "./items";
   import { timeLabel } from "./repeat";
   import { addTaskToRemembered } from "./taskTarget";
 
@@ -77,7 +78,6 @@
   const WEEKDAYS_HEIGHT = 29;
   /** 칸이 이보다 좁으면 항목의 제목 대신 색 점만 보인다. */
   const MIN_CHIP_WIDTH = 66;
-  const MAX_DOTS = 3;
 
   const data = new CalendarData();
 
@@ -274,13 +274,6 @@
     return () => observer?.unobserve(node);
   });
 
-  function cellLabel(date: DateString, list: CalendarItem[]): string {
-    const summary = daySummary(list);
-    return [dayLabel(date), date === today ? "오늘" : null, summary === "" ? null : summary]
-      .filter((part) => part !== null)
-      .join(", ");
-  }
-
   /** 색 점만 보이는 작은 칸에서는 올렸을 때 제목을 보인다. */
   function cellTitle(list: CalendarItem[]): string | undefined {
     if (!compact || list.length === 0) return undefined;
@@ -456,7 +449,7 @@
               data-date={cell.date}
               aria-pressed={cell.date === selected}
               aria-current={cell.date === today ? "date" : undefined}
-              aria-label={cellLabel(cell.date, list)}
+              aria-label={dayAriaLabel(cell.date, today, list)}
               title={cellTitle(list)}
               tabindex={cell.date === selected ? 0 : -1}
               onclick={(event) => onDayClick(event, cell.date)}
@@ -471,7 +464,7 @@
               {#if compact}
                 {#if list.length > 0}
                   <span class="dots">
-                    {#each list.slice(0, MAX_DOTS) as item (itemKey(item))}
+                    {#each list.slice(0, DAY_MARK_LIMIT) as item (itemKey(item))}
                       <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>
                     {/each}
                   </span>

@@ -43,18 +43,23 @@ export function formatDday(due: DateString, today: DateString): string {
   return diff > 0 ? `D-${diff}` : `D+${-diff}`;
 }
 
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+/** 요일의 한 글자 이름이다. 0은 일요일이다. 날짜 표기가 쓰는 유일한 원본이다. */
+export const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+/** 날짜를 `M월 D일 (요일)`로 쓴다. 마감일 칩과 캘린더가 함께 쓰는 표기다. */
+export function monthDayLabel(date: DateString): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${month}월 ${day}일 (${WEEKDAY_LABELS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]})`;
+}
 
 /**
  * 마감일 칩에 표시하는 날짜다. 디자인 시안의 표기를 따른다.
  * 올해의 날짜는 `12월 6일 (일)`, 다른 해의 날짜는 `2027년 1월 3일 (일)`로 표시한다.
  */
 export function formatDueDate(due: DateString, today: DateString): string {
-  const match = DATE_PATTERN.exec(due);
-  if (!match) throw new Error(`날짜 형식이 올바르지 않다: ${due}`);
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  const text = `${month}월 ${day}일 (${weekday})`;
+  if (!DATE_PATTERN.test(due)) throw new Error(`날짜 형식이 올바르지 않다: ${due}`);
+  const year = Number(due.slice(0, 4));
+  const text = monthDayLabel(due);
   return year === Number(today.slice(0, 4)) ? text : `${year}년 ${text}`;
 }
 

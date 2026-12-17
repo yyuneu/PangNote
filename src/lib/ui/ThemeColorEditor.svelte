@@ -8,7 +8,7 @@
 
   import { isCustomColor, NOTE_COLOR_NAMES, NOTE_PRESET_COLORS, type NoteColor } from "../ipc/notes";
   import { contrast, typedHex } from "../theme/color";
-  import { applyTheme, currentTheme, onThemeChange, saveTheme } from "../theme/store";
+  import { applyTheme, currentTheme, onThemeChange, saveSavedSlot, saveTheme } from "../theme/store";
   import {
     APP_DEFAULT,
     APP_SAVED_LIMIT,
@@ -22,7 +22,6 @@
     sameColors,
     type ThemeColors,
     type ThemeSettings,
-    withSaved,
   } from "../theme/theme";
   import { expand, popIn } from "../motion/transitions";
   import ColorPicker from "./ColorPicker.svelte";
@@ -289,8 +288,7 @@
     keeping = true;
     error = null;
     try {
-      const base = currentTheme();
-      await saveTheme({ ...base, saved: withSaved(base.saved, index, value) });
+      await saveSavedSlot(index, value);
       // 저장하면 저장된 테마가 화면에 다시 입혀진다. 미리 보던 색이 있으면 그 색을 다시 입힌다.
       const preview = dirty ? draft() : null;
       if (preview) applyTheme(preview);

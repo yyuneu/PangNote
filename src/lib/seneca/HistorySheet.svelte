@@ -9,6 +9,7 @@
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
   import { MAX_NAME_CHARS, type HistoryEntry } from "../ipc/seneca";
+  import { fold } from "./catalog";
   import { expand, listFlip, springPop } from "../motion/transitions";
   import Segmented from "../ui/Segmented.svelte";
   import { formatMm } from "./engine";
@@ -48,11 +49,9 @@
   let draft = $state("");
 
   const shown = $derived.by(() => {
-    const needle = query.replace(/\s+/g, "").toLowerCase();
+    const needle = fold(query);
     return history.filter(
-      (entry) =>
-        (filter === "all" || entry.favorite) &&
-        (needle === "" || entry.title.replace(/\s+/g, "").toLowerCase().includes(needle)),
+      (entry) => (filter === "all" || entry.favorite) && (needle === "" || fold(entry.title).includes(needle)),
     );
   });
 
