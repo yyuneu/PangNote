@@ -92,6 +92,25 @@ const EXECUTABLE_EXTENSIONS: &[&str] = &[
     "search-ms",
     "searchconnector-ms",
     "website",
+    // 해석기나 설치 관리자가 바로 실행하는 형식이다. Windows는 위험하다고 보지 않는다.
+    "py",
+    "pyw",
+    "pyz",
+    "pyzw",
+    "pyc",
+    "sh",
+    "bash",
+    "ahk",
+    "au3",
+    "rb",
+    "rbw",
+    "php",
+    "lua",
+    "tcl",
+    "jnlp",
+    "appxbundle",
+    "msixbundle",
+    "wsb",
 ];
 
 /// 경로 검사에서 거절한 이유다.
@@ -677,6 +696,31 @@ mod tests {
         assert!(!is_executable(r"D:\Projects"));
         assert!(is_executable(r"D:\도움말\설명.chm"));
         assert!(is_executable(r"D:\이미지\설치.iso"));
+        for extension in [
+            "py",
+            "pyw",
+            "pyz",
+            "pyzw",
+            "pyc",
+            "sh",
+            "bash",
+            "ahk",
+            "au3",
+            "rb",
+            "rbw",
+            "php",
+            "lua",
+            "tcl",
+            "jnlp",
+            "appxbundle",
+            "msixbundle",
+            "wsb",
+        ] {
+            assert!(
+                is_executable(&format!(r"\\NAS\공유\정리.{extension}")),
+                "{extension}은 위치만 보여 준다"
+            );
+        }
     }
 
     #[test]
