@@ -1,15 +1,25 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, untrack } from "svelte";
 
   import { describeError } from "../ipc/notes";
   import {
+    availableUpdate,
     claimUpdateNotice,
     finishUpdateNotice,
+    INSTALLING,
+    installUpdate,
     openUpdate,
+    type Settled,
     snoozeUpdate,
+    type Update,
     UPDATE_AVAILABLE,
+    UPDATE_PROGRESS,
+    UPDATE_SAVE_NOW,
+    UPDATE_START,
     updateLabel,
+    updateSettled,
   } from "../ipc/update";
   import { dropBusy } from "./dropTurn.svelte";
   import WaterDrop, { type DropNote } from "./WaterDrop.svelte";
@@ -17,11 +27,14 @@
   let {
     away = false,
     anchor = null,
+    settle,
   }: {
     /** 알림을 보일 수 없는 때다. 창이 접혀 있거나 다른 화면이 창을 덮었다. */
     away?: boolean;
     /** 이 요소의 아래 가운데에서 솟는다. 없으면 창의 가운데다. */
     anchor?: (() => HTMLElement | null) | null;
+    /** 업데이트하려고 앱을 닫기 전에 부른다. 미뤄 둔 저장을 마치고 이 창을 닫아도 되는지 답한다. */
+    settle: () => Settled | Promise<Settled>;
   } = $props();
 
   /** 누르지 않으면 스스로 사라지는 시간이다. 설정과 알림 영역의 메뉴에는 계속 남는다. */
@@ -68,8 +81,12 @@
     if (asking || note || away || document.querySelector('[aria-modal="true"]')) return;
     asking = true;
     try {
-      const update = await claimUpdateNotice();
-      if (!update) return;
+      const found = await claimUpdateNotice();
+      if (!found) return;
+      if (found.kind === "updated") {
+        note = { id: "updated", text: `${found.version} 버전으로 업데이트했어요`, duration: RESULT_MS * 2, onexpire: close };
+        return;
+      }
       // 차례를 얻는 사이에 다른 화면이 덮었다.
       if (away) {
         void finishUpdateNotice(false).catch(() => {});
@@ -77,11 +94,11 @@
       }
       note = {
         id: "update",
-        text: updateLabel(update),
+        text: updateLabel(found),
         icon: "new",
         duration: NOTICE_MS,
         actions: [
-          { label: "업데이트", run: () => void start() },
+          { label: "업데이트", run: () => void start(found) },
           { label: "나중에", icon: "close", run: later },
         ],
         onexpire: close,
@@ -98,7 +115,54 @@
     void snoozeUpdate().catch(() => {});
   }
 
-  async function start(): Promise<void> {
+  /** 앱 안에서 받아 설치한다. 설치할 수 없으면 받는 곳을 연다. */
+  async function start(update: Update): Promise<void> {
+    if (opening) return;
+    if (!update.installable) {
+      await openPage();
+      return;
+    }
+    opening = true;
+    note = { id: "update-download", text: "새 버전을 받고 있어요", icon: "new", duration: null };
+    try {
+      await installUpdate();
+      // 앱이 닫히지 않고 돌아왔다. 사용자가 스토어의 확인 창에서 취소한 것이다.
+      close();
+    } catch (cause) {
+      // 받는 사이에 알림이 가려졌어도 실패는 알린다.
+      note = {
+        id: "update-failed",
+        text: describeError(cause),
+        icon: "warn",
+        duration: NOTICE_MS,
+        actions: [
+          { label: "직접 받기", run: () => void openPage() },
+          { label: "닫기", icon: "close", run: close },
+        ],
+        onexpire: close,
+      };
+    } finally {
+      opening = false;
+    }
+  }
+
+  async function answer(): Promise<void> {
+    let reply: Settled = "unsaved";
+    try {
+      reply = await settle();
+    } catch {
+      // 저장했는지 알 수 없으면 닫지 않게 한다.
+    }
+    await updateSettled(reply);
+  }
+
+  /** 알림 영역의 메뉴에서 고른 업데이트를 이 창이 맡아 진행과 실패를 보인다. */
+  async function startHere(): Promise<void> {
+    const update = await availableUpdate();
+    if (update) await start(update);
+  }
+
+  async function openPage(): Promise<void> {
     if (opening) return;
     opening = true;
     let result: DropNote;
@@ -117,12 +181,23 @@
   onMount(() => {
     const onUse = (): void => void ask();
     askIfUsed();
-    const unlisten = listen(UPDATE_AVAILABLE, askIfUsed);
+    const listening = [
+      listen(UPDATE_AVAILABLE, askIfUsed),
+      listen(UPDATE_SAVE_NOW, () => void answer().catch(() => {})),
+      listen<string>(UPDATE_START, ({ payload }) => {
+        if (payload === getCurrentWindow().label) void startHere().catch(() => {});
+      }),
+      listen<number | null>(UPDATE_PROGRESS, ({ payload }) => {
+        if (payload === INSTALLING && note?.id === "update-download") {
+          note = { id: "update-install", text: "다 받았어요. 곧 다시 열려요", duration: null };
+        }
+      }),
+    ];
     window.addEventListener("focus", onUse);
     // 위젯은 포커스 없이 보기만 할 때가 많다. 마우스를 올린 것도 쓰는 것으로 본다.
     document.documentElement.addEventListener("pointerenter", onUse);
     return () => {
-      void unlisten.then((stop) => stop());
+      for (const unlisten of listening) void unlisten.then((stop) => stop());
       window.removeEventListener("focus", onUse);
       document.documentElement.removeEventListener("pointerenter", onUse);
     };

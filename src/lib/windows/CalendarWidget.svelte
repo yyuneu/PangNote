@@ -53,6 +53,7 @@
   import { EASE_SOFT } from "../motion/ease";
   import { dragRegion } from "../ui/dragRegion";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import type { Settled } from "../ipc/update";
   import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
@@ -208,6 +209,12 @@
     clearTimeout(appearanceTimer);
     const json = serializeAppearance(appearance);
     if (ready && json !== saved) await persist(json);
+  }
+
+  async function settleForUpdate(): Promise<Settled> {
+    if (modal) return "draft";
+    await flushAppearance();
+    return "ready";
   }
 
   /** 모양을 바꾼다. 고른 종류는 판에 바로 표시되고, 화면은 움직임과 함께 따라 바뀐다. */
@@ -543,7 +550,7 @@
     </section>
   {/if}
 
-  <UpdateNotice away={modal || roomy || panelOpen || helpOpen} />
+  <UpdateNotice away={modal || roomy || panelOpen || helpOpen} settle={settleForUpdate} />
 </div>
 
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
