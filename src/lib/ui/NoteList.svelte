@@ -43,7 +43,6 @@
     onpick,
     onselecting,
     onselectall,
-    onclear,
     ondelete,
     onundo = null,
     onorder,
@@ -82,7 +81,6 @@
     onpick: (id: string, mode: "toggle" | "range") => void;
     onselecting: (on: boolean) => void;
     onselectall: () => void;
-    onclear: () => void;
     /** 지울 메모다. 항목의 삭제 버튼, Delete 키, 고른 메모의 삭제 버튼이 부른다. */
     ondelete: (ids: string[]) => Promise<boolean>;
     /** 방금 지운 메모를 되돌린다. 되돌릴 것이 없으면 null이다. 목록에 포커스가 있을 때 Ctrl+Z가 부른다. */
@@ -122,7 +120,6 @@
 
   const chosen = $derived(new Set(selectedIds));
   const floating = $derived(new Set(floatingIds));
-  const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
   /**
    * 메모를 끌어서 순서를 바꿀 수 있는지다. 마감일순인 목록, 검색어나 색상으로 가린 목록, 여러 메모를 고르는 중에는
    * 바꾸지 않는다. 가린 목록은 일부만 보이므로 끌어 놓은 자리가 전체 목록의 어디인지 정할 수 없다.
@@ -214,6 +211,11 @@
     else onselect(id);
   }
 
+  /** 고른 메모를 지운다. 목록 아래 물방울의 삭제 단추가 부른다. */
+  export function removeSelected(): void {
+    remove([...selectedIds]);
+  }
+
   function remove(ids: string[]): void {
     if (ids.length === 0 || busy) return;
     const order = notes.map((note) => note.id);
@@ -292,23 +294,6 @@
     return () => clearTimeout(timer);
   });
 
-  // 고르기를 시작하거나 끝내면 누른 버튼이 사라진다. 포커스를 막대의 첫 버튼으로 옮겨 Esc와 Delete를 계속 받는다.
-  // 바뀌는 동안에는 사라지는 막대도 남아 있으므로 새로 나타난 막대에서 찾는다.
-  let selectingSeen: boolean | undefined;
-  $effect(() => {
-    const first = selectingSeen === undefined;
-    selectingSeen = selecting;
-    // 처음 그릴 때는 옮기지 않는다.
-    if (first) return;
-    void tick().then(() => {
-      // 누른 버튼은 사라지는 막대 안에 잠시 남아 있다. 포커스가 그 막대에 있거나 이미 잃었을 때만 옮긴다.
-      const active = document.activeElement;
-      if (active !== document.body && active?.closest(".bar") == null) return;
-      const bar = selecting ? "select" : "sort";
-      pane.querySelector<HTMLElement>(`.bar [data-bar="${bar}"] .text-button`)?.focus({ preventScroll: true });
-    });
-  });
-
   // 지운 항목에 있던 포커스는 그 자리에 남는 항목으로 옮긴다. 다른 곳에 포커스가 있으면 건드리지 않는다.
   $effect(() => {
     void rows;
@@ -375,54 +360,31 @@
     </div>
   </div>
 
-  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다.
-       두 내용은 같은 칸에 겹쳐 놓인다. 고르기를 시작하면 정렬 표시가 위로 빠지고 선택 막대가 아래에서 올라오며,
-       끝내면 반대로 움직인다. -->
+  <!-- 정렬과 고르기다. 고르는 동안의 고른 수와 동작은 목록 아래의 물방울에 있다(MainWindow). -->
   <div class="bar">
-    {#if selecting}
-      <div class="bar-inner" data-bar="select" in:popIn={{ y: 9, scale: 1, duration: 300 }} out:popOut={{ y: 7, scale: 1, duration: 140 }}>
-        <span class="count" aria-live="polite">{selectedIds.length}개 선택</span>
-        <button type="button" class="text-button" onclick={() => (allChosen ? onclear() : onselectall())}>
-          {allChosen ? "선택 해제" : "전체 선택"}
-        </button>
+    <div class="bar-inner">
+      {#if view === "scheduled"}
+        <span class="sort">{DUE_ORDER_LABEL}</span>
+      {:else}
+        <span class="sort">
+          <span class="label-hidden" id="note-order-label">목록 순서</span>
+          <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
+        </span>
+      {/if}
+      {#if notes.length > 0 || selecting}
         <button
           type="button"
-          class="pn-icon-button bar-button danger"
-          aria-label="고른 메모 삭제"
-          title="고른 메모 삭제 (Delete)"
-          disabled={busy || selectedIds.length === 0}
-          onclick={() => remove([...selectedIds])}
+          class="text-button"
+          class:active={selecting}
+          aria-pressed={selecting}
+          title={selecting ? "고르기 끝내기 (Esc)" : "여러 메모 고르기"}
+          onclick={() => onselecting(!selecting)}
         >
-          <Trash2 size={16} />
+          {#if selecting}<Check size={14} />{:else}<ListChecks size={14} />{/if}
+          {selecting ? "완료" : "선택"}
         </button>
-        <button
-          type="button"
-          class="pn-icon-button bar-button"
-          aria-label="선택 끝내기"
-          title="선택 끝내기 (Esc)"
-          onclick={() => onselecting(false)}
-        >
-          <X size={16} />
-        </button>
-      </div>
-    {:else}
-      <div class="bar-inner" data-bar="sort" in:popIn={{ y: -9, scale: 1, duration: 300 }} out:popOut={{ y: -7, scale: 1, duration: 140 }}>
-        {#if view === "scheduled"}
-          <span class="sort">{DUE_ORDER_LABEL}</span>
-        {:else}
-          <span class="sort">
-            <span class="label-hidden" id="note-order-label">목록 순서</span>
-            <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
-          </span>
-        {/if}
-        {#if notes.length > 0}
-          <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>
-            <ListChecks size={14} />
-            선택
-          </button>
-        {/if}
-      </div>
-    {/if}
+      {/if}
+    </div>
   </div>
 
   <!-- 스크롤 영역이 선택 표시의 기준이다. 표시가 목록과 함께 스크롤된다. -->
@@ -610,7 +572,7 @@
 
   .bar {
     animation: rise-soft 0.6s var(--pn-ease-soft) 180ms backwards;
-    display: grid;
+    display: flex;
     flex: none;
     height: 36px;
     padding: 4px 8px 0 18px;
@@ -618,7 +580,7 @@
 
   .bar-inner {
     display: flex;
-    grid-area: 1 / 1;
+    flex: 1;
     align-items: center;
     gap: 2px;
     min-width: 0;
@@ -676,14 +638,6 @@
     background: var(--pn-app-selected-list);
   }
 
-  .count {
-    margin-right: auto;
-    color: var(--pn-accent-text);
-    font-size: 13px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
   .text-button {
     display: inline-flex;
     flex: none;
@@ -707,19 +661,15 @@
     color: var(--pn-text);
   }
 
-  .bar-button {
-    flex: none;
-    width: 28px;
-    height: 28px;
+  /* 고르는 중에는 강조색으로 차 있어 지금 고르는 중임을 알 수 있다. */
+  .text-button.active {
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-text);
+    font-weight: 600;
   }
 
-  /* 지우는 동작은 강조색이 아니라 위험 색으로 구분한다. */
-  .bar-button.danger:not(:disabled) {
-    color: var(--pn-danger);
-  }
-
-  .bar-button.danger:hover:not(:disabled) {
-    background: var(--pn-danger-soft);
+  .text-button.active:hover {
+    background: var(--pn-app-selected);
   }
 
   .empty {

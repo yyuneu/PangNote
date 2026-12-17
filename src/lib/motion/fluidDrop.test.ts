@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { advance, createFluid, createOutliner, DROP_RADIUS, fall, outline, ripple, rise, spreadOf, SURFACE, type Fluid } from "./fluidDrop";
+import { advance, createFluid, createOutliner, DROP_RADIUS, fall, outline, reshape, ripple, rise, spreadOf, SURFACE, type Fluid } from "./fluidDrop";
 
 const WIDTH = 86;
 const FRAME = 1 / 60;
@@ -82,5 +82,33 @@ describe("물의 움직임", () => {
     const fluid = createFluid(WIDTH);
     advance(fluid, 5);
     expect(fluid.time).toBeLessThan(0.04);
+  });
+});
+
+describe("문구가 바뀔 때", () => {
+  it("다시 솟지 않고 새 폭의 알약으로 늘었다가 멈춘다", () => {
+    const fluid = createFluid(WIDTH);
+    run(fluid, () => fluid.phase === "resting");
+    const wide = 180;
+    reshape(fluid, wide);
+    let lowest = 0;
+    const frames = run(fluid, () => fluid.phase === "resting", () => {
+      lowest = Math.max(lowest, ...fluid.nodes.map((node) => node.y));
+    });
+    expect(frames).toBeLessThan(120);
+    expect(lowest).toBeLessThan(DROP_RADIUS);
+    expect(fluid.beads).toHaveLength(0);
+    const ends = fluid.nodes[fluid.nodes.length - 1].x - fluid.nodes[0].x + DROP_RADIUS * 2;
+    expect(ends).toBeCloseTo(wide, 0);
+  });
+
+  it("흘러내리는 중이면 폭만 바꾸고 그대로 사라진다", () => {
+    const fluid = createFluid(WIDTH);
+    run(fluid, () => fluid.phase === "resting");
+    fall(fluid);
+    reshape(fluid, 160);
+    expect(fluid.phase).toBe("falling");
+    run(fluid, () => fluid.phase === "gone");
+    expect(fluid.phase).toBe("gone");
   });
 });

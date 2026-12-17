@@ -25,7 +25,7 @@
 
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
-  import { COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
@@ -50,7 +50,7 @@
   import { prefersReducedMotion } from "./motion/prefersReducedMotion";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
-  import CopyDrop from "./ui/CopyDrop.svelte";
+  import WaterDrop from "./ui/WaterDrop.svelte";
   import DatePicker from "./ui/DatePicker.svelte";
   import { warmDatePicker } from "./ui/warmDatePicker";
   import FindBar from "./ui/FindBar.svelte";
@@ -176,7 +176,7 @@
   let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
   let copyMenuOpen = $state(false);
   /** 복사했다고 메모 아래에 잠깐 떠오르는 방울이다. */
-  let copyDrop = $state<CopyDrop | null>(null);
+  let copyDrop = $state<WaterDrop | null>(null);
   /** 찾기 줄이 열려 있는지 여부다. */
   let finding = $state(false);
   let findQuery = $state("");
@@ -187,10 +187,10 @@
   const FIND_FADE = 220;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
-  /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
-  let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 링크를 열거나 고른 결과를 잠시 알리는 시간이다. 복사했다는 알림보다 길다. */
   const NOTICE_MS = 4500;
+  /** 물방울로 알린 횟수다. 같은 문구를 다시 알리면 출렁인다. */
+  let dropCount = 0;
   /** 끌어온 파일이 놓일 자리의 선이다. 좌표는 메모 영역 기준이다. */
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
@@ -539,11 +539,9 @@
     else chain.setHeading({ level }).run();
   }
 
+  /** 링크를 열거나 고른 결과를 메모 아래의 물방울로 알린다. 복사했다는 알림과 같은 자리다. */
   function showNotice(text: string, danger = false): void {
-    clearTimeout(noticeTimer);
-    copyDrop?.hide();
-    notice = { id: (notice?.id ?? 0) + 1, text, danger };
-    noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
+    void copyDrop?.show({ id: ++dropCount, text, icon: danger ? "warn" : "info", duration: NOTICE_MS });
   }
 
   /** 링크를 연다. 실행 파일은 위치만 보여 준다. 실패해도 편집기는 그대로 쓸 수 있다. */
@@ -777,9 +775,7 @@
       showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
       return false;
     }
-    clearTimeout(noticeTimer);
-    notice = null;
-    copyDrop?.show(done);
+    void copyDrop?.show({ id: ++dropCount, text: done ?? "복사됨", duration: COPIED_MILLISECONDS });
     return true;
   }
 
@@ -1228,7 +1224,7 @@
     {/key}
   {/if}
 
-  <CopyDrop bind:this={copyDrop} />
+  <WaterDrop bind:this={copyDrop} />
 
   {#if copyMenu}
     {@const target = copyMenu}
@@ -1275,22 +1271,6 @@
         </button>
       </PopoverMenu>
     </div>
-  {/if}
-
-  {#if notice}
-    {#key notice.id}
-      <button
-        type="button"
-        class="link-notice"
-        class:danger={notice.danger}
-        aria-live="polite"
-        in:popIn={{ y: 8, scale: 0.94, duration: 300 }}
-        out:popOut={{ y: 6, scale: 0.96 }}
-        onclick={() => (notice = null)}
-      >
-        {notice.text}
-      </button>
-    {/key}
   {/if}
 
   {#if linkDialog}
@@ -1837,38 +1817,6 @@
     right: auto;
     left: 0;
     min-width: 180px;
-  }
-
-  /* 링크를 열거나 복사한 결과를 잠시 알린다. 누르면 바로 닫힌다. */
-  .link-notice {
-    position: absolute;
-    bottom: 70px;
-    left: 50%;
-    z-index: 35;
-    max-width: min(420px, calc(100% - 32px));
-    padding: 10px 14px;
-    border: 1px solid var(--pn-border);
-    border-radius: var(--pn-radius-md);
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-md);
-    color: var(--pn-text);
-    font: inherit;
-    font-size: 13px;
-    line-height: 1.45;
-    text-align: left;
-    text-wrap: pretty;
-    translate: -50% 0;
-    cursor: pointer;
-  }
-
-  .link-notice.danger {
-    border-color: var(--pn-danger-soft);
-    background: var(--pn-danger-soft);
-    color: var(--pn-danger);
-  }
-
-  .note.sticky .link-notice {
-    bottom: 56px;
   }
 
   .note.sticky {

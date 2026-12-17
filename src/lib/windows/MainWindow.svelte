@@ -76,7 +76,7 @@
   import SettingsPanel from "../ui/SettingsPanel.svelte";
   import Sidebar from "../ui/Sidebar.svelte";
   import TitleBar from "../ui/TitleBar.svelte";
-  import Toast from "../ui/Toast.svelte";
+  import WaterDrop, { type DropNote } from "../ui/WaterDrop.svelte";
   import VersionHistory from "../ui/VersionHistory.svelte";
 
   let {
@@ -442,6 +442,55 @@
   function closeToast(key: number): void {
     if (toast?.key === key) toast = null;
   }
+
+  let noteList = $state<NoteList | null>(null);
+  let drop = $state<WaterDrop | null>(null);
+  const allChosen = $derived(notes.length > 0 && selection.ids.length >= notes.length);
+
+  /**
+   * 목록 아래의 물방울에 띄울 내용이다. 지우거나 되돌린 결과가 먼저이고, 그 밖에는 고르는 중일 때 고른 수와 동작이다.
+   * 고른 메모를 지우면 같은 물방울이 지웠다는 알림과 실행 취소로 바뀌고, 알림이 끝나면 흘러내린다.
+   */
+  const dropNote = $derived.by((): DropNote | null => {
+    const item = toast;
+    if (item) {
+      return {
+        id: item.key,
+        text: item.message,
+        icon: item.undo ? "info" : "check",
+        duration: item.undo ? UNDO_DURATION : DONE_DURATION,
+        actions: item.undo
+          ? [
+              { label: "실행 취소", disabled: busy, run: () => void undoDelete(item) },
+              { label: "안내 닫기", icon: "close", run: () => closeToast(item.key) },
+            ]
+          : [],
+        onexpire: () => closeToast(item.key),
+      };
+    }
+    if (!selecting) return null;
+    const count = selection.ids.length;
+    return {
+      id: "select",
+      text: count === 0 ? "메모를 골라 주세요" : `${count}개 선택`,
+      icon: "none",
+      duration: null,
+      actions: [
+        {
+          label: allChosen ? "선택 해제" : "전체 선택",
+          run: () => (allChosen ? (selection = clear(selection)) : selectAllNotes()),
+        },
+        { label: "고른 메모 삭제", icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
+        { label: "고르기 끝내기", icon: "close", run: () => setSelecting(false) },
+      ],
+    };
+  });
+
+  $effect(() => {
+    const note = dropNote;
+    if (note) void drop?.show(note);
+    else drop?.hide();
+  });
 
   /** 처음 실행했을 때 사용법 안내를 한 번 보여 준다. 실패해도 메모 편집에는 영향을 주지 않는다. */
   async function showHelpOnFirstRun(): Promise<void> {
@@ -1058,6 +1107,7 @@
       </div>
     {:else}
       <NoteList
+        bind:this={noteList}
         {notes}
         {view}
         selectedId={currentId}
@@ -1076,7 +1126,6 @@
         onpick={pickNote}
         onselecting={setSelecting}
         onselectall={selectAllNotes}
-        onclear={() => (selection = clear(selection))}
         ondelete={requestDelete}
         onundo={toast?.undo ? undoLast : null}
         onorder={(next) => void changeNoteOrder(next)}
@@ -1268,17 +1317,8 @@
   />
 {/if}
 
-<!-- 안내가 바뀌면 앞의 안내는 사라지고 새 안내가 뜬다. 항목마다 자기 값을 쥐고 있어 늦게 끝난 타이머가 새 안내를 닫지 않는다. -->
-{#each toast ? [toast] : [] as item (item.key)}
-  <Toast
-    message={item.message}
-    actionLabel={item.undo ? "실행 취소" : null}
-    duration={item.undo ? UNDO_DURATION : DONE_DURATION}
-    {busy}
-    onaction={() => void undoDelete(item)}
-    onclose={() => closeToast(item.key)}
-  />
-{/each}
+<!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
+<WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}
   <ConfirmDialog
