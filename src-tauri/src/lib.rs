@@ -4,6 +4,7 @@ mod bench;
 mod commands;
 mod fonts;
 mod links;
+mod package;
 mod shortcut;
 pub mod storage;
 mod taskbar;
@@ -320,9 +321,25 @@ fn start_backup_schedule(app: AppHandle) {
         });
 }
 
+/// 설치 파일판과 스토어판이 함께 쓰는 데이터 폴더의 이름이다. 사용자 폴더 바로 아래에 둔다.
+/// 측정용 빌드는 사용자의 폴더를 건드리지 않도록 이름이 다르다.
+#[cfg(not(feature = "bench"))]
+const SHARED_DIR_NAME: &str = ".pangnote";
+#[cfg(feature = "bench")]
+const SHARED_DIR_NAME: &str = ".pangnote-bench";
+
+fn installed_data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    Ok(storage::resolve_data_dir(
+        &app.path().home_dir()?.join(SHARED_DIR_NAME),
+        &app.path().app_local_data_dir()?,
+        DB_FILE_NAME,
+        package::is_packaged(),
+    )?)
+}
+
 #[cfg(not(feature = "bench"))]
 fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    Ok(app.path().app_local_data_dir()?)
+    installed_data_dir(app)
 }
 
 /// 측정용 빌드는 사용자의 데이터와 분리된 디렉터리를 사용한다.
@@ -334,7 +351,7 @@ fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::
         None if bench::is_requested() => {
             Err(format!("측정을 실행하려면 {}을 지정해야 한다", bench::DATA_DIR_ENV).into())
         }
-        None => Ok(app.path().app_local_data_dir()?),
+        None => installed_data_dir(app),
     }
 }
 

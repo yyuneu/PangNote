@@ -129,6 +129,30 @@ pub(super) fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
     )?)
 }
 
+/// 내용을 공용 폴더로 옮긴 원본에 남기는 표시다. 실제 구조의 버전으로는 쓰지 않는 큰 값이라, 공용 폴더를 모르는
+/// 이전 버전의 앱은 이 DB를 더 새로운 버전의 것으로 보고 열지 않는다.
+const MOVED_VERSION: i64 = 1_000_000;
+
+/// 옮겼다는 표시를 하거나 지운다. 마이그레이션을 한 번도 적용하지 않은 DB에는 아무것도 하지 않는다.
+pub(super) fn set_moved(conn: &Connection, moved: bool) -> Result<(), StorageError> {
+    if schema_version(conn)? == 0 {
+        return Ok(());
+    }
+    if moved {
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, applied_at)
+             VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            [MOVED_VERSION],
+        )?;
+    } else {
+        conn.execute(
+            "DELETE FROM schema_migrations WHERE version = ?1",
+            [MOVED_VERSION],
+        )?;
+    }
+    Ok(())
+}
+
 /// 이 앱이 아는 가장 높은 구조의 버전이다.
 fn latest_version() -> i64 {
     MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)

@@ -16,6 +16,7 @@ use serde::Serialize;
 use super::dates::Date;
 use super::db;
 use super::error::StorageError;
+use super::location::copy_file;
 use super::notes;
 
 /// 자동 백업 파일의 이름 앞부분이다. 지금 백업하기로 만든 백업도 같은 이름을 쓴다.
@@ -194,7 +195,7 @@ fn run_backup(source: &Connection, destination: &mut Connection) -> Result<(), S
 }
 
 /// 무결성 검사를 통과하는지 확인한다. 검사 자체가 실패해도 손상된 것으로 본다.
-fn is_intact(conn: &Connection) -> bool {
+pub(super) fn is_intact(conn: &Connection) -> bool {
     conn.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
         .is_ok_and(|result| result == "ok")
 }
@@ -445,6 +446,22 @@ fn info(path: &Path) -> Result<BackupInfo, StorageError> {
         created_ms,
         size: metadata.len(),
     })
+}
+
+/// 백업 파일을 모두 다른 폴더로 복사한다. 같은 이름의 파일이 이미 있으면 건너뛴다.
+pub(super) fn copy_all(from: &Path, to: &Path) -> Result<(), StorageError> {
+    let backups = list(from)?;
+    if backups.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to)?;
+    for backup in backups {
+        let target = to.join(&backup.file_name);
+        if !target.try_exists()? {
+            copy_file(&from.join(&backup.file_name), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// DB 파일이 있는 폴더 안의 백업 폴더다.
