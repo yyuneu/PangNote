@@ -95,6 +95,8 @@
   }
 
   const UNSAVED_MESSAGE = "저장하지 못한 변경이 있어서 이동하지 않았어요. 저장 상태를 확인해 주세요.";
+  const UNSAVED_HANDOFF_MESSAGE =
+    "저장하지 못한 변경이 있어서 메모 창으로 넘기지 않았어요. 저장 상태를 확인해 주세요.";
   /** 사용법 안내를 한 번이라도 보았는지 기록하는 설정 키다. */
   const HELP_SEEN_KEY = "help.seen";
   /** 휴지통에 있던 메모를 보관하고 있다는 안내를 보았는지 기록하는 설정 키다. */
@@ -151,11 +153,15 @@
   let ready = $state(false);
   /** 메모를 불러오지 못한 상태다. 메모가 없는 것과 구분하여 빈 화면을 보여 주지 않는다. */
   let loadFailed = $state(false);
+  /** 독립 창이 열려 있는 메모다. */
+  let noteWindows = $state<string[]>([]);
+  /** 독립 창이 열렸지만 저장을 확인하지 못해 아직 여기에 편집기를 남겨 둔 메모다. 저장되면 넘긴다. */
+  let heldId = $state<string | null>(null);
   /** 독립 창에서 편집 중인 메모다. 같은 메모를 두 창에서 동시에 편집하지 않는다. */
-  let detached = $state<string[]>([]);
+  const detached = $derived(heldId === null ? noteWindows : noteWindows.filter((id) => id !== heldId));
   // 메모 창이 모두 닫히면 새 메모 바로가기의 아이콘을 이 창이 되돌린다. 열려 있는 동안에는 메모 창이 맡는다.
   $effect(() => {
-    const open = detached.length > 0;
+    const open = noteWindows.length > 0;
     if (ready) void setNoteWindowsOpen(open, currentTheme()).catch(() => {});
   });
   let error = $state<string | null>(null);
@@ -201,6 +207,8 @@
   let keptStale = false;
   /** 목록 요청이 겹쳤을 때 가장 마지막 요청의 결과만 반영하기 위한 번호다. */
   let refreshToken = 0;
+  /** 목록에 꼭 넣을 메모다. 넣기 전에 다른 갱신이 그 요청을 밀어내면 나중 갱신이 이어서 챙긴다. */
+  let ensuringId: string | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   const current = $derived(notes.find((note) => note.id === currentId) ?? null);
@@ -232,6 +240,11 @@
       calendarModal,
   );
 
+  // 다른 메모로 옮기면 편집기도 내려가므로 더 남겨 둘 것이 없다.
+  $effect(() => {
+    if (heldId !== null && heldId !== currentId) releaseHeld();
+  });
+
   // 목록에서 사라진 메모는 고른 것에서 뺀다. 화면에 없는 메모가 함께 지워지지 않게 한다.
   $effect(() => {
     const order = notes.map((note) => note.id);
@@ -254,16 +267,49 @@
   }
 
   /**
+   * 열려 있는 독립 창의 메모를 반영한다. 여기에서 편집하던 메모는 저장을 확인한 뒤에 넘긴다.
+   * 확인하지 않고 편집기를 내리면 저장하지 못한 내용과 그 안내가 함께 사라진다.
+   */
+  async function setNoteWindows(ids: string[]): Promise<void> {
+    const id = currentId;
+    const hold = id !== null && noteEditor !== null && heldId !== id && ids.includes(id) && !detached.includes(id);
+    noteWindows = ids;
+    if (heldId !== null && !ids.includes(heldId)) releaseHeld();
+    if (!hold) return;
+    heldId = id;
+    await handOff();
+  }
+
+  /** 남겨 둔 메모의 변경이 모두 저장되었으면 독립 창에 넘긴다. 저장하지 못했으면 편집기를 그대로 두고 알린다. */
+  async function handOff(): Promise<void> {
+    const id = heldId;
+    if (id === null) return;
+    const saved = await flushCurrent();
+    // 기다리는 동안 다른 메모로 옮겼거나 독립 창이 닫혔으면 넘길 것이 없다.
+    if (heldId !== id) return;
+    if (saved) releaseHeld();
+    else error = UNSAVED_HANDOFF_MESSAGE;
+  }
+
+  function releaseHeld(): void {
+    heldId = null;
+    if (error === UNSAVED_HANDOFF_MESSAGE) error = null;
+  }
+
+  /**
    * 목록과 개수를 다시 읽는다.
    *
    * 편집 중인 메모가 더는 현재 보기에 해당하지 않아도 목록에서 바로 빼지 않는다.
    * 마지막 할 일을 완료하는 순간 편집하던 메모가 사라지지 않도록 다른 메모로 옮길 때까지 남겨 둔다.
    *
    * `ensureId`를 주면 그 메모가 읽은 목록에 없을 때 따로 읽어 맨 위에 둔다. 목록은 최근 메모만 읽으므로
-   * 캘린더에서 오래된 메모를 열 때 쓴다.
+   * 캘린더에서 오래된 메모를 열 때와, 제목순에서 맨 뒤에 놓이는 새 메모를 열 때 쓴다.
    */
   async function refresh(keepCurrent: boolean, ensureId?: string): Promise<void> {
     const token = ++refreshToken;
+    if (ensureId !== undefined) ensuringId = ensureId;
+    else if (ensuringId !== currentId) ensuringId = null;
+    const wantedId = ensuringId;
     // 고른 내 색 칸의 색을 지웠으면 필터에서도 뺀다. 그 칸은 필터 메뉴에 보이지 않는다.
     const usable = usableColors(filterColors, slotFilled);
     if (usable.length !== filterColors.length) filterColors = usable;
@@ -275,7 +321,7 @@
     ]);
     folders = nextFolders;
     const extra =
-      ensureId !== undefined && !list.some((note) => note.id === ensureId) ? await getNoteSummary(ensureId).catch(() => null) : null;
+      wantedId !== null && !list.some((note) => note.id === wantedId) ? await getNoteSummary(wantedId).catch(() => null) : null;
     if (
       token !== refreshToken ||
       filter.view !== view ||
@@ -289,6 +335,7 @@
     // 읽은 뒤에 적는다. 읽지 못한 검색어를 적용한 것으로 두면 같은 검색어로 다시 찾지 않는다.
     appliedQuery = filter.query ?? "";
     keptStale = false;
+    ensuringId = null;
     if (extra !== null) {
       list.unshift(extra);
       // 다른 메모로 옮기면 목록을 다시 읽어 원래 순서로 되돌린다.
@@ -318,7 +365,8 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       void (async () => {
-        detached = await listNoteWindows();
+        // 저장을 기다리느라 목록이 늦어지지 않게 한다.
+        void setNoteWindows(await listNoteWindows());
         await refresh(true);
       })().catch(report);
     }, REFRESH_DELAY);
@@ -341,7 +389,7 @@
     loadFailed = false;
     try {
       // 메모 관리 창이 다시 불러와져도 열려 있는 독립 창의 메모를 여기에서 편집하지 않도록 한다.
-      detached = await listNoteWindows();
+      void setNoteWindows(await listNoteWindows());
       // 읽지 못하면 최근 수정순으로 본다.
       noteOrder = parseNoteOrder(await getSetting(NOTE_ORDER_KEY).catch(() => null));
       await refresh(false);
@@ -485,6 +533,8 @@
     clearTimeout(searchTimer);
     if (query.trim() === appliedQuery) return;
     searchTimer = setTimeout(() => {
+      // 메모를 여는 중이면 끝난 뒤에 다시 본다. 그때 이미 반영된 검색어이면 읽지 않아 방금 연 메모가 바뀌지 않는다.
+      if (busy || query.trim() === appliedQuery) return scheduleSearch();
       void (async () => {
         if (!(await flushCurrent())) {
           error = UNSAVED_MESSAGE;
@@ -528,7 +578,7 @@
       query = "";
       filterColors = [];
       currentId = note.id;
-      await refresh(false);
+      await refresh(false, note.id);
     });
     if (created) await showHelpOnFirstRun();
   }
@@ -751,7 +801,7 @@
     // 독립 창이 최신 내용을 읽도록 저장을 마친 뒤에 연다.
     await afterFlush(async () => {
       await openNoteWindow(id);
-      if (!detached.includes(id)) detached = [...detached, id];
+      if (!noteWindows.includes(id)) await setNoteWindows([...noteWindows, id]);
     });
   }
 
@@ -910,14 +960,14 @@
 
     keep(
       listen<string>("note-window-closed", (event) => {
-        detached = detached.filter((id) => id !== event.payload);
+        void setNoteWindows(noteWindows.filter((id) => id !== event.payload));
         scheduleRefresh();
       }),
     );
-    // 메모 창이 열리면 그 메모를 여기에서 편집하지 않도록 바로 막는다.
+    // 메모 창이 열리면 그 메모를 여기에서 편집하지 않도록 막는다. 저장하지 못한 변경이 있으면 저장된 뒤에 막는다.
     keep(
       listen<string>("note-window-opened", (event) => {
-        if (!detached.includes(event.payload)) detached = [...detached, event.payload];
+        if (!noteWindows.includes(event.payload)) void setNoteWindows([...noteWindows, event.payload]);
         scheduleRefresh();
       }),
     );
@@ -1177,8 +1227,14 @@
                   noteId={current.id}
                   fontFamily={currentFont}
                   autofocus={!keepListFocus && !searching()}
-                  onloaded={(note) => (noteFont = { id: note.id, font: note.fontFamily ?? null })}
-                  onsaved={scheduleRefresh}
+                  onloaded={(note) => {
+                    noteFont = { id: note.id, font: note.fontFamily ?? null };
+                    void handOff();
+                  }}
+                  onsaved={() => {
+                    scheduleRefresh();
+                    void handOff();
+                  }}
                   onabandon={() => void abandonCurrent()}
                 />
               </div>
