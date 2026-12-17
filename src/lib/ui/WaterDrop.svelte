@@ -51,6 +51,7 @@
     type Outliner,
   } from "../motion/fluidDrop";
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { onThemeChange } from "../theme/store";
   import { enterDrop, leaveDrop } from "./dropTurn.svelte";
 
   let {
@@ -75,7 +76,9 @@
   let stack = $state<HTMLElement | null>(null);
   let canvas = $state<HTMLCanvasElement | null>(null);
   let falling = $state(false);
-  let held = $state(false);
+  /** 마우스가 올라와 있는지와 포커스가 안에 있는지다. 둘 중 하나라도 있으면 시간을 세지 않는다. */
+  let hovered = false;
+  let focused = false;
   /** 창 기준으로 놓일 때의 자리다. */
   let frameBox = $state<{ left: number; width: number; bottom: number } | null>(null);
 
@@ -168,7 +171,8 @@
   function sink(): void {
     clearTimeout(timer);
     current = null;
-    held = false;
+    hovered = false;
+    focused = false;
     if (!water || prefersReducedMotion()) {
       stop();
       items = [];
@@ -187,6 +191,10 @@
     const cleaner = setTimeout(() => {
       swapTimers.delete(cleaner);
       items = items.filter((item) => !item.leaving || item.key > leaving);
+      // 포커스가 있던 단추가 문구와 함께 없어지면 focusout이 오지 않는다. 시간이 멈춘 채 남지 않게 직접 푼다.
+      void tick().then(() => {
+        if (focused && !stack?.contains(document.activeElement)) hold("focus", false);
+      });
     }, 180);
     swapTimers.add(cleaner);
   }
@@ -194,7 +202,7 @@
   function restartTimer(): void {
     clearTimeout(timer);
     const note = current;
-    if (!note || note.duration === null || held) return;
+    if (!note || note.duration === null || hovered || focused) return;
     timer = setTimeout(() => {
       // 같은 알림이 단추 상태만 바뀌어 다시 들어와도 시간은 이어지므로, 객체가 아니라 id로 비교한다.
       const now = current;
@@ -205,10 +213,13 @@
   }
 
   /** 마우스나 포커스가 안에 있는 동안에는 시간을 멈춘다. 읽거나 누르려는 동안 사라지지 않게 한다. */
-  function hold(next: boolean): void {
-    if (held === next) return;
-    held = next;
-    if (next) clearTimeout(timer);
+  function hold(by: "pointer" | "focus", next: boolean): void {
+    const before = hovered || focused;
+    if (by === "pointer") hovered = next;
+    else focused = next;
+    const now = hovered || focused;
+    if (now === before) return;
+    if (now) clearTimeout(timer);
     else restartTimer();
   }
 
@@ -218,12 +229,23 @@
     return label?.offsetWidth ?? 0;
   }
 
+  /** 그림판의 색은 토큰으로 정한 글자색, 테두리색, 바깥선의 색에서 읽는다. */
+  function colorsOf(node: HTMLCanvasElement): { fill: string; line: string; shade: string } {
+    const { color, borderTopColor, outlineColor } = getComputedStyle(node);
+    return { fill: color, line: borderTopColor, shade: outlineColor };
+  }
+
+  // 떠 있는 동안 테마가 바뀌면 물의 색도 바꾼다. 멈춘 물은 다시 그리지 않으므로 직접 그린다.
+  const stopTheme = onThemeChange(() => {
+    if (!water || !canvas) return;
+    Object.assign(water, colorsOf(canvas));
+    draw();
+  });
+
   function start(): void {
     const pen = canvas?.getContext("2d");
     const width = labelWidth();
     if (!canvas || !pen || width === 0) return;
-    // 그림판의 색은 토큰으로 정한 글자색, 테두리색, 바깥선의 색에서 읽는다.
-    const { color, borderTopColor, outlineColor } = getComputedStyle(canvas);
     water = {
       fluid: createFluid(width),
       outliner: createOutliner(width),
@@ -231,9 +253,7 @@
       width,
       room: 0,
       dpr: 0,
-      fill: color,
-      line: borderTopColor,
-      shade: outlineColor,
+      ...colorsOf(canvas),
       ready: false,
     };
     size(width);
@@ -356,6 +376,7 @@
   }
 
   onDestroy(() => {
+    stopTheme();
     clearTimeout(timer);
     for (const cleaner of swapTimers) clearTimeout(cleaner);
     swapTimers.clear();
@@ -384,10 +405,10 @@
         class="stack"
         class:falling
         bind:this={stack}
-        onpointerenter={() => hold(true)}
-        onpointerleave={() => hold(false)}
-        onfocusin={() => hold(true)}
-        onfocusout={() => hold(false)}
+        onpointerenter={() => hold("pointer", true)}
+        onpointerleave={() => hold("pointer", false)}
+        onfocusin={() => hold("focus", true)}
+        onfocusout={() => hold("focus", false)}
       >
         {#each items as item (item.key)}
           {@const note = item.note}

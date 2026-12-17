@@ -25,11 +25,16 @@ export function claimUpdateNotice(): Promise<Update | null> {
   return invoke<Update | null>("claim_update_notice");
 }
 
+/** 이 창의 알림이 끝났다. 다 보이기 전에 가려졌으면 `seen`을 거짓으로 넘겨 차례를 돌려놓는다. */
+export function finishUpdateNotice(seen: boolean): Promise<void> {
+  return invoke<void>("finish_update_notice", { seen });
+}
+
 export function snoozeUpdate(): Promise<void> {
   return invoke<void>("snooze_update");
 }
 
-/** 새 버전을 받는 곳을 연다. */
+/** 새 버전을 받는 곳을 연다. 열었으면 같은 버전을 며칠 동안 다시 알리지 않는다. */
 export function openUpdate(): Promise<void> {
   return invoke<void>("open_update");
 }

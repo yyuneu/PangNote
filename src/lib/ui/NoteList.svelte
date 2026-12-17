@@ -212,6 +212,15 @@
   }
 
   /** 고른 메모를 지운다. 목록 아래 물방울의 삭제 단추가 부른다. */
+  let toggle = $state<HTMLButtonElement | null>(null);
+
+  /**
+   * 목록 밖의 물방울 단추를 누른 뒤 포커스를 목록으로 되돌린다. 안 되돌리면 이어서 누른 Delete와 Esc가 목록에 닿지 않는다.
+   */
+  export function focusToggle(): void {
+    toggle?.focus({ preventScroll: true });
+  }
+
   export function removeSelected(): void {
     remove([...selectedIds]);
   }
@@ -380,6 +389,7 @@
         <button
           type="button"
           class="text-button"
+          bind:this={toggle}
           class:active={selecting}
           aria-pressed={selecting}
           title={selecting ? "고르기 끝내기 (Esc)" : "여러 메모 고르기"}

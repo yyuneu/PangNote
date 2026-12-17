@@ -106,6 +106,7 @@ macro_rules! app_commands {
             commands::update::available_update,
             commands::update::check_update,
             commands::update::claim_update_notice,
+            commands::update::finish_update_notice,
             commands::update::snooze_update,
             commands::update::open_update,
             commands::calendar::list_calendar,
@@ -267,6 +268,7 @@ pub fn run() {
         } => {
             taskbar::forget_icon(app_handle, &label);
             app_handle.state::<commands::RolledNotes>().forget(&label);
+            app_handle.state::<update::Updates>().finish(&label, false);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
             }
