@@ -3,7 +3,7 @@
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::storage::StorageError;
-use crate::update::{self, Update, Updates};
+use crate::update::{self, Notice, Settled, Update, Updates};
 
 /// 이미 찾은 새 버전이다. 인터넷에 묻지 않는다.
 #[tauri::command]
@@ -26,7 +26,7 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, StorageError
 
 /// 이 창이 새 버전을 알릴 차례인지 묻는다. 차례가 아니면 `null`이다.
 #[tauri::command]
-pub async fn claim_update_notice(app: AppHandle, window: WebviewWindow) -> Option<Update> {
+pub async fn claim_update_notice(app: AppHandle, window: WebviewWindow) -> Option<Notice> {
     update::claim(&app, window.label())
 }
 
@@ -39,6 +39,28 @@ pub fn finish_update_notice(window: WebviewWindow, updates: State<'_, Updates>, 
 #[tauri::command]
 pub async fn snooze_update(app: AppHandle) -> Result<(), StorageError> {
     update::snooze(&app).await
+}
+
+/// 받거나 설치하는 중이면 진행률이다.
+#[tauri::command]
+pub fn update_progress(updates: State<'_, Updates>) -> Option<u8> {
+    updates.progress()
+}
+
+/// 앱을 닫아도 되는지 이 창이 답한다.
+#[tauri::command]
+pub fn update_settled(window: WebviewWindow, updates: State<'_, Updates>, reply: Settled) {
+    updates.settled(window.label(), reply);
+}
+
+/// 새 버전을 받아 설치하고 앱을 다시 연다. 설치를 시작하면 앱이 끝나므로 돌아오지 않는다.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, window: WebviewWindow) -> Result<(), StorageError> {
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || update::install(&app, &label))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
 }
 
 /// 새 버전을 받는 곳을 연다.

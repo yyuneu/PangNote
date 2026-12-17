@@ -97,6 +97,7 @@
   import Segmented from "../ui/Segmented.svelte";
   import WaterDrop from "../ui/WaterDrop.svelte";
   import Toggle from "../ui/Toggle.svelte";
+  import type { Settled } from "../ipc/update";
   import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
@@ -347,6 +348,11 @@
     if (calcJson !== savedCalc) await persistCalc(calcJson);
     const appearanceJson = serializeSenecaAppearance(appearance);
     if (appearanceJson !== savedAppearance) await persistAppearance(appearanceJson);
+  }
+
+  async function settleForUpdate(): Promise<Settled> {
+    await flush();
+    return !ready || serializeState(calc) === savedCalc ? "ready" : "unsaved";
   }
 
   /** 저장소를 부르는 동작이다. 실패하면 창 위쪽이나 떠 있는 판에 까닭을 보이고 `false`를 돌려준다. */
@@ -1094,7 +1100,7 @@
   {/if}
 
   <WaterDrop bind:this={drop} place="window" />
-  <UpdateNotice away={sheet !== null || confirm !== null || helpOpen} />
+  <UpdateNotice away={sheet !== null || confirm !== null || helpOpen} settle={settleForUpdate} />
 
   {#if confirm}
     {@const pending = confirm}

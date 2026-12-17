@@ -48,9 +48,13 @@
 !macroend
 
 ; 바로가기 하나를 만든다. 이미 있으면 덮어써서 처음 상태로 돌린다.
+; 앱 안에서 업데이트하는 중(/UPDATE)이면 사용자가 지운 바로가기를 되살리지 않는다.
 !macro PANGNOTE_CREATE_WIDGET_LINK dir name kind args
-  CreateShortcut "${dir}\${name}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "${args}" "$INSTDIR\icons\widget-${kind}.ico" 0
-  !insertmacro PANGNOTE_SET_LINK_APP_ID "${dir}\${name}.lnk" "${BUNDLEID}.${kind}"
+  ${If} $UpdateMode <> 1
+  ${OrIf} ${FileExists} "${dir}\${name}.lnk"
+    CreateShortcut "${dir}\${name}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "${args}" "$INSTDIR\icons\widget-${kind}.ico" 0
+    !insertmacro PANGNOTE_SET_LINK_APP_ID "${dir}\${name}.lnk" "${BUNDLEID}.${kind}"
+  ${EndIf}
 !macroend
 
 ; 바로가기 하나를 지운다. 고정해 둔 것도 함께 푼다.

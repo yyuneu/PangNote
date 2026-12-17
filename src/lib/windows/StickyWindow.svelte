@@ -396,7 +396,7 @@
     rolled={editorSize && { ...editorSize, hidden: rolled !== null }}
     {strip}
   />
-  <UpdateNotice away={rolled !== null || helpOpen} />
+  <UpdateNotice away={rolled !== null || helpOpen} settle={async () => ((await noteEditor?.flush()) === false ? "unsaved" : "ready")} />
 </div>
 
 <!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->

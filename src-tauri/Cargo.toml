@@ -1,6 +1,6 @@
 [package]
 name = "pangnote"
-version = "0.4.0"
+version = "0.4.1"
 description = "Windows용 로컬 메모 및 할 일 관리 데스크톱 앱"
 edition = "2024"
 license = "MIT"
@@ -32,4 +32,6 @@ tempfile = "=3.27.0"
 [target."cfg(windows)".dependencies]
 windows-registry = "=0.6.1"
 # Tauri가 이미 쓰는 버전과 같다. 파일 선택 창과 파일 열기, 설치된 글꼴 목록, 바로가기 아이콘, 창 크기 애니메이션의 프레임 맞추기에 쓴다.
-windows = { version = "=0.62.2", features = ["ApplicationModel_Activation", "Foundation", "Foundation_Collections", "Services_Store", "Win32_Foundation", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Networking_WinHttp", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["ApplicationModel_Activation", "Foundation", "Foundation_Collections", "Services_Store", "Win32_Foundation", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Networking_WinHttp", "Win32_Security_Cryptography", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Recovery", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
+# 스토어의 다운로드 진행률을 받는다. windows 크레이트가 이미 쓰는 버전과 같다.
+windows-future = "=0.3.2"

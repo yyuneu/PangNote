@@ -33,6 +33,10 @@ impl Quitting {
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
+
+    pub fn set(&self, quitting: bool) {
+        self.0.store(quitting, Ordering::SeqCst);
+    }
 }
 
 /// 알림 영역의 메뉴를 만든다. 새 버전이 있으면 맨 위에 업데이트 항목을 둔다.
@@ -114,11 +118,9 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         }
         MENU_UPDATE => {
             let app = app.clone();
-            std::thread::spawn(move || {
-                let _ = crate::update::open(&app);
-            });
+            std::thread::spawn(move || crate::update::request(&app));
         }
-        MENU_QUIT => quit(app),
+        MENU_QUIT => quit(app, QUIT_GRACE),
         _ => {}
     }
 }
@@ -133,8 +135,9 @@ fn open_new_note(app: &AppHandle) {
 
 /// 모든 창에 닫기를 요청한다. 각 창은 닫기 전에 남은 변경을 저장하고, 저장하지 못하면 닫지 않고 알린다.
 /// 마지막 창이 닫히면 앱이 끝나며 저장소가 대기 중인 저장을 마친다.
-fn quit(app: &AppHandle) {
-    app.state::<Quitting>().0.store(true, Ordering::SeqCst);
+/// `grace`는 창이 닫히기를 기다리는 시간이다. 그동안 닫히는 창은 다음 실행에 다시 연다.
+pub fn quit(app: &AppHandle, grace: Duration) {
+    app.state::<Quitting>().set(true);
     let windows: Vec<_> = app.webview_windows().into_values().collect();
     if windows.is_empty() {
         app.exit(0);
@@ -149,7 +152,7 @@ fn quit(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("pangnote-quit".into())
         .spawn(move || {
-            std::thread::sleep(QUIT_GRACE);
-            app.state::<Quitting>().0.store(false, Ordering::SeqCst);
+            std::thread::sleep(grace);
+            app.state::<Quitting>().set(false);
         });
 }

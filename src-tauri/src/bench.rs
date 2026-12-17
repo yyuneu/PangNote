@@ -10,7 +10,8 @@
 //! - `PANGNOTE_BENCH_WINDOWS`: 열어 둘 독립 메모 창의 개수
 //! - `PANGNOTE_BENCH_CYCLES`: 값이 있으면 창을 열고 닫는 과정을 그 횟수만큼 반복한다
 //! - `PANGNOTE_BENCH_UPDATE`: 새 버전으로 알릴 버전. `store`이면 스토어판처럼 버전 없이 알린다.
-//!   `real`이면 배포용 빌드처럼 실제로 확인한다
+//!   `real`이면 배포용 빌드처럼 실제로 확인한다. `real:0.0.1`이면 지금 버전을 그 버전으로 보고 확인한다
+//! - `PANGNOTE_BENCH_INSTALLER`: 앱 안에서 업데이트할 때 받은 설치 파일 대신 실행할 프로그램. 없으면 설치하지 않는다
 //! - `PANGNOTE_BENCH_BROWSER_ARGS`: WebView에 덧붙일 브라우저 인자. 인자별 메모리 사용량을 비교할 때 쓴다
 
 use std::io::Write;
@@ -31,6 +32,7 @@ const PICKER_ENV: &str = "PANGNOTE_BENCH_PICKER";
 const WINDOWS_ENV: &str = "PANGNOTE_BENCH_WINDOWS";
 const CYCLES_ENV: &str = "PANGNOTE_BENCH_CYCLES";
 pub const UPDATE_ENV: &str = "PANGNOTE_BENCH_UPDATE";
+const INSTALLER_ENV: &str = "PANGNOTE_BENCH_INSTALLER";
 pub const BROWSER_ARGS_ENV: &str = "PANGNOTE_BENCH_BROWSER_ARGS";
 
 /// 날짜 선택기를 측정하기 전에 기다리는 기본 시간이다. 단위는 밀리초다. 편집기와 다른 창이 자리 잡은 뒤다.
@@ -44,7 +46,23 @@ const MEASURE_PAUSE: Duration = Duration::from_secs(6);
 
 /// 새 버전을 배포용 빌드처럼 실제로 확인하는지 여부다.
 pub fn real_update_check() -> bool {
-    std::env::var(UPDATE_ENV).is_ok_and(|value| value == "real")
+    std::env::var(UPDATE_ENV).is_ok_and(|value| value.split(':').next() == Some("real"))
+}
+
+/// 새 버전을 확인할 때 지금 버전으로 볼 버전이다.
+pub fn pretend_version() -> Option<String> {
+    Some(
+        std::env::var(UPDATE_ENV)
+            .ok()?
+            .split_once(':')?
+            .1
+            .to_owned(),
+    )
+}
+
+/// 받은 설치 파일 대신 실행할 프로그램이다.
+pub fn installer() -> Option<std::ffi::OsString> {
+    std::env::var_os(INSTALLER_ENV)
 }
 
 /// 측정 동작을 지정하는 환경 변수가 하나라도 설정되어 있는지 확인한다.
