@@ -449,6 +449,7 @@ fn info(path: &Path) -> Result<BackupInfo, StorageError> {
 }
 
 /// 백업 파일을 모두 다른 폴더로 복사한다. 같은 이름의 파일이 이미 있으면 건너뛴다.
+/// 읽지 못하는 백업 하나 때문에 메모를 옮기지 못하는 일이 없도록 복사하지 못한 파일도 건너뛴다. 원본은 그대로 있다.
 pub(super) fn copy_all(from: &Path, to: &Path) -> Result<(), StorageError> {
     let backups = list(from)?;
     if backups.is_empty() {
@@ -458,7 +459,7 @@ pub(super) fn copy_all(from: &Path, to: &Path) -> Result<(), StorageError> {
     for backup in backups {
         let target = to.join(&backup.file_name);
         if !target.try_exists()? {
-            copy_file(&from.join(&backup.file_name), &target)?;
+            let _ = copy_file(&from.join(&backup.file_name), &target);
         }
     }
     Ok(())

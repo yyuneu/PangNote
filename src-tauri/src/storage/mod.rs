@@ -35,7 +35,7 @@ pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
-pub use location::resolve as resolve_data_dir;
+pub use location::{needs_move, resolve as resolve_data_dir};
 pub use notes::{
     CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
     NoteOrder, NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,

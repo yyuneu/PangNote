@@ -8,11 +8,13 @@
 //! - 없으면 설치 파일판은 원래 폴더를 그대로 쓴다. 스토어판을 쓰지 않는 사람의 파일은 옮기지 않는다.
 //! - 없으면 스토어판은 원래 폴더의 DB와 백업을 공용 폴더로 복사한다. 원본은 지우지 않는다.
 //!
-//! 앱은 하나만 실행되므로(single instance) 복사하는 동안 다른 판이 DB에 쓰지 않는다.
+//! 앱은 하나만 실행되지만(single instance) 관리자 권한으로 실행한 앱은 알아보지 못하므로, 복사하는 동안 다른
+//! 프로세스가 원본을 열고 있지 않은지 파일로도 확인한다.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rusqlite::Connection;
 
@@ -39,10 +41,14 @@ pub fn resolve(
     }
     if original.join(db_name).try_exists()? {
         copy_into(shared, original, db_name)?;
-        // 표시하지 못해도 옮긴 내용은 온전하다. 이전 버전이 원본을 계속 열 수 있을 뿐이다.
-        let _ = mark_moved(&original.join(db_name));
     }
     Ok(shared.to_path_buf())
+}
+
+/// 스토어판을 처음 실행해 원래 폴더의 내용을 옮겨야 하는지 여부다.
+pub fn needs_move(shared: &Path, original: &Path, db_name: &str) -> bool {
+    matches!(shared.join(db_name).try_exists(), Ok(false))
+        && matches!(original.join(db_name).try_exists(), Ok(true))
 }
 
 /// 백업을 먼저, DB를 마지막에 놓는다. 중간에 끊기면 DB가 없으므로 다음 실행에서 처음부터 다시 한다.
@@ -58,12 +64,14 @@ fn copy_into(shared: &Path, original: &Path, db_name: &str) -> Result<(), Storag
     remove_if_exists(&staged)?;
     remove_if_exists(&with_suffix(&staged, "-wal"))?;
     remove_if_exists(&with_suffix(&staged, "-shm"))?;
-    fs::copy(&source, &staged)?;
+    let guard = lock_source(&source)?;
+    copy_contents(&source, &staged)?;
     // 앱이 갑자기 꺼졌으면 마지막 내용이 아직 `-wal`에만 있다.
     let wal = with_suffix(&source, "-wal");
     if wal.try_exists()? {
-        fs::copy(&wal, with_suffix(&staged, "-wal"))?;
+        copy_contents(&wal, &with_suffix(&staged, "-wal"))?;
     }
+    drop(guard);
 
     {
         let conn = Connection::open(&staged)?;
@@ -86,12 +94,49 @@ fn copy_into(shared: &Path, original: &Path, db_name: &str) -> Result<(), Storag
             fs::rename(&stale, with_suffix(&stale, ".old"))?;
         }
     }
+    // 표시를 먼저 한다. 나중에 하면 그사이 끊겼을 때 이전 버전이 원본을 계속 열어 메모가 두 곳으로 나뉜다.
+    // 표시만 하고 끊겼으면 공용 폴더에 DB가 없으므로 다음 실행에서 다시 복사한다.
+    mark_moved(&source)?;
     fs::rename(&staged, shared.join(db_name))?;
     Ok(())
 }
 
-/// 원본에 옮겼다는 표시를 한다. 공용 폴더를 모르는 이전 버전(v0.3.0)은 이 DB를 새 버전의 것으로 보고 열지 않으며
-/// 업데이트를 안내한다. 이전 버전에 적은 메모가 공용 폴더에 없는 일을 막는다. 메모 내용은 바꾸지 않는다.
+/// 복사하는 동안 다른 프로세스가 원본에 쓰지 못하게 잡아 둔다. 누가 열고 있으면 오류를 돌려준다.
+#[cfg(windows)]
+fn lock_source(path: &Path) -> Result<File, StorageError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 1;
+    /// 방금 끝난 앱이나 백신이 파일을 놓기를 기다리는 횟수다.
+    const TRIES: u32 = 30;
+    let mut tries = 0;
+    loop {
+        match File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+        {
+            Ok(file) => return Ok(file),
+            Err(_) if tries < TRIES => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => {
+                return Err(StorageError::Other(
+                    "다른 pangnote가 메모를 쓰고 있어 옮기지 못했어요. 알림 영역에서 pangnote를 종료한 뒤 다시 실행해 주세요."
+                        .into(),
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn lock_source(path: &Path) -> Result<File, StorageError> {
+    Ok(File::open(path)?)
+}
+
+/// 원본에 옮겼다는 표시를 해 공용 폴더를 모르는 이전 버전이 열지 못하게 한다(`db::set_moved`).
 fn mark_moved(path: &Path) -> Result<(), StorageError> {
     let conn = db::open_write_connection(path)?;
     db::set_moved(&conn, true)
@@ -113,8 +158,15 @@ fn remove_if_exists(path: &Path) -> Result<(), StorageError> {
 /// 파일을 임시 이름으로 복사한 뒤 이름을 바꾼다. 끊긴 복사본이 온전한 파일로 보이지 않게 한다.
 pub(super) fn copy_file(from: &Path, to: &Path) -> Result<(), StorageError> {
     let temp = with_suffix(to, ".tmp");
-    fs::copy(from, &temp)?;
-    File::options().write(true).open(&temp)?.sync_all()?;
+    copy_contents(from, &temp)?;
     fs::rename(&temp, to)?;
+    Ok(())
+}
+
+/// 내용만 복사한다. 읽기 전용 속성까지 옮기면 복사본을 고치거나 다시 만들 수 없다.
+fn copy_contents(from: &Path, to: &Path) -> Result<(), StorageError> {
+    let mut target = File::create(to)?;
+    std::io::copy(&mut File::open(from)?, &mut target)?;
+    target.sync_all()?;
     Ok(())
 }
