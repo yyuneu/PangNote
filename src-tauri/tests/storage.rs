@@ -1124,6 +1124,32 @@ fn 오래_지나_고치면_고치기_전의_내용을_버전으로_남긴다() {
 }
 
 #[test]
+fn 미래_시각의_버전이_있어도_버전을_계속_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "첫 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
+    // 시계가 1년 앞서 있던 때에 남긴 버전으로 바꾼다
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE note_versions SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 years')",
+            [],
+        )
+        .unwrap();
+
+    let r3 = save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].preview, "두 번째 내용");
+    // 그다음부터는 다시 정해진 간격으로 남긴다
+    save_text(&storage, &note.id, r3, "제목", "네 번째 내용");
+    assert_eq!(storage.list_note_versions(&note.id).unwrap().len(), 2);
+    storage.shutdown();
+}
+
+#[test]
 fn 버전으로_되돌리면_지금_내용을_버전으로_남긴다() {
     let (_dir, path) = temp_db();
     let storage = Storage::open(&path).unwrap();
