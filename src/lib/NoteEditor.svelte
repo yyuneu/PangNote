@@ -25,7 +25,7 @@
 
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
-  import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
@@ -50,6 +50,7 @@
   import { prefersReducedMotion } from "./motion/prefersReducedMotion";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
+  import CopyDrop from "./ui/CopyDrop.svelte";
   import DatePicker from "./ui/DatePicker.svelte";
   import { warmDatePicker } from "./ui/warmDatePicker";
   import FindBar from "./ui/FindBar.svelte";
@@ -174,8 +175,8 @@
   /** 클릭 복사를 오른쪽 클릭해 연 메뉴다. */
   let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
   let copyMenuOpen = $state(false);
-  /** 글자를 복사했다고 잠깐 알리는 표시다. `anchor`는 누른 클릭 복사의 화면 위치다. */
-  let copyTip = $state<{ anchor: DOMRect } | null>(null);
+  /** 복사했다고 메모 아래에 잠깐 떠오르는 방울이다. */
+  let copyDrop = $state<CopyDrop | null>(null);
   /** 찾기 줄이 열려 있는지 여부다. */
   let finding = $state(false);
   let findQuery = $state("");
@@ -184,7 +185,6 @@
   let findTimer: ReturnType<typeof setTimeout> | undefined;
   /** 찾기를 닫은 뒤 표시가 옅어지는 시간이다. 이 시간이 지나면 표시를 없앤다. */
   const FIND_FADE = 220;
-  let copyTipTimer: ReturnType<typeof setTimeout> | undefined;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
   /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
@@ -304,7 +304,7 @@
     chipMenuOpen = false;
     copyMenuOpen = false;
     hideWebTip();
-    hideCopyTip();
+    copyDrop?.hide();
     closeFind();
     return noteLabel({ title, preview: title.trim() === "" ? editor.getText({ blockSeparator: "\n" }).trimStart() : "" });
   }
@@ -526,6 +526,7 @@
 
   function showNotice(text: string, danger = false): void {
     clearTimeout(noticeTimer);
+    copyDrop?.hide();
     notice = { id: (notice?.id ?? 0) + 1, text, danger };
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   }
@@ -570,15 +571,6 @@
     webTipTimer = setTimeout(() => {
       if (link.isConnected) webTip = { url: href, anchor: link.getBoundingClientRect() };
     }, WEB_TIP_DELAY);
-  }
-
-  /** 복사 표시를 누른 글자의 위에 놓는다. 위에 자리가 없으면 아래에 놓는다. */
-  function placeCopyTip(node: HTMLElement, anchor: DOMRect): void {
-    const base = noteElement.getBoundingClientRect();
-    const center = anchor.left + anchor.width / 2 - base.left;
-    const above = anchor.top - base.top - node.offsetHeight - 5;
-    node.style.left = `${Math.max(6, Math.min(center - node.offsetWidth / 2, base.width - node.offsetWidth - 6))}px`;
-    node.style.top = `${above >= 2 ? above : anchor.bottom - base.top + 5}px`;
   }
 
   /** 말풍선을 링크 아래 가운데에 놓는다. 아래에 자리가 없으면 위에 놓고, 메모 밖으로 나가지 않게 한다. */
@@ -762,31 +754,25 @@
     copyMenuOpen = true;
   }
 
-  /** 클릭 복사의 글자를 복사하고 그 자리에 잠깐 알린다. */
-  async function copyText(text: string, chip: HTMLElement): Promise<boolean> {
+  /** 글자를 복사하고 메모 아래에 방울로 알린다. 같은 자리에 떠 있던 안내는 치운다. */
+  async function copyText(text: string, done?: string): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
       showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
       return false;
     }
-    if (!chip.isConnected) return true;
-    clearTimeout(copyTipTimer);
-    copyTip = { anchor: chip.getBoundingClientRect() };
-    copyTipTimer = setTimeout(hideCopyTip, COPIED_MILLISECONDS);
+    clearTimeout(noticeTimer);
+    notice = null;
+    copyDrop?.show(done);
     return true;
   }
 
-  function hideCopyTip(): void {
-    clearTimeout(copyTipTimer);
-    copyTip = null;
-  }
-
-  /** 고른 글자를 클릭 복사로 바꾸거나 글자로 되돌린다. */
+  /** 고른 글자나 커서가 놓인 낱말을 클릭 복사로 바꾸거나 글자로 되돌린다. */
   function toggleCopy(): void {
     if (!editor) return;
     const issue = toggleCopyChip(editor);
-    if (issue === "empty") showNotice("누르면 복사되게 할 글자를 먼저 골라 주세요.");
+    if (issue === "empty") showNotice("복사할 글자에 커서를 두거나 글자를 골라 주세요.");
     else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
     else if (issue === "long") showNotice(`클릭 복사는 ${COPY_TEXT_LIMIT}자까지 만들 수 있어요.`, true);
     editor.commands.focus();
@@ -804,24 +790,6 @@
     const tr = change === "restore" ? restoreText(editor.state, [pos]) : editor.state.tr.delete(pos, pos + node.nodeSize);
     editor.view.dispatch(tr);
     editor.commands.focus();
-  }
-
-  async function copyFromMenu(text: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      showNotice("글자를 복사했어요.");
-    } catch {
-      showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
-    }
-  }
-
-  async function copyLinkPath(path: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(path);
-      showNotice("경로를 복사했어요.");
-    } catch {
-      showNotice("경로를 복사하지 못했어요.", true);
-    }
   }
 
   function editChip(): void {
@@ -926,7 +894,7 @@
         onMenu: openChipMenu,
         onPick: startLink,
       },
-      copyChip: { onCopy: copyText, onMenu: openCopyMenu },
+      copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
       webLink: {
         onOpen: (href) => void openWeb(href),
         onHover: hoverWebLink,
@@ -1072,7 +1040,6 @@
       unmounted = true;
       clearTimeout(midnightTimer);
       clearTimeout(webTipTimer);
-      clearTimeout(copyTipTimer);
       clearTimeout(findTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
@@ -1212,10 +1179,7 @@
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
-    onscroll={() => {
-      hideWebTip();
-      hideCopyTip();
-    }}
+    onscroll={hideWebTip}
     onkeydowncapture={onBodyKeydown}
   ></div>
 
@@ -1247,26 +1211,13 @@
     {/key}
   {/if}
 
-  {#if copyTip}
-    {#key copyTip}
-      <div
-        class="copy-tip"
-        role="status"
-        use:placeCopyTip={copyTip.anchor}
-        in:popIn|global={{ y: 6, scale: 0.8, duration: 320 }}
-        out:popOut|global={{ y: -4, scale: 0.94, duration: 180 }}
-      >
-        <Check size={13} strokeWidth={3} />
-        복사됨
-      </div>
-    {/key}
-  {/if}
+  <CopyDrop bind:this={copyDrop} />
 
   {#if copyMenu}
     {@const target = copyMenu}
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
       <PopoverMenu bind:open={copyMenuOpen} label="클릭 복사 메뉴">
-        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyFromMenu(target.text)}>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.text)}>
           <Copy size={16} />
           복사
         </button>
@@ -1292,7 +1243,7 @@
           <ExternalLink size={16} />
           열기
         </button>
-        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyLinkPath(target.attrs.path)}>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.attrs.path, "경로 복사됨")}>
           <FolderIcon size={16} />
           경로 복사
         </button>
@@ -1903,6 +1854,10 @@
     bottom: 56px;
   }
 
+  .note.sticky {
+    --drop-bottom: 71px;
+  }
+
   /* 끌어온 파일이 놓일 자리다. 줄 사이에서는 눕고 글 옆에서는 선다. 포인터를 따라 모양을 바꾸며 미끄러진다. */
   .drop-line {
     position: absolute;
@@ -1983,31 +1938,6 @@
 
   .web-tip-hint {
     opacity: 0.72;
-  }
-
-  /* 복사했다는 표시다. 시안의 "복사됨" 알약이다. */
-  .copy-tip {
-    position: absolute;
-    z-index: 35;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 11px 0 9px;
-    border-radius: 9px;
-    background: var(--pn-surface);
-    box-shadow:
-      var(--pn-shadow-md),
-      inset 0 0 0 1px var(--pn-accent-line);
-    color: var(--pn-text);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .copy-tip > :global(svg) {
-    color: var(--pn-accent);
   }
 
   /* 웹 링크: 밑줄 그은 글자 뒤에 바깥으로 여는 표시를 둔다. 표시와 움직임은 파일 링크와 같다. */
