@@ -194,6 +194,48 @@ describe("클릭 복사", () => {
     expect(inline()).toEqual(["가 나"]);
   });
 
+  describe("지우는 키", () => {
+    const press = (key: string): void => {
+      editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    };
+
+    it("뒤에서 Backspace를 누르면 먼저 글자로 되돌리고 커서를 글자 뒤에 둔다", () => {
+      setup([line(text("값 "), chip("A1!"), text(" 끝"))]);
+      editor.commands.setTextSelection(4);
+      press("Backspace");
+      expect(inline()).toEqual(["값 A1! 끝"]);
+      expect(editor.state.selection.empty).toBe(true);
+      expect(editor.state.selection.from).toBe(6);
+      expect(removedChips(editor.state.tr)).toEqual([]);
+    });
+
+    it("앞에서 Delete를 누르면 먼저 글자로 되돌리고 커서를 글자 앞에 둔다", () => {
+      setup([line(text("값 "), chip("A1"), text(" 끝"))]);
+      editor.commands.setTextSelection(3);
+      press("Delete");
+      expect(inline()).toEqual(["값 A1 끝"]);
+      expect(editor.state.selection.from).toBe(3);
+    });
+
+    it("고른 클릭 복사도 먼저 글자로 되돌린다", () => {
+      setup([line(text("값 "), chip("A1"))]);
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 3)));
+      press("Backspace");
+      expect(inline()).toEqual(["값 A1"]);
+    });
+
+    it("떨어져 있으면 관여하지 않고, 되돌리기 한 번에 알약으로 돌아온다", () => {
+      setup([line(text("값 "), chip("A1"), text(" 끝"))]);
+      editor.commands.setTextSelection(7);
+      press("Backspace");
+      expect(inline()).toEqual(["값 ", "A1", " 끝"]);
+      editor.commands.setTextSelection(4);
+      press("Backspace");
+      editor.commands.undo();
+      expect(inline()).toEqual(["값 ", "A1", " 끝"]);
+    });
+  });
+
   it("지운 것으로 세고, 읽기 전용 미리보기에는 글자로 보인다", () => {
     setup([line(text("가"), chip("A1"))]);
     expect(removedChips(editor.state.tr.delete(2, 3))).toEqual([2]);

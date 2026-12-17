@@ -1,4 +1,4 @@
-import { mergeAttributes, Node, type Editor } from "@tiptap/core";
+import { Extension, mergeAttributes, Node, type Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
@@ -88,8 +88,11 @@ export function copyChipsIn(state: EditorState): number[] {
   return found;
 }
 
-/** `positions`의 클릭 복사를 보통 글자로 되돌리는 변경이다. 글자의 서식은 그대로다. */
-export function restoreText(state: EditorState, positions: number[]): Transaction {
+/**
+ * `positions`의 클릭 복사를 보통 글자로 되돌리는 변경이다. 글자의 서식은 그대로다.
+ * 되돌린 글자를 고르거나(`select`), 커서를 글자의 앞(`start`)이나 뒤(`end`)에 둔다.
+ */
+export function restoreText(state: EditorState, positions: number[], cursor: "select" | "start" | "end" = "select"): Transaction {
   const { tr } = state;
   const ranges: { from: number; to: number }[] = [];
   for (const pos of positions) {
@@ -101,7 +104,9 @@ export function restoreText(state: EditorState, positions: number[]): Transactio
     ranges.push({ from, to: from + text.length });
   }
   if (ranges.length === 0) return tr;
-  tr.setSelection(TextSelection.create(tr.doc, ranges[0].from, ranges[ranges.length - 1].to));
+  const first = ranges[0].from;
+  const last = ranges[ranges.length - 1].to;
+  tr.setSelection(TextSelection.create(tr.doc, cursor === "end" ? last : first, cursor === "start" ? first : last));
   return markRestored(tr, ranges);
 }
 
@@ -156,6 +161,38 @@ export function toggleCopyChip(editor: Editor): CopyChipIssue | null {
   editor.storage.copyChip.inserted = false;
   return null;
 }
+
+/**
+ * 클릭 복사의 옆에서 지우는 키를 누르면 먼저 글자로 되돌린다. 값을 한 번에 잃지 않게 하려는 것이다. 다음부터는 글자를
+ * 하나씩 지운다. 체크박스 문단의 맨 앞에서 Backspace가 체크박스를 먼저 해제하는 것과 같은 규칙이다.
+ */
+export function unwrapBeside(state: EditorState, key: "Backspace" | "Delete"): Transaction | null {
+  const { selection } = state;
+  if (selection instanceof NodeSelection) {
+    return selection.node.type.name === "copyChip" ? restoreText(state, [selection.from], key === "Backspace" ? "end" : "start") : null;
+  }
+  if (!selection.empty) return null;
+  const { $from, from } = selection;
+  if (key === "Backspace") return $from.nodeBefore?.type.name === "copyChip" ? restoreText(state, [from - 1], "end") : null;
+  return $from.nodeAfter?.type.name === "copyChip" ? restoreText(state, [from], "start") : null;
+}
+
+/** 클릭 복사를 지우는 키다. 마감일과 체크박스를 먼저 지우는 처리(1000)보다는 나중에, 기본 키맵보다는 먼저 실행한다. */
+export const CopyChipKeys = Extension.create({
+  name: "copyChipKeys",
+  priority: 500,
+  addKeyboardShortcuts() {
+    const unwrap = (key: "Backspace" | "Delete") => ({ editor }: { editor: Editor }): boolean => {
+      // 한글을 조합하는 중의 키는 조합을 고치는 키다.
+      if (editor.view.composing) return false;
+      const tr = unwrapBeside(editor.state, key);
+      if (tr === null) return false;
+      editor.view.dispatch(tr.scrollIntoView());
+      return true;
+    };
+    return { Backspace: unwrap("Backspace"), Delete: unwrap("Delete") };
+  },
+});
 
 /**
  * 글자가 있던 자리에서 알약이 글자를 감싸며 자란다. 글자의 폭에서 시작하므로 뒤의 글은 밀려난 만큼만 미끄러진다.
