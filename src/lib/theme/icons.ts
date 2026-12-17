@@ -9,7 +9,7 @@
  * 그래서 큰 아이콘을 먼저 바꾸고, 큰 아이콘이 바뀌었으면 작은 아이콘을 같은 그림이어도 다시 넘긴다.
  *
  * 창마다 색의 기준이 다르다. 메모 관리 창은 앱 테마, 메모 창은 메모의 색, 위젯은 위젯에 정한 색(없으면 앱 테마)이다.
- * 설치한 앱의 단추는 바로가기의 아이콘을 쓰므로 바로가기도 같은 기준으로 바꾼다. 메모 관리 창은 닫혀 있을 수 있으므로
+ * 같은 ID의 바로가기가 있는 단추(설치한 앱, 고정한 단추)는 바로가기의 아이콘을 쓰므로 바로가기도 같은 기준으로 바꾼다. 메모 관리 창은 닫혀 있을 수 있으므로
  * 창마다 자기 종류의 바로가기를 맡고, 메모 관리 창은 창이 없는 종류까지 맡는다.
  */
 import { Image } from "@tauri-apps/api/image";
@@ -19,6 +19,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { parseAppearance, WIDGET_KEY } from "../calendar/widgetAppearance";
 import {
   getSetting,
+  isNotePinned,
   setAppShortcutIcon,
   setTaskbarIcon,
   type NoteColor,
@@ -129,6 +130,8 @@ const SHORTCUT_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 /** 바로가기 한 종류에 쓸 그림이다. `layers`가 `null`이면 기본 아이콘을 쓴다. */
 interface ShortcutArt {
   kind: ShortcutKind;
+  /** 작업 표시줄에 고정한 메모의 식별자다. 없으면 시작 메뉴의 바로가기다. */
+  note?: string;
   layers: IconLayer[] | null;
 }
 
@@ -138,7 +141,7 @@ interface ShortcutArt {
  */
 async function applyShortcut(art: ShortcutArt[]): Promise<void> {
   const changed = art
-    .map((item) => ({ ...item, slot: `shortcut:${item.kind}`, key: JSON.stringify(item.layers) }))
+    .map((item) => ({ ...item, slot: item.note ? PINNED_SLOT : `shortcut:${item.kind}`, key: JSON.stringify(item.layers) }))
     .filter((item) => applied.get(item.slot) !== item.key);
   if (changed.length === 0) return;
   const images: Image[] = [];
@@ -155,7 +158,7 @@ async function applyShortcut(art: ShortcutArt[]): Promise<void> {
   };
   try {
     const icons: ShortcutIcon[] = [];
-    for (const item of changed) icons.push({ kind: item.kind, images: await draw(item.layers) });
+    for (const item of changed) icons.push({ kind: item.kind, note: item.note, images: await draw(item.layers) });
     await setAppShortcutIcon(icons);
     for (const item of changed) applied.set(item.slot, item.key);
   } finally {
@@ -183,6 +186,11 @@ let noteWindowsOpen: boolean | null = null;
 let noteShortcutOwner = false;
 /** 새 메모 바로가기의 아이콘을 넘긴 기록의 자리다. */
 const NOTE_SHORTCUT_SLOT = "shortcut:note";
+/** 작업 표시줄에 고정한 이 메모의 아이콘을 넘긴 기록의 자리다. */
+const PINNED_SLOT = "shortcut:pinned";
+/** 메모 창 라벨의 앞부분이다. 뒤에 메모 식별자가 온다. */
+const NOTE_WINDOW_PREFIX = "note-";
+let watchingPin = false;
 /** 마지막으로 그린 테마다. 화면 배율이 바뀌면 이 테마로 다시 그린다. */
 let lastSettings: ThemeSettings | null = null;
 let watchingScale = false;
@@ -205,6 +213,19 @@ function watchScale(): void {
     },
     { once: true },
   );
+}
+
+/**
+ * 메모 창을 쓰는 동안 작업 표시줄에 고정할 수 있고, 고정했다는 알림은 없다. 창으로 돌아올 때마다 아직 맞추지 않은
+ * 바로가기가 있는지 본다. 이미 맞췄으면 색이 바뀔 때까지 확인하지 않는다.
+ */
+function watchPin(): void {
+  if (watchingPin) return;
+  watchingPin = true;
+  window.addEventListener("focus", () => {
+    if (policy?.grouping !== "window" || !policy.note || applied.has(PINNED_SLOT)) return;
+    if (lastSettings) void applyThemeIcons(lastSettings).catch(() => {});
+  });
 }
 
 /** 메모 창이 자기 메모 색을 알린다. 색을 바꾸면 다시 부른다. */
@@ -345,6 +366,14 @@ async function applyNow(settings: ThemeSettings): Promise<void> {
     await applyWindow(noteOwnArt(known, settings, color), small, noteTaskbarArt(known, settings, color), big);
     if (known && owner) {
       await applyShortcut([{ kind: "note", layers: noteShortcutArt(known, settings, color) }]).catch(() => {});
+    }
+    // 창마다 따로 표시할 때 고정한 단추는 그 메모의 것이다. 고정한 단추는 바로가기의 아이콘을 쓰므로 메모 색에 맞춘다.
+    if (known?.note && known.grouping === "window") {
+      watchPin();
+      const note = label.slice(NOTE_WINDOW_PREFIX.length);
+      if (await isNotePinned(note).catch(() => false)) {
+        await applyShortcut([{ kind: "note", note, layers: noteOwnArt(known, settings, color) }]).catch(() => {});
+      }
     }
   }
 }

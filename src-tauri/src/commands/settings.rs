@@ -153,6 +153,8 @@ pub enum ShortcutKind {
 #[derive(serde::Deserialize)]
 pub struct ShortcutIcon {
     kind: ShortcutKind,
+    /// 작업 표시줄에 고정한 메모의 식별자다. `kind`가 `note`일 때만 쓰고, 없으면 새 메모 바로가기다.
+    note: Option<String>,
     images: Option<Vec<tauri::image::JsImage>>,
 }
 
@@ -227,7 +229,16 @@ pub async fn set_app_shortcut_icon(
                     images,
                 ),
                 ShortcutKind::Note => {
-                    widget(taskbar::NOTE_KIND, taskbar::NEW_NOTE_ARG.to_owned(), images)
+                    let arguments = match icon.note {
+                        Some(id) if !taskbar::is_note_id(&id) => {
+                            return Err(StorageError::Other(
+                                "메모 식별자가 올바르지 않아요.".into(),
+                            ));
+                        }
+                        Some(id) => format!("{}{id}", taskbar::NOTE_ARG_PREFIX),
+                        None => taskbar::NEW_NOTE_ARG.to_owned(),
+                    };
+                    widget(taskbar::NOTE_KIND, arguments, images)
                 }
             });
         }
@@ -249,4 +260,17 @@ pub async fn set_app_shortcut_icon(
     .map_err(|error| StorageError::Other(error.to_string()))?
     .map(|_| ())
     .map_err(StorageError::Other)
+}
+
+/// 이 메모를 여는 단추가 작업 표시줄에 고정되어 있는지다. 고정했을 때만 그 바로가기의 아이콘을 그린다.
+#[tauri::command]
+pub async fn note_pinned(id: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(dir), Ok(exe)) = (shortcut::pinned_dir(), std::env::current_exe()) else {
+            return false;
+        };
+        shortcut::has_link(&dir, &exe, &format!("{}{id}", taskbar::NOTE_ARG_PREFIX))
+    })
+    .await
+    .unwrap_or(false)
 }

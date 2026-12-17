@@ -443,7 +443,8 @@
     sheet = null;
   }
 
-  async function copy(text: string, message: string, mark: "spine" | "report" | null = null): Promise<void> {
+  /** 복사했으면 `true`다. */
+  async function copy(text: string, message: string, mark: "spine" | "report" | null = null): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
       notify(message);
@@ -452,8 +453,10 @@
         clearTimeout(copiedTimer);
         copiedTimer = setTimeout(() => (copied = null), 1600);
       }
+      return true;
     } catch {
       notify("복사하지 못했어요.", undefined, undefined, "warn");
+      return false;
     }
   }
 
@@ -978,7 +981,7 @@
         spineMm={result?.spineMm ?? null}
         outcome={computed.cover}
         onchange={setCover}
-        oncopy={(text) => void copy(text, "작업 크기를 복사했어요.")}
+        oncopy={(text) => copy(text, "작업 크기를 복사했어요.")}
       />
     </div>
 

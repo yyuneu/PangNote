@@ -246,7 +246,7 @@
             apply();
           }}
         >
-          <span class="num">{cell.day}</span>
+          <span class="num pn-digits">{cell.day}</span>
           {#if dots}
             <span class="dots" aria-hidden="true">
               {#each dots as dot, index (index)}

@@ -598,6 +598,7 @@
     overflow: hidden;
     border: 1px solid color-mix(in srgb, var(--pn-surface) 50%, var(--pn-border));
     border-radius: 28px;
+    /* 모든 모양이 같은 바탕이다. 흰색까지 내려가지 않아 색을 바꾼 위젯에서도 위아래의 차이가 크지 않다. */
     background: linear-gradient(128deg, var(--pn-app-selected) 0%, var(--pn-bg) 64%);
     color: var(--pn-text);
     container-type: size;
@@ -611,14 +612,10 @@
     --day-row: 40px;
     --day-lead: 48px;
     --panel-top: 44px;
-
-    background: linear-gradient(170deg, var(--pn-app-selected) 0%, var(--pn-bg) 38%, var(--pn-surface) 100%);
   }
 
   .widget[data-type="mini"] {
     --panel-top: 30px;
-
-    background: linear-gradient(170deg, var(--pn-bg) 0%, var(--pn-surface) 62%);
   }
 
   @keyframes widget-in {

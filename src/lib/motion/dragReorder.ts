@@ -6,11 +6,18 @@ import { prefersReducedMotion } from './prefersReducedMotion'
  * 목록의 항목을 끌어서 순서를 바꾼다. 라이브러리 없이 포인터 이벤트로 처리한다.
  *
  * 끄는 동안에는 DOM의 순서를 바꾸지 않는다. 끄는 항목은 포인터를 따라가고, 지나간 항목은 그 높이만큼 비켜 선다.
- * 모두 `translate`만 바꾸므로 배치를 다시 계산하지 않는다. 놓으면 새 순서를 알리고, 호출한 쪽이 목록을 그 순서로
- * 다시 그린 뒤에 `translate`를 지운다. 두 일이 같은 프레임에 끝나므로 항목이 튀지 않는다.
+ * 모두 `translate`만 바꾸므로 배치를 다시 계산하지 않는다.
+ *
+ * 움직임은 항목마다 둔 스프링 하나로 계산한다. 정해진 시간의 전환을 쓰면 움직이던 중에 갈 곳이 바뀔 때마다 속도가
+ * 0에서 다시 시작해 끊겨 보인다. 스프링은 속도를 이어받으므로 빠르게 오르내려도 물처럼 이어지고, 놓은 항목은 손을
+ * 떼던 속도로 자리에 들어간다. 화면마다 한 번만 쓰고, 모두 멈추면 계산도 멈춘다.
+ *
+ * 놓으면 새 순서를 바로 알린다. 목록이 새 순서로 다시 그려지면 자리가 바뀐 만큼 스프링의 값을 옮겨, 보이는 자리는
+ * 그대로 두고 남은 거리를 마저 움직인다. 다 들어가기를 기다리지 않고 이어서 끌 수 있다.
  *
  * 항목은 `data-reorder-id`에 ID를 둔다. 항목 안에서 끌기를 시작하지 않을 요소(버튼 등)에는 `data-no-drag`를 둔다.
- * 끄는 동안 목록에는 `data-reordering`이, 끄는 항목에는 `data-dragging`이 붙는다. 모양은 CSS가 정한다(app.css).
+ * 목록에는 끌기 시작해서 모두 멈출 때까지 `data-reordering`이, 끄는 항목에는 놓을 때까지 `data-dragging`이 붙는다.
+ * 놓은 뒤 멈출 때까지 목록과 그 항목에는 `data-settling`이 붙는다. 모양은 CSS가 정한다(app.css).
  * 키보드로는 항목에서 Alt+↑, Alt+↓로 한 칸씩 옮긴다.
  */
 export interface DragReorderOptions {
@@ -32,13 +39,23 @@ export interface ItemBox {
 
 /** 이만큼 움직여야 끌기로 본다. 누르기와 구분한다. 단위는 px다. */
 const DRAG_THRESHOLD = 5
-/** 놓은 항목이 제자리로 들어가는 시간이다. app.css의 전환 시간과 같다. 단위는 밀리초다. */
-const SETTLE_DURATION = 180
+/** 비켜 서는 항목과 놓은 항목이 움직이는 빠르기와 감쇠다. 감쇠가 1보다 작아 자리를 아주 조금 넘었다가 돌아온다. */
+const STIFFNESS = 21
+const DAMPING = 0.8
+/** 잡은 순간의 어긋남을 좁히는 빠르기다. 끌기로 보기까지 움직인 거리만큼 항목이 건너뛰지 않게 한다. */
+const CATCH_RATE = 22
+/** 잡은 항목이 떠오른 크기다. */
+const LIFT = 1.025
+/** 한 번에 계산하는 시간이다. 화면의 주사율과 관계없이 같은 움직임이 된다. 단위는 초다. */
+const STEP = 1 / 240
+/** 자리와 속도가 이보다 작으면 멈춘 것으로 본다. 단위는 px, 초당 px다. */
+const STILL_OFFSET = 0.15
+const STILL_SPEED = 4
 /** 스크롤 영역의 가장자리에서 이 거리 안으로 끌면 스크롤한다. 단위는 px다. */
 const SCROLL_EDGE = 36
 /** 가장자리 끝까지 끌었을 때 스크롤하는 속도다. 단위는 초당 px다. */
 const SCROLL_SPEED = 840
-/** 스크롤 양을 계산할 때 한 프레임으로 보는 가장 긴 시간이다. 화면이 멈췄다가 돌아와도 크게 건너뛰지 않는다. 단위는 밀리초다. */
+/** 움직임과 스크롤 양을 계산할 때 한 프레임으로 보는 가장 긴 시간이다. 화면이 멈췄다가 돌아와도 크게 건너뛰지 않는다. 단위는 밀리초다. */
 const MAX_FRAME = 50
 const NO_DRAG = 'input, textarea, select, [contenteditable], [data-no-drag]'
 
@@ -82,6 +99,26 @@ export function settleOffset(boxes: readonly ItemBox[], from: number, to: number
   return 0
 }
 
+/** 항목 하나의 움직임이다. 원래 자리에서 떨어진 거리와 속도, 갈 곳이다. */
+export interface Spring {
+  offset: number
+  speed: number
+  target: number
+}
+
+/** 스프링을 `seconds`만큼 움직인다. 멈췄으면 `true`다. */
+export function advanceSpring(spring: Spring, seconds: number): boolean {
+  for (let left = seconds; left > 1e-6; left -= STEP) {
+    const step = Math.min(STEP, left)
+    spring.speed += (STIFFNESS * STIFFNESS * (spring.target - spring.offset) - 2 * DAMPING * STIFFNESS * spring.speed) * step
+    spring.offset += spring.speed * step
+  }
+  if (Math.abs(spring.target - spring.offset) > STILL_OFFSET || Math.abs(spring.speed) > STILL_SPEED) return false
+  spring.offset = spring.target
+  spring.speed = 0
+  return true
+}
+
 interface Press {
   pointerId: number
   /** 누른 곳의 목록 안 좌표다. */
@@ -94,28 +131,83 @@ interface Drag {
   boxes: ItemBox[]
   from: number
   to: number
-  /** 마지막으로 받은 포인터의 화면 좌표다. 스크롤하는 동안 위치를 다시 계산하는 데 쓴다. */
+  /** 마지막으로 받은 포인터의 화면 좌표다. 화면을 그릴 때 이 값으로 자리를 정한다. */
   clientY: number
-  frame: number
-  /** 스크롤 양을 마지막으로 계산한 시각이다. */
-  scrolledAt: number
+  /** 잡은 순간의 어긋남이다. 금방 0이 된다. */
+  slip: number
 }
 
 export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { update: (next: DragReorderOptions) => void; destroy: () => void } {
   let options = initial
   let press: Press | null = null
   let drag: Drag | null = null
-  /** 놓은 뒤 제자리로 들어가는 중인지다. 그동안에는 새로 끌지 않는다. */
-  let settling = false
+  /** 움직이고 있는 항목이다. 멈춘 항목은 남기지 않는다. 비켜 선 채로 멈춘 항목은 끄는 동안 남는다. */
+  const springs = new Map<HTMLElement, Spring>()
+  let frame = 0
+  let drawnAt = 0
+  /** 놓은 순서를 목록이 다시 그리기를 기다리는 중인지다. */
+  let committing = false
+  /** 움직임을 줄이는지다. 끌기를 시작할 때 한 번 확인한다. */
+  let still = false
 
   const scroller = (): HTMLElement => (options.scroller ? node.closest<HTMLElement>(options.scroller) : null) ?? node
   const contentY = (clientY: number): number => clientY + scroller().scrollTop
   const translate = (element: HTMLElement, offset: number): void => {
-    element.style.translate = offset === 0 ? '' : `0 ${offset.toFixed(1)}px`
+    element.style.translate = offset === 0 ? '' : `0 ${offset.toFixed(2)}px`
+  }
+  const springOf = (element: HTMLElement): Spring => {
+    let spring = springs.get(element)
+    if (!spring) springs.set(element, (spring = { offset: 0, speed: 0, target: 0 }))
+    return spring
+  }
+
+  function run(): void {
+    if (frame !== 0) return
+    drawnAt = performance.now()
+    frame = requestAnimationFrame(draw)
+  }
+
+  /** 화면마다 한 번 부른다. 끄는 동안과 움직임이 남은 동안에만 이어진다. */
+  function draw(now: number): void {
+    frame = 0
+    const seconds = Math.min(MAX_FRAME, Math.max(0, now - drawnAt)) / 1000
+    drawnAt = now
+    if (drag && press) {
+      autoScroll(drag, seconds)
+      follow(drag, press, seconds)
+    }
+    const held = drag?.items[drag.from]
+    for (const [element, spring] of springs) {
+      if (element === held) continue
+      if (still) {
+        spring.offset = spring.target
+        spring.speed = 0
+      }
+      const done = advanceSpring(spring, seconds)
+      translate(element, spring.offset)
+      if (!done || spring.target !== 0) continue
+      springs.delete(element)
+      element.removeAttribute('data-settling')
+    }
+    if (drag || committing || [...springs.values()].some((spring) => spring.offset !== spring.target)) run()
+    else rest()
+  }
+
+  /** 모두 멈췄다. 끌기가 남긴 표시를 지운다. */
+  function rest(): void {
+    cancelAnimationFrame(frame)
+    frame = 0
+    for (const element of springs.keys()) {
+      translate(element, 0)
+      element.removeAttribute('data-settling')
+    }
+    springs.clear()
+    node.removeAttribute('data-reordering')
+    node.removeAttribute('data-settling')
   }
 
   function onPointerDown(event: PointerEvent): void {
-    if (options.disabled || settling || drag || event.button !== 0 || !event.isPrimary) return
+    if (options.disabled || committing || drag || event.button !== 0 || !event.isPrimary) return
     const target = event.target
     if (!(target instanceof Element)) return
     const item = target.closest<HTMLElement>(options.item)
@@ -135,11 +227,19 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
     const scrolled = scroller().scrollTop
     const boxes = items.map((element) => {
       const rect = element.getBoundingClientRect()
-      return { top: rect.top + scrolled, height: rect.height }
+      const height = element.offsetHeight
+      // 앞서 놓은 항목이 아직 들어가는 중이면 움직인 거리와 커진 만큼을 빼고 잰다.
+      const top = rect.top + (rect.height - height) / 2 - (springs.get(element)?.offset ?? 0)
+      return { top: top + scrolled, height }
     })
-    drag = { items, boxes, from, to: from, clientY: event.clientY, frame: 0, scrolledAt: performance.now() }
+    still = prefersReducedMotion()
+    const spring = springOf(pressed.item)
+    drag = { items, boxes, from, to: from, clientY: event.clientY, slip: contentY(event.clientY) - pressed.startY - spring.offset }
     node.setAttribute('data-reordering', '')
+    node.removeAttribute('data-settling')
+    pressed.item.removeAttribute('data-settling')
     pressed.item.setAttribute('data-dragging', '')
+    pressed.item.style.scale = String(LIFT)
     // 포인터가 창 밖으로 나가도 이벤트를 받는다.
     try {
       node.setPointerCapture(event.pointerId)
@@ -148,43 +248,41 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
     }
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('blur', onPointerCancel)
-    drag.frame = requestAnimationFrame(autoScroll)
+    run()
     return true
   }
 
-  /** 끄는 항목을 포인터의 자리로 옮기고, 지나간 항목을 비켜 세운다. */
-  function follow(current: Drag, pressed: Press): void {
+  /** 끄는 항목을 포인터의 자리로 옮기고, 지나간 항목이 비켜 설 곳을 정한다. */
+  function follow(current: Drag, pressed: Press, seconds: number): void {
     const { boxes, from, items } = current
     const last = boxes[boxes.length - 1]
     const lowest = boxes[0].top - boxes[from].top
     const highest = last.top + last.height - (boxes[from].top + boxes[from].height)
     const moved = contentY(current.clientY) - pressed.startY
+    current.slip = still || Math.abs(current.slip) < 0.1 ? 0 : current.slip * Math.exp(-CATCH_RATE * seconds)
     // 항목은 목록 밖으로 나가지 않는다. 놓일 순번은 포인터가 움직인 거리로 정해 맨 끝까지 옮길 수 있게 한다.
-    translate(items[from], Math.min(highest, Math.max(lowest, moved)))
+    const offset = Math.min(highest, Math.max(lowest, moved - current.slip))
+    const held = springOf(items[from])
+    // 놓을 때 이어받을 속도다. 포인터의 좌표는 고르지 않으므로 앞의 값과 섞는다.
+    if (seconds > 0) held.speed += ((offset - held.offset) / seconds - held.speed) * Math.min(1, seconds * 30)
+    held.offset = offset
+    translate(items[from], offset)
     const to = dropIndex(boxes, from, boxes[from].top + moved + boxes[from].height / 2)
     if (to === current.to) return
     current.to = to
     shiftsFor(boxes, from, to).forEach((shift, at) => {
-      if (at !== from) translate(items[at], shift)
+      if (at !== from && (shift !== 0 || springs.has(items[at]))) springOf(items[at]).target = shift
     })
   }
 
   /** 포인터가 스크롤 영역의 가장자리에 있으면 스크롤한다. 가장자리에 가까울수록 빠르다. */
-  function autoScroll(now: number): void {
-    if (!drag || !press) return
-    const elapsed = Math.min(MAX_FRAME, now - drag.scrolledAt)
-    drag.scrolledAt = now
+  function autoScroll(current: Drag, seconds: number): void {
     const area = scroller()
     const rect = area.getBoundingClientRect()
-    const above = rect.top + SCROLL_EDGE - drag.clientY
-    const below = drag.clientY - (rect.bottom - SCROLL_EDGE)
+    const above = rect.top + SCROLL_EDGE - current.clientY
+    const below = current.clientY - (rect.bottom - SCROLL_EDGE)
     const rate = above > 0 ? -Math.min(1, above / SCROLL_EDGE) : below > 0 ? Math.min(1, below / SCROLL_EDGE) : 0
-    if (rate !== 0 && elapsed > 0) {
-      const before = area.scrollTop
-      area.scrollTop = before + (rate * SCROLL_SPEED * elapsed) / 1000
-      if (area.scrollTop !== before) follow(drag, press)
-    }
-    drag.frame = requestAnimationFrame(autoScroll)
+    if (rate !== 0 && seconds > 0) area.scrollTop += rate * SCROLL_SPEED * seconds
   }
 
   function onPointerMove(event: PointerEvent): void {
@@ -196,14 +294,12 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
         return
       }
     }
-    if (!drag) return
-    drag.clientY = event.clientY
-    follow(drag, press)
+    if (drag) drag.clientY = event.clientY
   }
 
   function onPointerUp(event: PointerEvent): void {
     if (!press || event.pointerId !== press.pointerId) return
-    if (drag) void finish(true, false)
+    if (drag) void finish(true, false, event.clientY)
     else release()
   }
 
@@ -246,13 +342,18 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
     else clear()
   }
 
-  /** 끌기를 끝낸다. `commit`이면 놓은 자리로, 아니면 원래 자리로 들어간다. `held`는 버튼을 아직 누르고 있을 때다. */
-  async function finish(commit: boolean, held: boolean): Promise<void> {
+  /**
+   * 끌기를 끝낸다. `commit`이면 놓은 자리로, 아니면 원래 자리로 들어간다. `held`는 버튼을 아직 누르고 있을 때다.
+   * `clientY`는 놓은 곳이다. 마지막 화면을 그린 뒤에 움직인 거리까지 따라간 뒤에 놓는다.
+   */
+  async function finish(commit: boolean, held: boolean, clientY?: number): Promise<void> {
     const current = drag
-    if (!current) return
+    if (!current || !press) return
+    if (clientY !== undefined) {
+      current.clientY = clientY
+      follow(current, press, 0)
+    }
     drag = null
-    settling = true
-    cancelAnimationFrame(current.frame)
     release()
     swallowClick(held)
     const { boxes, from, items } = current
@@ -260,31 +361,34 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
     const shown = node.querySelectorAll<HTMLElement>(options.item)
     const intact = shown.length === items.length && items.every((element, at) => element === shown[at])
     const to = commit && intact ? current.to : from
-    if (to === from) {
-      items.forEach((element, at) => {
-        if (at !== from) translate(element, 0)
+    node.setAttribute('data-settling', '')
+    items[from].removeAttribute('data-dragging')
+    items[from].setAttribute('data-settling', '')
+    items[from].style.scale = ''
+    if (to !== from) {
+      committing = true
+      try {
+        options.oncommit(moveItem(items, from, to).map((element) => element.dataset.reorderId ?? ''))
+        // 목록이 새 순서로 다시 그려지면 항목의 자리가 바뀐다. 그만큼 값을 옮겨 보이는 자리를 그대로 둔다.
+        await tick()
+      } finally {
+        committing = false
+      }
+      shiftsFor(boxes, from, to).forEach((shift, at) => {
+        const moved = at === from ? settleOffset(boxes, from, to) : shift
+        if (moved !== 0) springOf(items[at]).offset -= moved
       })
     }
-    items[from].setAttribute('data-settling', '')
-    translate(items[from], settleOffset(boxes, from, to))
-    if (!prefersReducedMotion()) await new Promise((resolve) => setTimeout(resolve, SETTLE_DURATION))
-    if (to !== from) {
-      options.oncommit(moveItem(items, from, to).map((element) => element.dataset.reorderId ?? ''))
-      // 목록이 새 순서로 다시 그려진 뒤에 지운다. 그 전에 지우면 항목이 옛 자리로 돌아갔다가 옮겨진다.
-      await tick()
+    for (const [element, spring] of springs) {
+      spring.target = 0
+      translate(element, spring.offset)
     }
-    node.removeAttribute('data-reordering')
-    for (const element of items) {
-      element.removeAttribute('data-dragging')
-      element.removeAttribute('data-settling')
-      translate(element, 0)
-    }
-    settling = false
+    run()
   }
 
   /** 항목에서 Alt+↑, Alt+↓를 누르면 한 칸 옮긴다. 옮긴 항목에 포커스를 둔다. */
   function onListKeyDown(event: KeyboardEvent): void {
-    if (options.disabled || settling || drag) return
+    if (options.disabled || committing || drag) return
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
     const target = event.target
@@ -314,9 +418,9 @@ export function dragReorder(node: HTMLElement, initial: DragReorderOptions): { u
     destroy(): void {
       node.removeEventListener('pointerdown', onPointerDown)
       node.removeEventListener('keydown', onListKeyDown)
-      if (drag) cancelAnimationFrame(drag.frame)
       drag = null
       release()
+      rest()
     },
   }
 }
