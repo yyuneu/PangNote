@@ -394,6 +394,8 @@ export type ShortcutKind = "main" | "calendar" | "seneca" | "note";
 /** 바로가기 한 종류에 쓸 그림이다. */
 export interface ShortcutIcon {
   kind: ShortcutKind;
+  /** 작업 표시줄에 고정한 메모의 식별자다. `kind`가 `note`일 때만 쓰고, 없으면 새 메모 바로가기다. */
+  note?: string;
   /** `Image.new`로 만든 크기별 정사각형 그림의 식별자다. `null`이면 기본 아이콘으로 되돌린다. */
   images: number[] | null;
 }
@@ -404,6 +406,11 @@ export interface ShortcutIcon {
  */
 export function setAppShortcutIcon(icons: ShortcutIcon[]): Promise<void> {
   return invoke<void>("set_app_shortcut_icon", { icons });
+}
+
+/** 이 메모를 여는 단추를 작업 표시줄에 고정했는지 조회한다. */
+export function isNotePinned(id: string): Promise<boolean> {
+  return invoke<boolean>("note_pinned", { id });
 }
 
 /** 독립 창으로 열려 있는 메모의 식별자를 조회한다. */

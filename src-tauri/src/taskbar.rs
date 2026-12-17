@@ -169,32 +169,27 @@ where
 }
 
 /// 메모 식별자의 형식(16진수와 `-`)인지 확인한다. 명령줄에 넣는 값이므로 공백과 따옴표를 받지 않는다.
-fn is_note_id(id: &str) -> bool {
+pub fn is_note_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_NOTE_ID_CHARS
         && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// 작업 표시줄에 고정한 단추가 실행할 명령, 단추의 이름, 아이콘이다.
+/// 작업 표시줄에 고정한 단추가 실행할 명령과 단추의 이름이다.
+///
+/// 아이콘(`RelaunchIconResource`)은 넣지 않는다. 넣으면 작업 표시줄이 단추를 만들 때 그 파일을 한 번 읽고 창의 아이콘을
+/// 쓰지 않아 메모 색이나 테마를 바꿔도 단추가 그대로다. 고정한 단추의 아이콘은 바로가기에서 바꾼다(`shortcut.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relaunch {
     pub command: String,
     pub name: &'static str,
-    /// `파일 경로,0` 형식이다. 없으면 Windows가 실행 파일의 아이콘을 쓴다.
-    pub icon: Option<String>,
 }
 
 /// 창 종류의 고정 실행 정보를 만든다. 모르는 종류는 `None`이다.
 ///
 /// 메모 창은 `note`가 있으면(창마다 따로 묶을 때) 고정한 단추가 그 메모를 다시 열고, 없으면(종류별로 묶을 때)
 /// 새 메모를 연다. 종류별로 묶은 메모 단추는 시작 메뉴의 새 메모 바로가기와 같은 단추다.
-/// 아이콘은 설치 폴더의 `icons/widget-종류.ico`이며 파일이 없으면 넣지 않는다.
-pub fn relaunch(
-    kind: &str,
-    note: Option<&str>,
-    exe: &Path,
-    icon_dir: Option<&Path>,
-) -> Option<Relaunch> {
+pub fn relaunch(kind: &str, note: Option<&str>, exe: &Path) -> Option<Relaunch> {
     let (argument, name) = match (kind, note) {
         (CALENDAR_KIND, _) => (format!("{WIDGET_ARG_PREFIX}{kind}"), "pangnote 캘린더"),
         (SENECA_KIND, _) => (
@@ -207,26 +202,16 @@ pub fn relaunch(
         (NOTE_KIND, _) => (NEW_NOTE_ARG.to_owned(), "pangnote 새 메모"),
         _ => return None,
     };
-    let icon = icon_dir
-        .map(|dir| dir.join(format!("widget-{kind}.ico")))
-        .filter(|path| path.is_file())
-        .map(|path| format!("{},0", path.display()));
     Some(Relaunch {
         command: format!("\"{}\" {argument}", exe.display()),
         name,
-        icon,
     })
 }
 
-/// 이 창에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
-fn relaunch_for(window: &WebviewWindow, kind: &str, note: Option<&str>) -> Option<Relaunch> {
+/// 창의 종류에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
+fn relaunch_for(kind: &str, note: Option<&str>) -> Option<Relaunch> {
     let exe = std::env::current_exe().ok()?;
-    let icon_dir = window
-        .path()
-        .resource_dir()
-        .ok()
-        .map(|dir| plain_path(&dir).join("icons"));
-    relaunch(kind, note, &exe, icon_dir.as_deref())
+    relaunch(kind, note, &exe)
 }
 
 /// 긴 경로 접두어(`\\?\`)를 뗀다. Tauri가 알려 주는 설치 폴더에는 붙어 있지만, 셸에 넘기는 아이콘 경로와 설치 파일이
@@ -243,7 +228,7 @@ pub fn plain_path(path: &Path) -> PathBuf {
 fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str, id: &str) {
     let relaunch = app_id.and_then(|app_id| {
         let note = owns_button(&window.config().identifier, app_id, kind).then_some(id);
-        relaunch_for(window, kind, note)
+        relaunch_for(kind, note)
     });
     set_app_id(window, app_id, relaunch.as_ref());
 }
@@ -433,7 +418,7 @@ mod platform {
     use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY, WPARAM};
     use windows::Win32::Storage::EnhancedStorage::{
         PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
-        PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
+        PKEY_AppUserModel_RelaunchDisplayNameResource,
     };
     use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
     use windows::Win32::System::Variant::VT_LPWSTR;
@@ -470,7 +455,7 @@ mod platform {
 
     /// 창의 앱 사용자 모델 ID와 고정 실행 정보를 지정한다. `None`이면 지운다.
     ///
-    /// 고정 실행 명령과 이름은 둘 다 있어야 쓰인다. 아이콘은 없어도 된다. 모두 앱 사용자 모델 ID가 있는 창에서만 쓰인다.
+    /// 고정 실행 명령과 이름은 둘 다 있어야 쓰인다. 모두 앱 사용자 모델 ID가 있는 창에서만 쓰인다.
     pub fn set_app_id(
         hwnd: HWND,
         app_id: Option<&str>,
@@ -487,11 +472,6 @@ mod platform {
             &store,
             &PKEY_AppUserModel_RelaunchDisplayNameResource,
             relaunch.map(|r| r.name),
-        )?;
-        set_text(
-            &store,
-            &PKEY_AppUserModel_RelaunchIconResource,
-            relaunch.and_then(|r| r.icon.as_deref()),
         )?;
         set_text(&store, &PKEY_AppUserModel_ID, app_id)?;
         // SAFETY: 위에서 얻은 저장소다.
@@ -528,11 +508,12 @@ mod platform {
         text(hwnd, &PKEY_AppUserModel_ID)
     }
 
-    /// 창에 지정된 고정 실행 명령, 이름, 아이콘을 읽는다.
+    /// 창에 지정된 고정 실행 명령, 이름, 아이콘을 읽는다. 아이콘은 넣지 않았는지 확인하는 데 쓴다.
     #[cfg(test)]
     pub fn relaunch(
         hwnd: HWND,
     ) -> windows::core::Result<(Option<String>, Option<String>, Option<String>)> {
+        use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_RelaunchIconResource;
         Ok((
             text(hwnd, &PKEY_AppUserModel_RelaunchCommand)?,
             text(hwnd, &PKEY_AppUserModel_RelaunchDisplayNameResource)?,
@@ -812,7 +793,7 @@ mod tests {
     #[test]
     fn 메모_창은_묶는_방식에_따라_그_메모나_새_메모를_다시_연다() {
         let exe = Path::new(r"C:\앱\pangnote.exe");
-        let own = relaunch(NOTE_KIND, Some(NOTE), exe, None).unwrap();
+        let own = relaunch(NOTE_KIND, Some(NOTE), exe).unwrap();
         assert_eq!(
             own.command,
             format!(r#""C:\앱\pangnote.exe" --note={NOTE}"#)
@@ -823,7 +804,7 @@ mod tests {
             Some(Launch::Note(NOTE.into()))
         );
 
-        let shared = relaunch(NOTE_KIND, None, exe, None).unwrap();
+        let shared = relaunch(NOTE_KIND, None, exe).unwrap();
         assert_eq!(shared.command, r#""C:\앱\pangnote.exe" --new-note"#);
         assert_eq!(shared.name, "pangnote 새 메모");
         assert_eq!(
@@ -831,8 +812,8 @@ mod tests {
             Some(Launch::NewNote)
         );
         // 식별자 형식이 아니면 새 메모를 연다.
-        assert_eq!(relaunch(NOTE_KIND, Some("a b"), exe, None), Some(shared));
-        assert_eq!(relaunch("모름", None, exe, None), None);
+        assert_eq!(relaunch(NOTE_KIND, Some("a b"), exe), Some(shared));
+        assert_eq!(relaunch("모름", None, exe), None);
 
         // 창마다 따로 묶은 메모 창만 자기 단추를 갖는다.
         let by_window = app_user_model_id(APP, Grouping::Window, NOTE_KIND, NOTE).unwrap();
@@ -844,39 +825,22 @@ mod tests {
     }
 
     #[test]
-    fn 위젯_고정_실행_정보를_만들고_아이콘_파일이_있을_때만_넣는다() {
+    fn 위젯_고정_실행_정보를_만든다() {
         let exe = Path::new(r"C:\Users\사용자\AppData\Local\pangnote\pangnote.exe");
-        let without_icon = relaunch(SENECA_KIND, None, exe, None).unwrap();
+        let seneca = relaunch(SENECA_KIND, None, exe).unwrap();
         assert_eq!(
-            without_icon.command,
+            seneca.command,
             r#""C:\Users\사용자\AppData\Local\pangnote\pangnote.exe" --widget=seneca"#
         );
-        assert_eq!(without_icon.name, "pangnote 세네카 계산기");
-        assert_eq!(without_icon.icon, None);
+        assert_eq!(seneca.name, "pangnote 세네카 계산기");
         // 명령이 여는 위젯과 인자를 읽어 찾는 위젯이 같다.
         assert_eq!(
-            launch_from_args(without_icon.command.split(' ')),
+            launch_from_args(seneca.command.split(' ')),
             Some(Launch::Widget(SENECA_KIND))
         );
 
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("widget-calendar.ico"), b"").unwrap();
-        let calendar = relaunch(CALENDAR_KIND, None, exe, Some(dir.path())).unwrap();
+        let calendar = relaunch(CALENDAR_KIND, None, exe).unwrap();
         assert_eq!(calendar.name, "pangnote 캘린더");
-        assert_eq!(
-            calendar.icon,
-            Some(format!(
-                "{},0",
-                dir.path().join("widget-calendar.ico").display()
-            ))
-        );
-        // 세네카 아이콘 파일은 없으므로 넣지 않는다.
-        assert_eq!(
-            relaunch(SENECA_KIND, None, exe, Some(dir.path()))
-                .unwrap()
-                .icon,
-            None
-        );
     }
 
     #[test]
@@ -986,7 +950,6 @@ mod tests {
             let relaunch = super::super::Relaunch {
                 command: r#""C:\앱\pangnote.exe" --widget=seneca"#.into(),
                 name: "pangnote 세네카 계산기",
-                icon: Some(r"C:\앱\icons\widget-seneca.ico,0".into()),
             };
             platform::set_app_id(
                 window.0,
@@ -999,7 +962,8 @@ mod tests {
                 (
                     Some(relaunch.command.clone()),
                     Some(relaunch.name.to_owned()),
-                    relaunch.icon.clone()
+                    // 아이콘이 있으면 작업 표시줄이 창의 아이콘을 쓰지 않는다.
+                    None
                 )
             );
 
