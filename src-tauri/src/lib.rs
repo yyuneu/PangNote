@@ -9,6 +9,7 @@ mod shortcut;
 pub mod storage;
 mod taskbar;
 mod tray;
+mod update;
 
 use std::time::Duration;
 
@@ -102,6 +103,11 @@ macro_rules! app_commands {
             commands::settings::set_taskbar_icon,
             commands::settings::set_app_shortcut_icon,
             commands::settings::note_pinned,
+            commands::update::available_update,
+            commands::update::check_update,
+            commands::update::claim_update_notice,
+            commands::update::snooze_update,
+            commands::update::open_update,
             commands::calendar::list_calendar,
             commands::calendar::get_event,
             commands::calendar::create_event,
@@ -157,6 +163,7 @@ pub fn run() {
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
             app.manage(taskbar::TaskbarIcons::default());
+            app.manage(update::Updates::default());
             app.manage(commands::WidgetRoom::default());
             app.manage(commands::RolledNotes::default());
             let storage = app.state::<Storage>();
@@ -212,6 +219,7 @@ pub fn run() {
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
             let _ = tray::setup(app);
             start_backup_schedule(app.handle().clone());
+            update::start(app.handle().clone());
             #[cfg(feature = "bench")]
             bench::setup(app)?;
             Ok(())
