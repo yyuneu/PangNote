@@ -25,6 +25,15 @@ const ExtraShortcuts = Extension.create({
   addKeyboardShortcuts() {
     return {
       "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+      // 제목이나 코드 블록의 맨 앞에서 아래 블록까지 고르고 Enter를 누르면 먼저 지운 뒤에 나눈다.
+      // 기본 동작은 지우기 전의 위치로 첫 줄을 본문으로 바꾸려다 아래가 목록이나 인용문이면 예외를 낸다.
+      Enter: ({ editor }) => {
+        const { selection } = editor.state;
+        if (!(selection instanceof TextSelection) || selection.$from.sameParent(selection.$to)) return false;
+        const { parent, parentOffset } = selection.$from;
+        if (parent.type.name === "paragraph" || parentOffset !== 0) return false;
+        return editor.chain().deleteSelection().splitBlock().run();
+      },
       // 구분선 바로 뒤 줄의 맨 앞에서 Backspace를 누르면 구분선을 지운다.
       // 기본 동작은 ---를 친 직후라면 입력 규칙을 되돌려 구분선을 --- 글자로 바꾼다.
       Backspace: ({ editor }) => {
