@@ -13,7 +13,7 @@ LangString failedToKillApp ${LANG_KOREAN} "{{product_name}}을(를) 종료하지
 LangString installingWebview2 ${LANG_KOREAN} "WebView2를 설치하는 중입니다..."
 LangString newerVersionInstalled ${LANG_KOREAN} "${PRODUCTNAME}의 최신 버전이 이미 설치되어 있습니다! 이전 버전을 설치하지 않는 것이 좋습니다. 이 이전 버전을 꼭 설치하려면 먼저 현재 버전을 제거하는 것이 좋습니다. 수행하려는 작업을 선택하고 '다음'을 클릭하여 계속합니다."
 LangString older ${LANG_KOREAN} "구"
-LangString olderOrUnknownVersionInstalled ${LANG_KOREAN} "시스템에 ${PRODUCTNAME}의 $ExistingVersionKind 버전이 설치되어 있습니다. 설치하기 전에 현재 버전을 제거하는 것이 좋습니다. 수행하려는 작업을 선택하고 다음을 클릭하여 계속합니다."
+LangString olderOrUnknownVersionInstalled ${LANG_KOREAN} "시스템에 ${PRODUCTNAME}의 $ExistingVersionKind 버전이 설치되어 있습니다. 업데이트하려면 '제거하지 않기'를 선택하고 다음을 클릭하세요. 메모와 설정, 고정한 아이콘이 그대로 남습니다."
 LangString silentDowngrades ${LANG_KOREAN} "이 설치 프로그램에서는 다운그레이드가 비활성화되어 자동 설치 프로그램을 진행할 수 없습니다. 대신 그래픽 인터페이스 설치 프로그램을 사용하세요.$\n"
 LangString unableToUninstall ${LANG_KOREAN} "제거할 수 없습니다!"
 LangString uninstallApp ${LANG_KOREAN} "${PRODUCTNAME} 제거하기"
