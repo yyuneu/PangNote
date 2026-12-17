@@ -415,29 +415,32 @@ input {
   }
 }
 
-/* 끌어서 순서를 바꾸는 목록이다(dragReorder.ts). 지나간 항목은 미끄러지며 비켜 서고, 끄는 항목은 포인터를 바로 따라간다. */
+/*
+ * 끌어서 순서를 바꾸는 목록이다. 항목의 자리는 dragReorder.ts가 화면마다 정한다.
+ * 떠오르는 크기와 그림자는 전환으로 바뀐다.
+ */
 [data-reordering] {
   user-select: none;
 }
 
-[data-reordering],
-[data-reordering] * {
+[data-reordering]:not([data-settling]),
+[data-reordering]:not([data-settling]) * {
   cursor: grabbing !important;
 }
 
-[data-reordering] [data-reorder-id] {
-  transition: translate 200ms var(--pn-ease-soft);
+[data-reorder-id] {
+  transition: scale 320ms var(--pn-ease-spring);
 }
 
-[data-reordering] [data-reorder-id][data-dragging] {
+[data-reorder-id][data-dragging],
+[data-reorder-id][data-settling] {
   position: relative;
   z-index: 5;
-  transition: none;
 }
 
-/* 놓은 항목이 제자리로 들어간다. 시간은 dragReorder.ts의 SETTLE_DURATION과 같다. */
-[data-reordering] [data-reorder-id][data-dragging][data-settling] {
-  transition: translate 180ms var(--pn-ease-soft);
+/* 잡고 있는 동안에는 누른 항목의 내용이 줄지 않는다. */
+[data-reorder-id][data-dragging] .content {
+  scale: 1 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

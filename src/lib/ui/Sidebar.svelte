@@ -371,9 +371,14 @@
     font-size: 15px;
   }
 
-  /* 항목의 offsetTop이 이 요소 기준이 되도록 relative로 둔다. 폴더가 많으면 이 안에서 스크롤한다. */
+  /*
+   * 항목의 offsetTop이 이 요소 기준이 되도록 relative로 둔다. 폴더가 많으면 이 안에서 스크롤한다.
+   * 끄는 폴더의 그림자가 옆에서 잘리지 않게 사이드바의 양 끝까지 넓힌다.
+   */
   .views {
     position: relative;
+    margin-inline: -12px;
+    padding-inline: 12px;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -395,7 +400,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
+    width: calc(100% - 24px);
     height: 38px;
     border-radius: 10px;
     background: var(--pn-app-selected);
@@ -512,7 +517,8 @@
     border-radius: 10px;
     transition:
       background-color 200ms var(--pn-ease-soft),
-      box-shadow 200ms var(--pn-ease-soft);
+      box-shadow 260ms var(--pn-ease-soft),
+      scale 320ms var(--pn-ease-spring);
   }
 
   /* 끄는 폴더는 떠 있는 것처럼 보인다. */
@@ -521,13 +527,18 @@
     box-shadow: var(--pn-shadow-md);
   }
 
-  /* 끄는 동안 선택 표시는 항목을 따라가지 못한다. 표시를 숨기고 선택한 항목에 같은 바탕을 준다. */
+  /* 끄는 동안 선택 표시는 항목을 따라가지 못한다. 표시를 숨기고 선택한 항목에 같은 바탕을 준다. 폴더는 행 전체가 바탕이다. */
   .views:global([data-reordering]) .indicator {
     visibility: hidden;
   }
 
-  .views:global([data-reordering]) .item[aria-current="page"] {
+  .views:global([data-reordering]) .item[aria-current="page"]:not(.folder),
+  .views:global([data-reordering]) .folder-row:has([aria-current="page"]) {
     background: var(--pn-app-selected);
+    /* 표시와 바탕이 같은 순간에 바뀌어야 깜빡이지 않는다. */
+    transition:
+      box-shadow 260ms var(--pn-ease-soft),
+      scale 320ms var(--pn-ease-spring);
   }
 
   .folder {

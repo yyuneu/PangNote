@@ -674,6 +674,8 @@
 
   .items:global([data-reordering]) .note[aria-current="true"] {
     background: var(--pn-app-selected-list);
+    /* 표시와 바탕이 같은 순간에 바뀌어야 깜빡이지 않는다. */
+    transition: box-shadow 160ms var(--pn-ease-soft);
   }
 
   .count {
@@ -763,6 +765,7 @@
 
   .row {
     position: relative;
+    transition: scale 320ms var(--pn-ease-spring);
   }
 
   /* 항목의 삭제 버튼이다. 날짜가 있는 줄의 오른쪽에 놓이고, 항목에 올리거나 포커스가 있을 때만 보인다. */
