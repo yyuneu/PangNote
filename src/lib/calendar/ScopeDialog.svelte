@@ -25,6 +25,14 @@
     { scope: "all", label: "모든 반복 일정", hint: "지난 일정까지 모두 적용해요" },
   ];
 
+  /** 고칠 때는 그 날부터 반복을 새로 만든다. 뒤쪽에서 따로 고치거나 지운 것은 이어지지 않으므로 미리 알린다. */
+  const FOLLOWING_SAVE_HINT = "이 날부터의 일정에 적용해요. 뒤에서 따로 고치거나 지운 날은 처음 상태로 돌아가요";
+
+  function hintOf(option: { scope: EventScope; hint: string }): string {
+    if (option.scope === "one" && oneBlocked !== null) return oneBlocked;
+    return option.scope === "following" && action === "save" ? FOLLOWING_SAVE_HINT : option.hint;
+  }
+
   let dialog: HTMLElement;
 
   function onKeydown(event: KeyboardEvent): void {
@@ -65,7 +73,7 @@
           onclick={() => onchoose(option.scope)}
         >
           <span class="label">{option.label}</span>
-          <span class="hint">{blocked ? oneBlocked : option.hint}</span>
+          <span class="hint">{hintOf(option)}</span>
         </button>
       {/each}
     </div>

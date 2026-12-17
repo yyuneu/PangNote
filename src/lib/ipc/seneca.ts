@@ -61,14 +61,9 @@ export interface SenecaData {
 /** 이름의 최대 글자 수와 값의 한도다. Rust와 같다. */
 export const MAX_NAME_CHARS = 60;
 export const MAX_GSM = 2000;
-export const MAX_SNAPSHOT_LENGTH = 16 * 1024;
 /** 최근 사용으로 남기는 수다. Rust와 같다. */
 export const KEEP_RECENTS = 12;
 
-/** 사용자 용지의 식별자를 `PaperRef.paper`의 값으로 바꾼다. */
-export function customPaperKey(id: string): string {
-  return `custom:${id}`;
-}
 
 /** 세네카 계산기 창을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다. */
 export function openSenecaWidget(): Promise<void> {

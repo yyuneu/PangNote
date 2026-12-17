@@ -84,6 +84,37 @@ describe("책등 두께", () => {
   it("소수인 두께도 받는다", () => {
     expect(formatMm(spine([pages(200, 112.3)]).spineMm)).toBe("11.23");
   });
+
+  it("보정을 더해도 2진 소수의 오차로 내려가지 않는다", () => {
+    // 45장 × 83 μm + 0.5 = 4.235 mm다.
+    const result = spine([pages(90, 83)], 0.5);
+    expect(result.spineMm).toBe(4.235);
+    expect(formatMm(result.spineMm)).toBe("4.24");
+  });
+
+  it("흔한 두께와 보정에서 정확한 십진 계산과 같다", () => {
+    const wrong: string[] = [];
+    for (const um of [81, 83, 91, 95, 97, 101, 115, 125, 135, 143, 145, 155, 165, 175, 185, 195]) {
+      for (let count = 1; count <= 500; count++) {
+        for (const hundredths of [0, 10, 20, 30, 50, 100]) {
+          // 정수 μm로 더한 뒤 반올림한다.
+          const exactUm = count * um + hundredths * 10;
+          const expected = (Math.floor((exactUm + 5) / 10) / 100).toFixed(2);
+          const actual = formatMm(spine([sheets(count, um)], hundredths / 100).spineMm);
+          if (actual !== expected) wrong.push(`${count}장 ${um} μm +${hundredths / 100}: ${actual} != ${expected}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("보정이 없으면 두께가 소수여도 내지와 책등이 같다", () => {
+    for (let count = 1; count <= 500; count++) {
+      const result = spine([sheets(count, 112.3), sheets(3, 95.4)]);
+      expect(result.spineMm).toBe(result.interiorMm);
+      expect(result.interiorMm).toBe((count * 1123 + 3 * 954) / 10000);
+    }
+  });
 });
 
 describe("인쇄소의 계산 예와 같은 값", () => {
@@ -227,6 +258,17 @@ describe("표지 작업 크기", () => {
     const outcome = coverSize({ ...A5, bleedLeft: 5, bleedRight: 0, bleedTop: 2, bleedBottom: 4 });
     expect(outcome.ok && outcome.result.width).toBe(313.5);
     expect(outcome.ok && outcome.result.height).toBe(216);
+  });
+
+  it("크기를 더해도 2진 소수의 오차가 남지 않는다", () => {
+    const wrong: string[] = [];
+    for (let um = 1000; um <= 30000; um += 5) {
+      const outcome = coverSize({ ...A5, spineMm: um / 1000, trimHeight: 210.1, bleedTop: 0.1, bleedBottom: 0.1 });
+      if (!outcome.ok) throw new Error(JSON.stringify(outcome.issues));
+      const { trimmedWidth, width, height } = outcome.result;
+      if (trimmedWidth !== (296000 + um) / 1000 || width !== (302000 + um) / 1000 || height !== 210.3) wrong.push(String(um));
+    }
+    expect(wrong).toEqual([]);
   });
 
   it("책등이 없거나 판형이 잘못되면 결과를 내지 않는다", () => {

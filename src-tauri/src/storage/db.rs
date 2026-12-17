@@ -81,6 +81,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../../migrations/0012_event_anchor_day.sql"),
         after: None,
     },
+    Migration {
+        version: 13,
+        sql: include_str!("../../migrations/0013_note_position.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -105,8 +110,8 @@ pub fn open_read_connection(path: &Path) -> Result<Connection, StorageError> {
     Ok(conn)
 }
 
-/// 이전 버전의 앱이 만든 DB라 올릴 구조가 남아 있으면 참이다. 새로 만든 빈 DB는 거짓이다.
-pub fn needs_upgrade(conn: &Connection) -> Result<bool, StorageError> {
+/// DB에 적용된 구조의 버전이다. 마이그레이션을 한 번도 적용하지 않은 DB는 0이다.
+pub(super) fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
     let has_table: bool = conn.query_row(
         "SELECT EXISTS (
             SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'
@@ -115,18 +120,41 @@ pub fn needs_upgrade(conn: &Connection) -> Result<bool, StorageError> {
         |row| row.get(0),
     )?;
     if !has_table {
-        return Ok(false);
+        return Ok(0);
     }
-    let current: i64 = conn.query_row(
+    Ok(conn.query_row(
         "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
         [],
         |row| row.get(0),
-    )?;
-    Ok(current > 0 && MIGRATIONS.iter().any(|m| m.version > current))
+    )?)
+}
+
+/// 이 앱이 아는 가장 높은 구조의 버전이다.
+fn latest_version() -> i64 {
+    MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+/// 이전 버전의 앱이 만든 DB라 올릴 구조가 남아 있으면 참이다. 새로 만든 빈 DB는 거짓이다.
+pub fn needs_upgrade(conn: &Connection) -> Result<bool, StorageError> {
+    let current = schema_version(conn)?;
+    Ok(current > 0 && current < latest_version())
+}
+
+/// 이 앱보다 새로운 버전의 앱이 만든 DB이면 참이다. 모르는 구조에 쓰면 내용이 어긋날 수 있다.
+pub fn is_newer(conn: &Connection) -> Result<bool, StorageError> {
+    Ok(schema_version(conn)? > latest_version())
 }
 
 /// 적용되지 않은 마이그레이션을 버전 순서대로 실행한다. 항목마다 하나의 트랜잭션으로 처리한다.
+///
+/// 이 앱보다 새로운 버전의 앱이 만든 DB는 열지 않고 오류를 돌려준다. 파일은 바꾸지 않는다.
 pub fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
+    if is_newer(conn)? {
+        return Err(StorageError::Other(
+            "메모 저장소가 더 새로운 버전의 pangnote에서 만들어졌어요. 앱을 최신 버전으로 업데이트해 주세요."
+                .into(),
+        ));
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             version     INTEGER PRIMARY KEY,
@@ -134,11 +162,7 @@ pub fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
         ) STRICT;",
     )?;
 
-    let current: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-        [],
-        |row| row.get(0),
-    )?;
+    let current = schema_version(conn)?;
 
     for migration in MIGRATIONS.iter().filter(|m| m.version > current) {
         let tx = conn.transaction()?;

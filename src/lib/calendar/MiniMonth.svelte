@@ -8,6 +8,7 @@
   import { slideFrom } from "../motion/transitions";
   import {
     dateAfterKey,
+    DayClicks,
     dayLabel,
     isWithinRange,
     monthGrid,
@@ -48,6 +49,7 @@
   const MAX_DOTS = 3;
 
   let grid: HTMLElement;
+  const clicks = new DayClicks();
 
   // 같은 달 안에서 날짜를 옮기면 칸을 다시 만들지 않는다.
   const monthKey = $derived(selected.slice(0, 7));
@@ -61,6 +63,10 @@
     const after = date.slice(0, 7);
     // 새 달은 넘어온 방향에서 밀려 들어온다. 크기는 그대로다.
     if (before !== after) slideFrom(grid, after > before ? 14 : -14, 0, 240);
+  }
+
+  function onDayClick(event: MouseEvent, date: DateString): void {
+    if (clicks.accept(event.detail, date, date.slice(0, 7) !== monthKey)) select(date);
   }
 
   async function onKeydown(event: KeyboardEvent): Promise<void> {
@@ -118,8 +124,8 @@
         aria-current={cell.date === today ? "date" : undefined}
         aria-label={label(cell.date, list)}
         tabindex={cell.date === selected ? 0 : -1}
-        onclick={() => select(cell.date)}
-        ondblclick={() => onopen(cell.date)}
+        onclick={(event) => onDayClick(event, cell.date)}
+        ondblclick={() => onopen(clicks.date ?? cell.date)}
       >
         <span class="num">{cell.day}</span>
         <span class="dots">

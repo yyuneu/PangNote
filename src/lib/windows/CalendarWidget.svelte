@@ -47,7 +47,7 @@
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
   import { popIn, popOut, springPop } from "../motion/transitions";
   import { resolveAppShortcut } from "../shortcuts";
-  import { setIconPolicy } from "../theme/icons";
+  import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { dayLabel, monthGrid, shortDayLabel, yearMonthOf } from "../ui/calendar";
   import { dragRegion } from "../ui/dragRegion";
@@ -185,6 +185,12 @@
     appearanceTimer = setTimeout(() => void persist(json), APPEARANCE_SAVE_DELAY);
   });
 
+  // 위젯에 정한 색이 바뀌면 창과 바로가기의 아이콘을 다시 그린다. 저장된 모양을 읽은 뒤부터다.
+  $effect(() => {
+    const colors = $state.snapshot(appearance.colors);
+    if (ready) setWidgetIconColors(colors, currentTheme());
+  });
+
   async function persist(json: string): Promise<void> {
     try {
       await setSetting(WIDGET_KEY, json);
@@ -283,7 +289,7 @@
     try {
       await setWidgetWindowPinned(next);
       pinned = next;
-      // 고정하면 핀이 통통 튄다.
+      // 고정하면 핀이 스프링 곡선으로 커졌다가 돌아온다.
       if (next) springPop(pinButton?.querySelector("svg"), 0.4);
       error = null;
     } catch (cause) {
@@ -360,6 +366,8 @@
       }),
     ]).then(() => {
       ready = true;
+      // 저장된 색을 읽었으므로 아이콘을 위젯의 색으로 그린다.
+      if (!disposed) setWidgetIconColors($state.snapshot(appearance.colors), currentTheme());
       // 기본형으로 바꿔 시작했으면 그 종류를 저장한다. 다음 실행 때 창의 크기와 종류가 어긋나지 않는다.
       if (fresh) void flushAppearance();
     });
@@ -537,14 +545,18 @@
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->
 <ResizeGrips corner={type === "mini" ? MINI_GRIP_CORNER : undefined} />
 
+<!-- 창은 대상을 처음에만 읽는다. 닫히는 동안 다른 대상을 열면 닫히던 창을 되살리지 않고 새로 만든다. -->
 {#if dialog}
-  <EventDialog
-    target={dialog}
-    {today}
-    onclose={() => (dialog = null)}
-    onchanged={data.scheduleReload}
-    onopennote={(id) => void run(() => openNoteWindow(id))}
-  />
+  {#key dialog}
+    <EventDialog
+      target={dialog}
+      {today}
+      onclose={() => (dialog = null)}
+      onchanged={data.scheduleReload}
+      onlateerror={(message) => data.showActionError(message)}
+      onopennote={(id) => void run(() => openNoteWindow(id))}
+    />
+  {/key}
 {/if}
 
 <style>

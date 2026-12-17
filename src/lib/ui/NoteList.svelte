@@ -1,6 +1,5 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import PictureInPicture2 from "@lucide/svelte/icons/picture-in-picture-2";
   import Search from "@lucide/svelte/icons/search";
@@ -8,15 +7,21 @@
   import Star from "@lucide/svelte/icons/star";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import X from "@lucide/svelte/icons/x";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
-  import type { NoteSummary, NoteView } from "../ipc/notes";
+  import type { NoteColor, NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
+  import { dragReorder } from "../motion/dragReorder";
   import { enter } from "../motion/enter";
+  import { prefersReducedMotion } from "../motion/prefersReducedMotion";
   import { SlidingIndicator } from "../motion/slidingIndicator";
-  import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
+  import { listFlip, popIn, popOut } from "../motion/transitions";
   import { formatUpdatedAt } from "../time";
+  import ColorSwatches from "./ColorSwatches.svelte";
   import { splitMatches } from "./highlight";
+  import { noteLabel } from "./noteLabel";
+  import PopoverMenu from "./PopoverMenu.svelte";
+  import SelectMenu from "./SelectMenu.svelte";
   import { currentAfterRemoval } from "./selection";
 
   let {
@@ -24,6 +29,8 @@
     view,
     selectedId,
     inFolder,
+    order,
+    filterColors,
     listKey,
     limit,
     selecting,
@@ -39,14 +46,21 @@
     onclear,
     ondelete,
     onundo = null,
+    onorder,
+    onfilter,
+    onreorder,
   }: {
     notes: NoteSummary[];
     view: NoteView;
     selectedId: string | null;
     /** 폴더 안의 메모를 보고 있는지 여부다. */
     inFolder: boolean;
+    /** 목록의 순서다. 예정된 항목은 이 값과 관계없이 마감일순이다. */
+    order: NoteOrder;
+    /** 목록을 가리는 색상이다. 비어 있으면 가리지 않는다. */
+    filterColors: readonly NoteColor[];
     /**
-     * 목록의 조건(보기, 폴더, 검색어)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
+     * 목록의 조건(보기, 폴더, 검색어, 색상)이다. 바뀌면 목록 전체를 한 번에 바꾼다.
      * 항목마다 사라지는 애니메이션을 주면 200개가 한꺼번에 움직여 저사양 PC에서 느려진다.
      */
     listKey: string;
@@ -73,18 +87,31 @@
     ondelete: (ids: string[]) => Promise<boolean>;
     /** 방금 지운 메모를 되돌린다. 되돌릴 것이 없으면 null이다. 목록에 포커스가 있을 때 Ctrl+Z가 부른다. */
     onundo?: (() => void) | null;
+    /** 목록의 순서를 고른다. */
+    onorder: (order: NoteOrder) => void;
+    /** 목록을 가릴 색상을 받는다. 빈 배열이면 가리지 않는다. */
+    onfilter: (colors: NoteColor[]) => void;
+    /** 메모를 끌어 놓았을 때 보이는 메모의 새 순서를 받는다. */
+    onreorder: (ids: string[]) => void;
   } = $props();
 
-  const NOT_READY = "아직 준비 중이에요";
   /** 검색에서 강조할 글자다. 앞뒤 공백은 찾지 않는다. */
   const needle = $derived(query.trim());
+  const filtering = $derived(filterColors.length > 0);
+  let filterOpen = $state(false);
 
-  const SORT_LABEL: Record<NoteView, string> = {
-    all: "최근 수정순",
-    tasks: "최근 수정순",
-    scheduled: "마감일순",
-    favorites: "최근 수정순",
-  };
+  function toggleFilterColor(color: NoteColor): void {
+    onfilter(filterColors.includes(color) ? filterColors.filter((item) => item !== color) : [...filterColors, color]);
+  }
+
+  const ORDER_OPTIONS: readonly { value: NoteOrder; label: string }[] = [
+    { value: "updated", label: "최근 수정순" },
+    { value: "created", label: "만든 날짜순" },
+    { value: "title", label: "제목순" },
+    { value: "manual", label: "직접 정렬" },
+  ];
+  /** 예정된 항목은 마감일순으로만 본다. */
+  const DUE_ORDER_LABEL = "마감일순";
 
   const EMPTY_LABEL: Record<NoteView, string> = {
     all: "아직 메모가 없어요",
@@ -96,6 +123,18 @@
   const chosen = $derived(new Set(selectedIds));
   const floating = $derived(new Set(floatingIds));
   const allChosen = $derived(notes.length > 0 && selectedIds.length >= notes.length);
+  /**
+   * 메모를 끌어서 순서를 바꿀 수 있는지다. 마감일순인 목록, 검색어나 색상으로 가린 목록, 여러 메모를 고르는 중에는
+   * 바꾸지 않는다. 가린 목록은 일부만 보이므로 끌어 놓은 자리가 전체 목록의 어디인지 정할 수 없다.
+   */
+  const sortable = $derived(view !== "scheduled" && needle === "" && !filtering && !selecting && !busy);
+  /** 끌어 놓은 순서를 반영할 때다. 항목이 이미 새 자리에 있으므로 선택 표시도 움직임 없이 옮긴다. */
+  let dropped = false;
+
+  function commitOrder(ids: string[]): void {
+    dropped = pane.querySelector("[data-reordering]") !== null;
+    onreorder(ids);
+  }
 
   let pane: HTMLElement;
   /**
@@ -109,7 +148,7 @@
   /** 직전에 배치한 메모다. 바뀌었을 때만 이동 애니메이션을 준다. 첫 배치 전에는 undefined다. */
   let placedId: string | null | undefined;
 
-  // mount와 해제
+  // 선택 표시를 만들고, 목록이 사라질 때 해제한다.
   $effect(() => {
     const created = new SlidingIndicator(scroller, indicator, "box");
     slider = created;
@@ -154,7 +193,9 @@
     const changed = placedId !== undefined && placedId !== current;
     placedId = current;
     // 선택이 같고 목록만 바뀌었으면 항목의 자리 이동(listFlip)을 따라간다.
-    slider?.place(current === null ? null : `[data-note="${CSS.escape(current)}"]`, changed ? "select" : "follow");
+    const mode = changed ? "select" : dropped ? "instant" : "follow";
+    dropped = false;
+    slider?.place(current === null ? null : `[data-note="${CSS.escape(current)}"]`, mode);
   });
 
   /** 항목의 아랫줄에 표시할 문구다. 예정된 항목에서는 마감일과 남은 날을 보여 준다. */
@@ -225,7 +266,34 @@
     return () => node.removeEventListener("keydown", onPaneKeydown);
   });
 
+  /** 고르기를 끝낸 뒤 고름 표시가 작아지며 사라지는 시간이다. CSS의 전환 시간과 같다. */
+  const CHECK_LEAVE_MILLISECONDS = 150;
+  /** 고름 표시를 그리는지다. 고르기를 끝내도 사라지는 동안에는 남겨 둔다. */
+  let checksShown = $state(false);
+  /** 고름 표시가 사라지는 중인지다. 표시를 항목마다 따로 움직이지 않고 목록의 상태 하나로 함께 움직인다. */
+  let checksLeaving = $state(false);
+
+  $effect(() => {
+    if (selecting) {
+      checksShown = true;
+      checksLeaving = false;
+      return;
+    }
+    if (!untrack(() => checksShown)) return;
+    if (prefersReducedMotion()) {
+      checksShown = false;
+      return;
+    }
+    checksLeaving = true;
+    const timer = setTimeout(() => {
+      checksShown = false;
+      checksLeaving = false;
+    }, CHECK_LEAVE_MILLISECONDS);
+    return () => clearTimeout(timer);
+  });
+
   // 고르기를 시작하거나 끝내면 누른 버튼이 사라진다. 포커스를 막대의 첫 버튼으로 옮겨 Esc와 Delete를 계속 받는다.
+  // 바뀌는 동안에는 사라지는 막대도 남아 있으므로 새로 나타난 막대에서 찾는다.
   let selectingSeen: boolean | undefined;
   $effect(() => {
     const first = selectingSeen === undefined;
@@ -233,8 +301,11 @@
     // 처음 그릴 때는 옮기지 않는다.
     if (first) return;
     void tick().then(() => {
-      if (document.activeElement !== document.body) return;
-      pane.querySelector<HTMLElement>(".bar .text-button")?.focus({ preventScroll: true });
+      // 누른 버튼은 사라지는 막대 안에 잠시 남아 있다. 포커스가 그 막대에 있거나 이미 잃었을 때만 옮긴다.
+      const active = document.activeElement;
+      if (active !== document.body && active?.closest(".bar") == null) return;
+      const bar = selecting ? "select" : "sort";
+      pane.querySelector<HTMLElement>(`.bar [data-bar="${bar}"] .text-button`)?.focus({ preventScroll: true });
     });
   });
 
@@ -258,7 +329,7 @@
 </script>
 
 <section class="list-pane" aria-label="메모 목록" bind:this={pane}>
-  <div class="search-row">
+  <div class="search-row" data-list-search>
     <label class="search" data-help="search">
       <Search size={16} />
       <input
@@ -276,15 +347,40 @@
         }}
       />
     </label>
-    <button type="button" class="pn-icon-button filter" aria-label="필터" title={NOT_READY} disabled>
-      <SlidersHorizontal size={17} />
-    </button>
+    <div class="filter-anchor">
+      <button
+        type="button"
+        class="pn-icon-button filter"
+        class:active={filtering}
+        aria-label={filtering ? `필터 (색상 ${filterColors.length}개 적용 중)` : "필터"}
+        aria-haspopup="menu"
+        aria-expanded={filterOpen}
+        title="필터"
+        onclick={() => (filterOpen = !filterOpen)}
+      >
+        <SlidersHorizontal size={17} />
+        {#if filtering}
+          <span class="filter-dot" aria-hidden="true" in:popIn={{ y: 0, scale: 0.3, duration: 280 }} out:popOut={{ y: 0, scale: 0.3 }}></span>
+        {/if}
+      </button>
+      <PopoverMenu bind:open={filterOpen} label="메모 필터">
+        <div class="menu-label">색상으로 보기</div>
+        <ColorSwatches value={filterColors} onselect={toggleFilterColor} />
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" disabled={!filtering} onclick={() => onfilter([])}>
+          <X size={16} />
+          필터 지우기
+        </button>
+      </PopoverMenu>
+    </div>
   </div>
 
-  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다. -->
+  <!-- 고르는 중에는 정렬 표시의 자리에 고른 수와 동작을 둔다. 높이가 같아 목록이 움직이지 않는다.
+       두 내용은 같은 칸에 겹쳐 놓인다. 고르기를 시작하면 정렬 표시가 위로 빠지고 선택 막대가 아래에서 올라오며,
+       끝내면 반대로 움직인다. -->
   <div class="bar">
     {#if selecting}
-      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
+      <div class="bar-inner" data-bar="select" in:popIn={{ y: 9, scale: 1, duration: 300 }} out:popOut={{ y: 7, scale: 1, duration: 140 }}>
         <span class="count" aria-live="polite">{selectedIds.length}개 선택</span>
         <button type="button" class="text-button" onclick={() => (allChosen ? onclear() : onselectall())}>
           {allChosen ? "선택 해제" : "전체 선택"}
@@ -310,11 +406,15 @@
         </button>
       </div>
     {:else}
-      <div class="bar-inner" in:fadeIn={{ duration: 160 }}>
-        <span class="sort">
-          {SORT_LABEL[view]}
-          <ChevronDown size={14} />
-        </span>
+      <div class="bar-inner" data-bar="sort" in:popIn={{ y: -9, scale: 1, duration: 300 }} out:popOut={{ y: -7, scale: 1, duration: 140 }}>
+        {#if view === "scheduled"}
+          <span class="sort">{DUE_ORDER_LABEL}</span>
+        {:else}
+          <span class="sort">
+            <span class="label-hidden" id="note-order-label">목록 순서</span>
+            <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
+          </span>
+        {/if}
         {#if notes.length > 0}
           <button type="button" class="text-button" title="여러 메모 고르기" onclick={() => onselecting(true)}>
             <ListChecks size={14} />
@@ -331,15 +431,24 @@
     {#key listKey}
     {#if notes.length === 0}
       <p class="empty">
-        {needle !== "" ? "찾는 메모가 없어요" : inFolder && view === "all" ? "이 폴더에 메모가 없어요" : EMPTY_LABEL[view]}
+        {needle !== ""
+          ? "찾는 메모가 없어요"
+          : filtering
+            ? "고른 색상의 메모가 없어요"
+            : inFolder && view === "all"
+              ? "이 폴더에 메모가 없어요"
+              : EMPTY_LABEL[view]}
       </p>
     {:else}
-      <ul class="items">
+      <ul class="items" class:checks-leaving={checksLeaving} use:dragReorder={{ item: "li.row", scroller: ".scroller", disabled: !sortable, oncommit: commitOrder }}>
         {#each rows as note, index (note.id)}
+          {@const label = noteLabel(note)}
           <li
             class="row"
+            data-reorder-id={note.id}
             class:lazy={index >= LAZY_FROM}
             class:chosen={selecting && chosen.has(note.id)}
+            style:--check-order={index < LAZY_FROM ? index : null}
             animate:listFlip
             out:popOut={{ y: 0, scale: 0.94 }}
           >
@@ -354,8 +463,8 @@
             >
               <span class="content">
                 <span class="head">
-                  <span class="title" class:untitled={note.title === ""}>
-                    {#if note.title === ""}제목 없음{:else}{@render marked(note.title)}{/if}
+                  <span class="title" class:untitled={label.empty}>
+                    {#if label.empty}{label.name}{:else}{@render marked(label.name)}{/if}
                   </span>
                   {#if note.favorite}
                     <span class="star-slot" in:popIn={{ y: 0, scale: 0.3, duration: 360 }} out:popOut={{ y: 0, scale: 0.5 }}>
@@ -365,7 +474,7 @@
                   <span class="dot" data-note-color={note.color} aria-hidden="true"></span>
                 </span>
                 <span class="preview">
-                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(note.preview || "내용 없음")}{/if}
+                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(label.rest || (label.empty || note.title.trim() !== "" ? "내용 없음" : "\u00a0"))}{/if}
                 </span>
                 <!-- 메모 창으로 떠 있다는 표시는 날짜 줄 안에 놓는다. 줄의 높이가 그대로라 목록이 움직이지 않는다. -->
                 <span class="meta">
@@ -384,7 +493,7 @@
               </span>
             </button>
             <!-- 삭제 버튼과 고름 표시는 같은 자리에 놓인다. 고르기를 시작해도 내용이 밀리지 않는다. -->
-            {#if selecting}
+            {#if checksShown}
               <span class="check" class:on={chosen.has(note.id)} aria-hidden="true">
                 {#if chosen.has(note.id)}<Check size={12} strokeWidth={3} />{/if}
               </span>
@@ -394,7 +503,8 @@
                 type="button"
                 class="row-delete"
                 tabindex="-1"
-                aria-label={`${note.title || "제목 없음"} 메모 삭제`}
+                data-no-drag
+                aria-label={`${label.name} 메모 삭제`}
                 title="메모 삭제 (Delete)"
                 disabled={busy}
                 onclick={() => remove([note.id])}
@@ -466,14 +576,41 @@
     color: var(--pn-text-secondary);
   }
 
-  .filter {
+  /* 필터 메뉴의 기준이다. 메뉴는 버튼의 오른쪽 끝에 맞춰 아래로 펼쳐진다. */
+  .filter-anchor {
+    position: relative;
     flex: none;
+  }
+
+  .filter {
+    position: relative;
     width: 36px;
     height: 36px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      color 200ms var(--pn-ease-soft);
+  }
+
+  .filter.active {
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent-strong);
+  }
+
+  /* 조건이 적용되어 있다는 표시다. */
+  .filter-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border: 1.5px solid var(--pn-app-list);
+    border-radius: 50%;
+    background: var(--pn-accent);
   }
 
   .bar {
     animation: rise-soft 0.6s var(--pn-ease-soft) 180ms backwards;
+    display: grid;
     flex: none;
     height: 36px;
     padding: 4px 8px 0 18px;
@@ -481,8 +618,10 @@
 
   .bar-inner {
     display: flex;
+    grid-area: 1 / 1;
     align-items: center;
     gap: 2px;
+    min-width: 0;
     height: 100%;
   }
 
@@ -493,6 +632,48 @@
     margin-right: auto;
     color: var(--pn-text-subtle);
     font-size: 13px;
+  }
+
+  /* 순서를 고르는 칸의 글자를 이전의 순서 표시와 같은 자리, 같은 크기로 둔다. */
+  .bar .sort :global(.field.compact) {
+    margin-left: -8px;
+  }
+
+  .bar .sort :global(.field.compact .trigger) {
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .label-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 끄는 메모는 떠 있는 것처럼 보인다. 화면 밖 항목에 쓰는 그리기 제한을 풀어 그림자가 잘리지 않게 한다. */
+  li.row:global([data-dragging]) {
+    content-visibility: visible;
+  }
+
+  li.row:global([data-dragging]) .note {
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-md);
+  }
+
+  li.row:global([data-dragging]) .row-delete {
+    opacity: 0;
+  }
+
+  /* 끄는 동안 선택 표시는 항목을 따라가지 못한다. 표시를 숨기고 열려 있는 메모에 같은 바탕을 준다. */
+  .scroller:has(:global([data-reordering])) .indicator {
+    visibility: hidden;
+  }
+
+  .items:global([data-reordering]) .note[aria-current="true"] {
+    background: var(--pn-app-selected-list);
   }
 
   .count {
@@ -645,14 +826,36 @@
     background: var(--pn-surface);
     color: var(--pn-on-accent);
     pointer-events: none;
+    /* 처음 그려지는 항목들은 위에서부터 차례로 나타난다. 미뤄 그리는 항목은 차례를 두지 않는다. */
+    animation: check-in 260ms var(--pn-ease-spring) calc(var(--check-order, 0) * 16ms) backwards;
     transition:
       background-color 160ms var(--pn-ease-soft),
-      border-color 160ms var(--pn-ease-soft);
+      border-color 160ms var(--pn-ease-soft),
+      opacity 150ms var(--pn-ease-soft),
+      scale 150ms var(--pn-ease-soft);
   }
 
   .check.on {
     border-color: var(--pn-accent);
     background: var(--pn-accent);
+  }
+
+  /* 고른 표시의 체크는 커지며 나타난다. */
+  .check > :global(svg) {
+    animation: check-in 220ms var(--pn-ease-spring) backwards;
+  }
+
+  /* 고르기를 끝내면 모든 표시가 함께 작아지며 사라진다. */
+  .checks-leaving .check {
+    opacity: 0;
+    scale: 0.5;
+  }
+
+  @keyframes check-in {
+    from {
+      opacity: 0;
+      scale: 0.4;
+    }
   }
 
   /* 고른 메모는 테두리로, 편집 화면에 열린 메모는 바탕으로 구분한다. */

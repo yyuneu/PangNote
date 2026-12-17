@@ -2,17 +2,24 @@
   import { onMount, tick } from "svelte";
 
   import { resolveAppShortcut } from "./lib/shortcuts";
-  import HelpOverlay from "./lib/ui/HelpOverlay.svelte";
-  import CalendarWidget from "./lib/windows/CalendarWidget.svelte";
-  import MainWindow from "./lib/windows/MainWindow.svelte";
-  import SenecaWidget from "./lib/windows/SenecaWidget.svelte";
-  import StickyWindow from "./lib/windows/StickyWindow.svelte";
+  import type MainWindow from "./lib/windows/MainWindow.svelte";
+  import type StickyWindow from "./lib/windows/StickyWindow.svelte";
 
   const params = new URLSearchParams(window.location.search);
   // 독립 메모 창은 주소의 note 값으로 표시할 메모를 전달받는다.
   const standaloneNoteId = params.get("note");
   // 위젯 창은 주소의 widget 값으로 구분한다.
   const widget = params.get("widget");
+
+  /**
+   * 창의 종류마다 화면의 코드를 따로 불러온다. 창 하나가 다른 종류의 화면 코드를 읽고 실행하지 않는다.
+   * 창들이 화면 프로세스 하나를 함께 쓰므로, 창을 띄울 때 실행하는 코드가 적을수록 다른 창이 멈추는 시간이 짧다.
+   */
+  const calendarWidget = widget === "calendar" ? import("./lib/windows/CalendarWidget.svelte") : null;
+  const senecaWidget = widget === "seneca" ? import("./lib/windows/SenecaWidget.svelte") : null;
+  const stickyWindow =
+    widget === null && standaloneNoteId !== null ? import("./lib/windows/StickyWindow.svelte") : null;
+  const mainWindow = widget === null && standaloneNoteId === null ? import("./lib/windows/MainWindow.svelte") : null;
 
   let helpOpen = $state(false);
   let content = $state<MainWindow | StickyWindow | null>(null);
@@ -60,19 +67,30 @@
 
 <!-- 사용법 안내가 열려 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
 <main inert={helpOpen}>
-  {#if widget === "calendar"}
-    <CalendarWidget {helpOpen} onhelp={openHelp} />
-  {:else if widget === "seneca"}
-    <SenecaWidget {helpOpen} onhelp={openHelp} />
-  {:else if standaloneNoteId !== null}
-    <StickyWindow bind:this={content} noteId={standaloneNoteId} {helpOpen} onhelp={openHelp} />
-  {:else}
-    <MainWindow bind:this={content} {helpOpen} onhelp={openHelp} />
+  {#if calendarWidget}
+    {#await calendarWidget then { default: CalendarWidget }}
+      <CalendarWidget {helpOpen} onhelp={openHelp} />
+    {/await}
+  {:else if senecaWidget}
+    {#await senecaWidget then { default: SenecaWidget }}
+      <SenecaWidget {helpOpen} onhelp={openHelp} />
+    {/await}
+  {:else if stickyWindow && standaloneNoteId !== null}
+    {#await stickyWindow then { default: StickyWindow }}
+      <StickyWindow bind:this={content} noteId={standaloneNoteId} {helpOpen} onhelp={openHelp} />
+    {/await}
+  {:else if mainWindow}
+    {#await mainWindow then { default: MainWindow }}
+      <MainWindow bind:this={content} {helpOpen} onhelp={openHelp} />
+    {/await}
   {/if}
 </main>
 
+<!-- 사용법 안내는 처음 열 때 불러온다. -->
 {#if helpOpen}
-  <HelpOverlay onclose={closeHelp} />
+  {#await import("./lib/ui/HelpOverlay.svelte") then { default: HelpOverlay }}
+    <HelpOverlay onclose={closeHelp} />
+  {/await}
 {/if}
 
 <style>

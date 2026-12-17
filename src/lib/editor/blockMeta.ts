@@ -350,7 +350,7 @@ class MetaParagraphView implements NodeView {
     }
 
     if (this.rendered) {
-      // 체크박스가 새로 생기거나 완료로 바뀌면 통통 튄다. 마감일이 새로 붙으면 튀어나온다.
+      // 체크박스가 새로 생기거나 완료로 바뀌면 스프링 곡선으로 커졌다가 돌아온다. 마감일이 새로 붙으면 커지며 나타난다.
       if (this.checkbox && (!hadCheckbox || (checked === true && !wasChecked))) {
         springPop(this.checkbox, hadCheckbox ? 0.7 : 0.4);
       }
@@ -510,7 +510,11 @@ export const BlockMeta = Extension.create<
         if (paragraph.type.name !== META_NODE || !hasMeta(paragraph)) return false;
 
         return editor.commands.command(({ tr, state }) => {
-          const marks = state.storedMarks ?? state.selection.$to.marks();
+          // 웹 링크처럼 다음 줄로 이어지지 않는 서식은 뺀다. 기본 분할과 같다.
+          const { splittableMarks } = editor.extensionManager;
+          const marks = (state.storedMarks ?? state.selection.$to.marks()).filter((mark) =>
+            splittableMarks.includes(mark.type.name),
+          );
           if (!tr.selection.empty) tr.deleteSelection();
 
           const $cursor = tr.selection.$from;

@@ -17,6 +17,7 @@
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
   import { previewBlocks } from "./docPreview";
+  import { noteLabel } from "./noteLabel";
   import { trapFocus } from "./focusTrap";
 
   let {
@@ -51,12 +52,13 @@
   async function select(id: number): Promise<void> {
     selectedId = id;
     error = null;
+    // 읽어 둔 버전을 골라도 번호를 올린다. 앞서 고른 버전의 내용이 늦게 도착해 이 버전을 덮지 않게 한다.
+    const token = ++loadToken;
     const cached = cache.get(id);
     if (cached) {
       detail = cached;
       return;
     }
-    const token = ++loadToken;
     try {
       const loaded = await getNoteVersion(id);
       cache.set(id, loaded);
@@ -169,6 +171,7 @@
           <p class="empty" in:fadeIn>아직 남은 버전이 없어요. 메모를 고치면 처음 저장할 때부터 남아요.</p>
         {:else}
           {#each versions as version, index (version.id)}
+            {@const label = noteLabel(version)}
             <button
               type="button"
               class="version"
@@ -178,8 +181,8 @@
               onclick={() => void select(version.id)}
             >
               <span class="when">{formatDateTime(new Date(version.createdAt))}</span>
-              <span class="what">{version.title || "제목 없음"}</span>
-              <span class="snippet">{version.preview || "내용 없음"}</span>
+              <span class="what">{label.name}</span>
+              <span class="snippet">{label.rest || (label.empty || version.title.trim() !== "" ? "내용 없음" : "\u00a0")}</span>
             </button>
           {/each}
         {/if}

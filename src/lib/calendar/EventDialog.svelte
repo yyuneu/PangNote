@@ -35,6 +35,7 @@
   import { weekdayOf } from "../ui/calendar";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { trapFocus } from "../ui/focusTrap";
+  import { noteLabel } from "../ui/noteLabel";
   import Segmented from "../ui/Segmented.svelte";
   import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
@@ -50,6 +51,7 @@
     today,
     onclose,
     onchanged,
+    onlateerror,
     onopennote,
   }: {
     target: DialogTarget;
@@ -57,6 +59,8 @@
     onclose: () => void;
     /** 저장하거나 지운 뒤에 부른다. 캘린더가 다시 읽는다. */
     onchanged: () => void;
+    /** 창을 닫은 뒤에 저장이나 삭제가 실패했을 때다. 창에 보일 수 없으므로 캘린더가 알린다. */
+    onlateerror: (message: string) => void;
     /** 메모를 연다. 없으면 메모를 여는 버튼을 보이지 않는다. */
     onopennote?: (noteId: string) => void;
   } = $props();
@@ -108,6 +112,9 @@
   let scopeAsk = $state<"save" | "delete" | null>(null);
   let confirmDelete = $state(false);
 
+  /** 이미 닫은 창인지다. 늦게 끝난 저장이 그 뒤에 새로 연 창을 닫지 않게 한다. */
+  let closed = false;
+
   let dialog: HTMLElement;
   let titleInput = $state<HTMLInputElement | null>(null);
 
@@ -138,7 +145,7 @@
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 
   function noteName(note: NoteSummary): string {
-    return note.title.trim() || "제목 없음";
+    return noteLabel(note).name;
   }
 
   const noteOptions = $derived(notes.map((note) => ({ value: note.id, label: noteName(note) })));
@@ -181,6 +188,12 @@
     };
   }
 
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    onclose();
+  }
+
   async function run(action: () => Promise<void>): Promise<void> {
     if (saving) return;
     saving = true;
@@ -188,9 +201,10 @@
     try {
       await action();
       onchanged();
-      onclose();
+      close();
     } catch (cause) {
-      error = describeError(cause);
+      if (closed) onlateerror(describeError(cause));
+      else error = describeError(cause);
     } finally {
       saving = false;
     }
@@ -250,7 +264,7 @@
   }
 
   function openNote(noteId: string): void {
-    onclose();
+    close();
     onopennote?.(noteId);
   }
 
@@ -264,7 +278,7 @@
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || scopeAsk !== null || confirmDelete || repeatOpen) return;
     event.preventDefault();
-    onclose();
+    close();
   }
 
   async function load(): Promise<void> {
@@ -326,7 +340,7 @@
     <header class="head">
       <span class="head-icon" aria-hidden="true"><CalendarDays size={17} /></span>
       <h2 id="event-dialog-title">{heading}</h2>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={close}>
         <X size={18} />
       </button>
     </header>
@@ -343,12 +357,13 @@
       {/if}
 
       {#if mode === "task" && editing}
+        {@const source = notes.find((note) => note.id === editing?.noteId)}
         <!-- 할 일의 글은 메모에 있다. 여기에서는 날짜와 완료 여부만 바꾼다. -->
         <div class="task-card" class:done>
           <p class="task-title">{editing.title.trim() || "내용 없는 Todo"}</p>
           <div class="task-source">
             <NotepadText size={14} />
-            <span class="source-name">{editing.noteTitle?.trim() || "제목 없음"}</span>
+            <span class="source-name">{source ? noteName(source) : editing.noteTitle?.trim() || "제목 없음"}</span>
             {#if onopennote && editing.noteId}
               {@const noteId = editing.noteId}
               <button type="button" class="link" onclick={() => openNote(noteId)}>
@@ -514,7 +529,7 @@
         </button>
       {/if}
       <span class="spacer"></span>
-      <button type="button" class="pn-button" onclick={onclose}>취소</button>
+      <button type="button" class="pn-button" onclick={close}>취소</button>
       <button type="button" class="pn-button-primary" disabled={!canSave} onclick={() => save()}>저장</button>
     </footer>
   </div>
@@ -861,7 +876,7 @@
     transition: translate 300ms var(--pn-ease-spring);
   }
 
-  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 살짝 움직인다. */
+  /* 누르면 창이 열리는 줄이다. 올리면 화살표가 열리는 쪽으로 조금 움직인다. */
   .repeat-row:hover:not(:disabled) .chevron {
     translate: 3px 0;
   }

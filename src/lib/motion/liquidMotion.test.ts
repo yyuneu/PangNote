@@ -34,7 +34,8 @@ describe("liquidKeyframes", () => {
     const frames = liquidKeyframes(box(0), box(160));
     expect(frames).toHaveLength(25);
     expect(frames[24].transform).toBe("translate(0.00px, 160.00px) scale(1.0000, 1.0000)");
-    expect(frames.every((frame) => frame.transformOrigin === "center")).toBe(true);
+    // 기준점을 키프레임에 넣으면 합성 스레드에서 실행되지 않는다.
+    expect(frames.every((frame) => Object.keys(frame).join() === "transform")).toBe(true);
   });
 
   it("첫 키프레임은 출발 위치에 있다", () => {

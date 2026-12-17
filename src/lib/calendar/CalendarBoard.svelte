@@ -16,6 +16,7 @@
     addDays,
     CALENDAR_WEEKS,
     dateAfterKey,
+    DayClicks,
     dayLabel,
     isWithinRange,
     monthGrid,
@@ -98,6 +99,7 @@
 
   let root: HTMLElement;
   let grid = $state<HTMLElement | null>(null);
+  const clicks = new DayClicks();
   /** 달이나 주가 바뀔 때 밀려 들어오는 영역이다. */
   let pane = $state<HTMLElement | null>(null);
 
@@ -147,6 +149,10 @@
     selected = date;
     // 새 달이나 주는 넘어온 방향에서 밀려 들어온다. 크기는 그대로다.
     if (before !== after) slideFrom(pane, after > before ? 18 : -18, 0, 260);
+  }
+
+  function onDayClick(event: MouseEvent, date: DateString): void {
+    if (clicks.accept(event.detail, date, pageOf(date) !== pageOf(selected))) select(date);
   }
 
   function step(direction: number): void {
@@ -434,8 +440,8 @@
               aria-label={cellLabel(cell.date, list)}
               title={cellTitle(list)}
               tabindex={cell.date === selected ? 0 : -1}
-              onclick={() => select(cell.date)}
-              ondblclick={() => openNew(cell.date)}
+              onclick={(event) => onDayClick(event, cell.date)}
+              ondblclick={() => openNew(clicks.date ?? cell.date)}
             >
               <span class="cell-head">
                 <span class="num">{cell.day}</span>
@@ -516,8 +522,18 @@
   </div>
 </section>
 
+<!-- 창은 대상을 처음에만 읽는다. 닫히는 동안 다른 대상을 열면 닫히던 창을 되살리지 않고 새로 만든다. -->
 {#if dialog}
-  <EventDialog target={dialog} {today} onclose={() => (dialog = null)} onchanged={data.scheduleReload} {onopennote} />
+  {#key dialog}
+    <EventDialog
+      target={dialog}
+      {today}
+      onclose={() => (dialog = null)}
+      onchanged={data.scheduleReload}
+      onlateerror={(message) => data.showActionError(message)}
+      {onopennote}
+    />
+  {/key}
 {/if}
 
 <style>

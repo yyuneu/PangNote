@@ -114,6 +114,21 @@ describe("캘린더의 변경을 편집 중인 문서에 적용한다", () => {
     expect(content[0].attrs).toMatchObject({ id: "new", checked: false, due: "2026-12-18" });
   });
 
+  it("마감일만 있는 빈 문단은 남기고 그 아래에 더한다", () => {
+    const changes = [
+      { type: "append", title: "할 일", due: "2026-12-20" },
+      { type: "text", lines: ["세네카 계산"] },
+    ] as const;
+    for (const change of changes) {
+      const editor = make([{ type: "paragraph", attrs: { id: "a", checked: null, due: "2026-12-18" } }]);
+      const copied = change.type === "text" ? { ...change, lines: [...change.lines] } : change;
+      expect(applyTaskPatch(editor, { noteId: "n", blockId: "new", change: copied })).toBe(true);
+      expect(blocks(editor)).toHaveLength(2);
+      expect(attrs(editor, 0)).toMatchObject({ id: "a", checked: null, due: "2026-12-18" });
+      expect(attrs(editor, 1).id).toBe("new");
+    }
+  });
+
   it("더한 글은 줄바꿈으로 나눈 일반 문단 하나로 끝에 넣는다", () => {
     const editor = make([task("a", null, null, "첫 줄")]);
     const patch = {

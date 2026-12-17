@@ -45,7 +45,7 @@
     if (!outcome.ok || spineMm === null) return "";
     const parts = [`(${formatInput(input.trimWidth ?? 0)} × 2)`, formatMm(spineMm)];
     if (cover.flaps) parts.push(`날개(${formatInput(input.flapFront ?? 0)} × 2)`);
-    parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
+    if (cover.bleedIncluded) parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
     // 항의 안에서는 줄을 바꾸지 않는다. 좁은 창에서는 더하기 기호 앞에서만 줄이 바뀐다.
     return parts.map((part) => part.replaceAll(" ", " ")).join(" + ");
   });
@@ -76,7 +76,7 @@
 
 <!--
   표지를 펼친 작업 크기다. 뒷표지, 책등, 앞표지를 나란히 놓고 날개와 도련을 더한다.
-  접어 두면 계산만 하지 않고 그리지도 않는다.
+  접어 두면 내용을 그리지 않는다.
 -->
 <section class="cover" aria-labelledby="{uid}-title">
   <button
@@ -183,7 +183,6 @@
         <div class="final">
           <div class="final-head">
             <span class="sn-label">최종 작업 크기</span>
-            <span class="sn-hint">{cover.flaps ? "날개·도련 포함" : "도련 포함"}</span>
             <button
               type="button"
               class="pn-icon-button copy"
@@ -201,6 +200,15 @@
           {:else}
             <span class="sn-hint">{problem}</span>
           {/if}
+          <!-- 표지를 한 장으로 뽑을 때처럼 도련 없는 크기가 필요하면 끈다. 머리줄에 두면 기본 창 폭에서 넘치므로 아래 줄에 둔다. -->
+          <span class="bleed-toggle">
+            <Toggle
+              checked={cover.bleedIncluded}
+              label="작업 크기에 도련 포함"
+              onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
+            />
+            <span class="sn-hint">{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
+          </span>
         </div>
       </div>
     </div>
@@ -378,12 +386,16 @@
     gap: 6px;
   }
 
-  .final-head > .sn-hint {
+  .final-head > .sn-label {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  .bleed-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
   }
 
   .copy {

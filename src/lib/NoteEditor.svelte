@@ -3,48 +3,61 @@
   import Bold from "@lucide/svelte/icons/bold";
   import Check from "@lucide/svelte/icons/check";
   import ChevronsRight from "@lucide/svelte/icons/chevrons-right";
+  import Copy from "@lucide/svelte/icons/copy";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ExternalLink from "@lucide/svelte/icons/external-link";
-  import FileText from "@lucide/svelte/icons/file-text";
   import FolderIcon from "@lucide/svelte/icons/folder";
-  import LinkIcon from "@lucide/svelte/icons/link";
-  import Network from "@lucide/svelte/icons/network";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Italic from "@lucide/svelte/icons/italic";
   import List from "@lucide/svelte/icons/list";
   import ListOrdered from "@lucide/svelte/icons/list-ordered";
   import SquareCheck from "@lucide/svelte/icons/square-check";
+  import Type from "@lucide/svelte/icons/type";
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
   import Underline from "@lucide/svelte/icons/underline";
   import type { Editor } from "@tiptap/core";
+  import { Selection, TextSelection } from "@tiptap/pm/state";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
   import { KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
+  import { COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
+  import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
-  import { defaultLinkName } from "./editor/linkPath";
+  import { defaultLinkName, guessLinkKind } from "./editor/linkPath";
   import { isValidDateString, msUntilNextLocalMidnight, todayLocal } from "./editor/dday";
   import { applyTaskPatch } from "./editor/taskPatch";
+  import { webUrl } from "./editor/webLink";
   import { listCalendar, NOTE_TASK_PATCHED, type TaskPatch } from "./ipc/calendar";
   import {
     describeError,
     getNote,
+    inspectDroppedPaths,
     isNotFound,
     isRevisionConflict,
     openLink,
+    openWebLink,
     pickLinkPath,
     saveNote,
+    type DroppedPath,
     type Note,
   } from "./ipc/notes";
+  import { prefersReducedMotion } from "./motion/prefersReducedMotion";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
+  import CopyDrop from "./ui/CopyDrop.svelte";
   import DatePicker from "./ui/DatePicker.svelte";
   import { warmDatePicker } from "./ui/warmDatePicker";
+  import FindBar from "./ui/FindBar.svelte";
+  import { noteLabel, type NoteLabel } from "./ui/noteLabel";
   import FileLinkDialog, { type LinkMode } from "./ui/FileLinkDialog.svelte";
   import PopoverMenu from "./ui/PopoverMenu.svelte";
+  import StripTitle from "./ui/StripTitle.svelte";
   import { popIn, popOut } from "./motion/transitions";
   import { cssFontFamily } from "./fonts";
   import { SaveClient, type SaveState } from "./save/saveClient";
@@ -57,8 +70,11 @@
     autofocus = true,
     onsaved,
     onloaded,
+    onabandon,
     onclose,
-    toolbarEnd,
+    strip,
+    rolled = null,
+    onneedview,
   }: {
     noteId: string;
     /** 내용을 바꿀 수 없게 보여 주는지 여부다. */
@@ -73,10 +89,22 @@
     onsaved?: () => void;
     /** 메모를 불러온 뒤 호출된다. */
     onloaded?: (note: Note) => void;
+    /**
+     * 지워져서 저장할 수 없는 메모를 닫는다. 메모 관리 창이 준다.
+     * 저장을 기다리면 닫을 수 없으므로 받은 쪽은 저장을 확인하지 않고 다른 메모로 옮긴다.
+     */
+    onabandon?: () => void;
     /** 창을 닫기 직전에, 변경을 모두 저장한 뒤 호출된다. */
     onclose?: () => Promise<void> | void;
-    /** 도구 모음의 오른쪽 끝에 놓을 버튼이다. */
-    toolbarEnd?: Snippet;
+    /** 독립 메모 창의 머리띠다. 편집기 위에 그리며 제목란을 받아 안에 놓는다. 주지 않으면 제목란을 본문 위에 둔다. */
+    strip?: Snippet<[Snippet]>;
+    /**
+     * 창을 접고 펴는 동안과 접혀 있는 동안 고정할 편집기의 크기다. 창 크기가 바뀌는 동안 본문을 다시 배치하지 않고,
+     * 스크롤 위치도 그대로 남는다. `hidden`이면 보이지 않고 입력도 받지 않는다.
+     */
+    rolled?: { width: number; height: number; hidden: boolean } | null;
+    /** 저장하지 못한 안내처럼 사용자가 봐야 하는 것이 생기면 호출된다. 접혀 있는 창을 펴는 데 쓴다. */
+    onneedview?: () => void;
   } = $props();
 
   const SAVE_STATE_LABEL: Record<SaveState, string> = {
@@ -137,8 +165,6 @@
 
   let styleMenuOpen = $state(false);
 
-  /** 파일·폴더 링크의 화면 상태다. */
-  let linkMenuOpen = $state(false);
   /** 좁은 창에서 숨긴 서식·목록·링크 단추를 여는 메뉴다. */
   let overflowMenuOpen = $state(false);
   /** 링크 추가·수정 창이다. `editPos`가 있으면 그 자리의 링크를 고친다. */
@@ -146,15 +172,46 @@
   /** 링크를 오른쪽 클릭해 연 메뉴다. 좌표는 메모 영역 기준이다. */
   let chipMenu = $state<{ pos: number; attrs: FileLinkAttrs; left: number; top: number } | null>(null);
   let chipMenuOpen = $state(false);
+  /** 클릭 복사를 오른쪽 클릭해 연 메뉴다. */
+  let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
+  let copyMenuOpen = $state(false);
+  /** 복사했다고 메모 아래에 잠깐 떠오르는 방울이다. */
+  let copyDrop = $state<CopyDrop | null>(null);
+  /** 찾기 줄이 열려 있는지 여부다. */
+  let finding = $state(false);
+  let findQuery = $state("");
+  let findInfo = $state({ index: -1, total: 0 });
+  let findBar = $state<FindBar | null>(null);
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 찾기를 닫은 뒤 표시가 옅어지는 시간이다. 이 시간이 지나면 표시를 없앤다. */
+  const FIND_FADE = 220;
   /** 링크를 넣을 자리다. 선택 창이나 추가 창을 여는 동안 편집기의 선택이 흐트러져도 이 자리에 넣는다. */
   let linkRange: { from: number; to: number } | null = null;
   /** 링크를 열거나 고른 결과를 잠시 알리는 문구다. */
   let notice = $state<{ id: number; text: string; danger: boolean } | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const NOTICE_MS = 4500;
+  /** 끌어온 파일이 놓일 자리의 선이다. 좌표는 메모 영역 기준이다. */
+  let dropLine = $state<DropLine | null>(null);
+  /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
+  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number } | null = null;
+  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
+  const dropping = new Set<DropTarget>();
+  /** 한 번에 놓을 수 있는 항목의 수다. */
+  const DROP_LIMIT = 100;
+  /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
+  const DROP_SCROLL_EDGE = 28;
+  /** 본문을 넘기는 속도다. 화면을 한 번 그릴 때의 픽셀이다. */
+  const DROP_SCROLL_STEP = 7;
+  /** 마우스를 올린 웹 링크의 주소를 보여 주는 말풍선이다. `anchor`는 링크의 화면 위치다. */
+  let webTip = $state<{ url: string; anchor: DOMRect } | null>(null);
+  let webTipTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 링크 위를 지나가기만 할 때는 말풍선이 뜨지 않게 기다리는 시간이다. */
+  const WEB_TIP_DELAY = 350;
 
   let editorElement: HTMLElement;
-  let titleInput: HTMLInputElement;
+  let titleInput = $state<HTMLInputElement | null>(null);
+  let stripTitle = $state<StripTitle | null>(null);
   let editor: Editor | null = null;
   let client: SaveClient | null = null;
   /** 컴포넌트가 제거된 뒤에 도착한 불러오기 결과를 무시하기 위한 표시다. */
@@ -165,6 +222,8 @@
   let earlyPatches: TaskPatch[] = [];
 
   let title = $state("");
+  /** 본문에 아무것도 없는지 여부다. 체크박스나 마감일만 있는 문단은 비어 있는 것으로 보지 않는다. */
+  let bodyEmpty = $state(false);
   let loaded = $state(false);
   let loading = $state(false);
   let saveState = $state<SaveState>("saved");
@@ -181,6 +240,8 @@
     italic: false,
     underline: false,
     strike: false,
+    /** 고른 범위에 클릭 복사가 있는지 여부다. */
+    copyChip: false,
     bulletList: false,
     orderedList: false,
     /** 커서가 있는 문단의 제목 단계다. 본문이면 0이다. */
@@ -189,9 +250,9 @@
     meta: false,
   });
 
-  /** 불러오기가 끝났고 충돌 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
   /** 충돌했거나 메모가 지워진 뒤에는 입력해도 저장되지 않는다. */
   const stopped = $derived(saveState === "conflict" || saveState === "gone");
+  /** 불러오기가 끝났고 저장이 멈춘 상태가 아니며 읽기 전용이 아닐 때만 편집할 수 있다. */
   const editable = $derived(loaded && !stopped && !readonly);
   /** 창이 활성 상태인지 여부다. 독립 메모 창은 활성일 때만 도구 모음을 보인다. */
   let windowActive = $state(typeof document === "undefined" || document.hasFocus());
@@ -209,11 +270,157 @@
     return client ? client.flush() : true;
   }
 
-  /** 바로 입력할 수 있도록 제목이 비어 있으면 제목에, 아니면 본문의 끝에 커서를 둔다. */
+  /**
+   * 바로 입력할 수 있도록 제목이 비어 있으면 제목에, 아니면 본문의 끝에 커서를 둔다.
+   * 제목이 머리띠에 있으면 늘 본문에 둔다.
+   */
   export function focus(): void {
     if (!editor || !editable) return;
-    if (title === "") titleInput.focus();
+    if (title === "" && titleInput) titleInput.focus();
     else editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
+  }
+
+  /**
+   * 메모를 불러오는 사이에 사용자가 다른 입력 칸이나 대화 상자로 옮겨 갔는지다. 포커스를 가져오면 이어서 누른 키가
+   * 방금 열린 메모에 입력된다. 닫히는 중인 대화 상자(inert)와 곧 사라질 앞 메모의 칸은 세지 않는다.
+   * `left`는 사용자가 이미 떠난 것으로 보는 입력 칸이다.
+   */
+  function focusTaken(left: Element | null): boolean {
+    const active = document.activeElement;
+    if (active === null || active.closest(".note, [inert]") !== null) return false;
+    if (active.closest('[aria-modal="true"], [data-list-search]') !== null) return true;
+    return active !== left && active.matches("input, textarea, select");
+  }
+
+  /** 머리띠의 제목에서 본문의 처음으로 내려간다. */
+  function enterBody(): void {
+    editor?.chain().focus("start").setMeta(KEEP_DUE, true).run();
+  }
+
+  /**
+   * 사용자가 봐야 하는 안내가 떠 있는지 여부다. 저장에 실패하면 저장될 때까지 참이다.
+   * 다시 시도하는 동안에도 실패 상태가 이어지므로 시도할 때마다 바뀌지 않는다.
+   */
+  const needsView = $derived(closeBlocked || loadError !== null || saveState === "error" || stopped);
+
+  $effect(() => {
+    if (needsView) onneedview?.();
+  });
+
+  /**
+   * 창을 접기 전에 떠 있는 것을 닫고, 접은 창에 보일 이름을 돌려준다. 제목이 없으면 본문 첫 줄이다.
+   * 아직 불러오지 않았거나 저장하지 못했거나, 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
+   */
+  export function prepareRoll(): NoteLabel | null {
+    if (!editor || !loaded || needsView || linkDialog !== null) return null;
+    dueTargetId = null;
+    styleMenuOpen = false;
+    overflowMenuOpen = false;
+    chipMenuOpen = false;
+    copyMenuOpen = false;
+    hideWebTip();
+    copyDrop?.hide();
+    closeFind();
+    return noteLabel({ title, preview: title.trim() === "" ? editor.getText({ blockSeparator: "\n" }).trimStart() : "" });
+  }
+
+  /** 본문에 포커스를 돌려준다. 커서와 스크롤 위치는 그대로다. */
+  export function restoreFocus(): void {
+    if (editable) editor?.view.focus();
+  }
+
+  /** 찾기 줄을 연다. 한 문단 안에서 고른 글자가 있으면 그 글자를 찾는다. 이미 열려 있으면 입력 칸으로 간다. */
+  export function openFind(): void {
+    if (!editor || linkDialog !== null) return;
+    dueTargetId = null;
+    const { selection, doc } = editor.state;
+    const picked =
+      selection instanceof TextSelection && selection.$from.sameParent(selection.$to)
+        ? doc.textBetween(selection.from, selection.to).trim()
+        : "";
+    if (picked !== "" && picked.length <= 100 && editor.isFocused) findQuery = picked;
+    else if (!finding) findQuery = "";
+    clearTimeout(findTimer);
+    finding = true;
+    runFind();
+    // 입력 칸의 글자가 바뀐 뒤에 전부 고른다.
+    void tick().then(() => findBar?.focus());
+  }
+
+  function runFind(): void {
+    if (!editor) return;
+    setFindQuery(editor.view, findQuery);
+    showFound();
+  }
+
+  function stepFound(step: 1 | -1): void {
+    if (!editor) return;
+    stepFind(editor.view, step);
+    showFound();
+  }
+
+  /** 지금 보고 있는 결과가 가려져 있으면 본문의 가운데쯤으로 스크롤한다. 커서와 선택 영역은 그대로 둔다. */
+  function showFound(): void {
+    const target = editorElement.querySelector(".pn-find-current");
+    if (!target) return;
+    const body = editorElement.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    // 위는 찾기 줄, 아래는 도구 모음에 가린다.
+    if (box.top >= body.top + 56 && box.bottom <= body.bottom - 58) return;
+    const top = editorElement.scrollTop + box.top - body.top - body.height * 0.4;
+    // 긴 메모는 화면 밖 블록의 높이를 어림하므로 바로 옮긴 뒤 실제 높이로 한 번 더 맞춘다.
+    if (longDoc) {
+      editorElement.scrollTop = top;
+      requestAnimationFrame(() => {
+        if (!target.isConnected) return;
+        editorElement.scrollTop += target.getBoundingClientRect().top - body.top - body.height * 0.4;
+      });
+    } else {
+      editorElement.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
+  }
+
+  /** 찾기를 닫는다. 보고 있던 결과가 있으면 그 글자를 골라 바로 고칠 수 있게 한다. */
+  function closeFind(): void {
+    if (!finding) return;
+    finding = false;
+    if (editor) {
+      const { matches, index } = findState(editor.state);
+      const match = matches[index];
+      const { tr, doc } = editor.state;
+      if (match) {
+        tr.setSelection(TextSelection.create(doc, match.chip ? match.to : match.from, match.to)).setMeta(KEEP_DUE, true);
+        editor.view.dispatch(tr);
+      }
+      editor.view.focus();
+    }
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => {
+      if (editor) setFindQuery(editor.view, "");
+    }, FIND_FADE);
+  }
+
+  /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
+  function onBodyKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && finding && !event.isComposing && dueTargetId === null) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFind();
+      return;
+    }
+    if (event.key !== "ArrowUp" || !stripTitle || !editor || !editable || event.isComposing) return;
+    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+    const { doc, selection } = editor.state;
+    const first = Selection.atStart(doc);
+    const { empty } = selection;
+    const at = selection.$from;
+    const onTop = at.parent.isTextblock
+      ? empty && at.sameParent(first.$from) && editor.view.endOfTextblock("up")
+      : selection.eq(first);
+    if (!onTop) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stripTitle.focus();
   }
 
   function scheduleSave(): void {
@@ -226,13 +433,17 @@
 
   function refreshActive(): void {
     if (!editor) return;
-    longDoc = editor.state.doc.childCount > LONG_DOC_BLOCKS;
+    const { doc } = editor.state;
+    longDoc = doc.childCount > LONG_DOC_BLOCKS;
+    const only = doc.childCount === 1 ? doc.firstChild : null;
+    bodyEmpty = only?.type.name === "paragraph" && only.content.size === 0 && only.attrs.checked == null && only.attrs.due == null;
     active = {
       checkbox: editor.state.selection.$from.parent.attrs.checked != null,
       bold: editor.isActive("bold"),
       italic: editor.isActive("italic"),
       underline: editor.isActive("underline"),
       strike: editor.isActive("strike"),
+      copyChip: copyChipsIn(editor.state).length > 0,
       bulletList: editor.isActive("bulletList"),
       orderedList: editor.isActive("orderedList"),
       meta:
@@ -298,17 +509,17 @@
    */
   function placeDuePopover(node: HTMLElement, anchor: DueAnchor | null): void {
     const margin = DUE_POPOVER_MARGIN;
-    node.style.setProperty("--picker-zoom", "1");
-    const scale = fitScale(
-      node.offsetWidth,
-      node.offsetHeight,
-      noteElement.clientWidth - margin * 2,
-      noteElement.clientHeight - margin * 2,
-    );
-    node.style.setProperty("--picker-zoom", String(scale));
+    let width = node.offsetWidth;
+    let height = node.offsetHeight;
+    const scale = fitScale(width, height, noteElement.clientWidth - margin * 2, noteElement.clientHeight - margin * 2);
+    // 새로 만든 요소에는 배율이 없으므로 처음 잰 크기가 원래 크기다. 줄일 때만 배율을 쓰고 다시 잰다.
+    // 배율을 쓰면 달력 전체의 스타일과 배치를 다시 계산하기 때문이다.
+    if (scale !== 1) {
+      node.style.setProperty("--picker-zoom", String(scale));
+      width = node.offsetWidth;
+      height = node.offsetHeight;
+    }
     if (!anchor) return;
-    const width = node.offsetWidth;
-    const height = node.offsetHeight;
     const maxLeft = noteElement.clientWidth - width - margin;
     const left = Math.min(Math.max(anchor.left - 8, margin), Math.max(margin, maxLeft));
     const top = anchor.below ? anchor.top : anchor.top - height;
@@ -330,6 +541,7 @@
 
   function showNotice(text: string, danger = false): void {
     clearTimeout(noticeTimer);
+    copyDrop?.hide();
     notice = { id: (notice?.id ?? 0) + 1, text, danger };
     noticeTimer = setTimeout(() => (notice = null), NOTICE_MS);
   }
@@ -343,6 +555,138 @@
       }
     } catch (cause) {
       showNotice(describeError(cause), true);
+    }
+  }
+
+  /** 웹 링크를 기본 브라우저로 연다. */
+  async function openWeb(href: string): Promise<void> {
+    const url = webUrl(href);
+    if (url === null) {
+      showNotice("http나 https로 시작하는 주소만 열 수 있어요.", true);
+      return;
+    }
+    try {
+      await openWebLink(url);
+    } catch (cause) {
+      showNotice(describeError(cause), true);
+    }
+  }
+
+  function hideWebTip(): void {
+    clearTimeout(webTipTimer);
+    webTip = null;
+  }
+
+  function hoverWebLink(link: HTMLAnchorElement | null): void {
+    hideWebTip();
+    if (!link) return;
+    const href = link.getAttribute("href") ?? "";
+    // 열 수 없는 주소에는 열린다는 안내를 띄우지 않는다.
+    if (webUrl(href) === null) return;
+    webTipTimer = setTimeout(() => {
+      if (link.isConnected) webTip = { url: href, anchor: link.getBoundingClientRect() };
+    }, WEB_TIP_DELAY);
+  }
+
+  /** 말풍선을 링크 아래 가운데에 놓는다. 아래에 자리가 없으면 위에 놓고, 메모 밖으로 나가지 않게 한다. */
+  function placeWebTip(node: HTMLElement, anchor: DOMRect): void {
+    const margin = 8;
+    const gap = 9;
+    const base = noteElement.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const center = anchor.left + anchor.width / 2 - base.left;
+    const left = Math.max(margin, Math.min(center - width / 2, base.width - width - margin));
+    const above = anchor.bottom + gap + node.offsetHeight + margin > base.bottom;
+    node.style.left = `${left}px`;
+    node.style.top = `${above ? anchor.top - base.top - node.offsetHeight - gap : anchor.bottom - base.top + gap}px`;
+    node.style.setProperty("--tip-x", `${Math.max(14, Math.min(center - left, width - 14))}px`);
+    node.classList.toggle("above", above);
+  }
+
+  /** 끌고 있는 포인터가 가리키는 자리다. 본문 밖이거나 위에 다른 창이 떠 있으면 놓을 수 없다. */
+  function dropSpot(x: number, y: number): ReturnType<typeof dropTargetAt> {
+    if (!editor || !editable || linkDialog !== null) return null;
+    const hit = document.elementFromPoint(x, y);
+    return hit && editorElement.contains(hit) ? dropTargetAt(editor.view, x, y) : null;
+  }
+
+  function showDropLine(): void {
+    if (!drag) return;
+    drag.frame = 0;
+    const spot = dropSpot(drag.x, drag.y);
+    if (!spot) {
+      dropLine = null;
+      return;
+    }
+    const bounds = editorElement.getBoundingClientRect();
+    const base = noteElement.getBoundingClientRect();
+    dropLine = {
+      left: spot.line.left - base.left,
+      top: Math.min(Math.max(spot.line.top, bounds.top + 2), bounds.bottom - 2) - base.top,
+      width: spot.line.width,
+      height: spot.line.height,
+    };
+    // 긴 메모의 보이지 않는 자리에도 놓을 수 있게 끝에서는 본문을 넘긴다. 더 넘어가지 않으면 멈춘다.
+    const step =
+      drag.y < bounds.top + DROP_SCROLL_EDGE ? -DROP_SCROLL_STEP : drag.y > bounds.bottom - DROP_SCROLL_EDGE ? DROP_SCROLL_STEP : 0;
+    if (step === 0) return;
+    const before = editorElement.scrollTop;
+    editorElement.scrollTop = before + step;
+    if (editorElement.scrollTop !== before) drag.frame = requestAnimationFrame(showDropLine);
+  }
+
+  function endDrag(): void {
+    if (drag) cancelAnimationFrame(drag.frame);
+    drag = null;
+    dropLine = null;
+  }
+
+  /** 탐색기에서 끌어온 파일과 폴더를 다룬다. 파일을 복사하지 않고 경로만 링크로 넣는다. */
+  function onFileDrag(event: DragDropEvent): void {
+    if (event.type === "leave") {
+      endDrag();
+      return;
+    }
+    // 받은 좌표는 실제 화면의 픽셀이다. 화면 배율로 나누어 화면 안의 좌표로 바꾼다.
+    const x = event.position.x / window.devicePixelRatio;
+    const y = event.position.y / window.devicePixelRatio;
+    if (event.type === "enter") {
+      endDrag();
+      hideWebTip();
+      if (!editable) return;
+      const paths = inspectDroppedPaths(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
+      drag = { total: event.paths.length, paths, x, y, frame: 0 };
+    }
+    if (!drag) return;
+    if (event.type === "drop") {
+      const { total, paths } = drag;
+      const spot = dropSpot(x, y);
+      endDrag();
+      if (spot) void insertDropped(spot.target, total, paths);
+      return;
+    }
+    drag.x = x;
+    drag.y = y;
+    if (drag.frame === 0) drag.frame = requestAnimationFrame(showDropLine);
+  }
+
+  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
+    const spot = { ...target };
+    dropping.add(spot);
+    const dropped = await paths;
+    dropping.delete(spot);
+    if (!editor || !editable) return;
+    const links = (dropped ?? []).map(({ path, kind }) => ({
+      path,
+      name: defaultLinkName(path),
+      kind: kind ?? guessLinkKind(path),
+    }));
+    if (!dropLinks(editor, spot, links)) {
+      showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
+    } else if (total > DROP_LIMIT) {
+      showNotice(`한 번에 ${DROP_LIMIT}개까지 넣을 수 있어요. 앞의 ${links.length}개를 넣었어요.`);
+    } else if (links.length < total) {
+      showNotice(`링크로 쓸 수 없는 ${total - links.length}개는 넣지 않았어요.`);
     }
   }
 
@@ -362,29 +706,14 @@
   }
 
   /**
-   * 링크를 넣기 시작한다. 파일과 폴더는 Windows 선택 창을 먼저 띄우고, 고른 경로로 추가 창을 연다.
-   * 네트워크와 직접 입력은 바로 추가 창을 연다.
+   * 링크 추가 창을 연다. 종류는 창의 탭에서 바꾸고, Windows 선택 창은 "찾아보기"를 누를 때만 띄운다.
    */
-  async function startLink(mode: LinkMode): Promise<void> {
-    if (!editable || linkDialog !== null) return;
-    linkMenuOpen = false;
+  function startLink(mode: LinkMode): void {
+    if (!editor || !editable || linkDialog !== null) return;
     overflowMenuOpen = false;
     rememberLinkRange();
-    if (mode === "file" || mode === "folder") {
-      let picked: string | null;
-      try {
-        picked = await browseLinkPath(mode === "folder");
-      } catch (cause) {
-        showNotice(cause instanceof Error ? cause.message : String(cause), true);
-        return;
-      }
-      if (picked === null) {
-        editor?.commands.focus();
-        return;
-      }
-      linkDialog = { mode, path: picked, name: defaultLinkName(picked), editPos: null };
-      return;
-    }
+    // 추가 창은 닫힐 때 열기 전의 포커스로 돌아간다. 도구 모음의 단추가 아니라 본문으로 돌아가게 한다.
+    editor.view.focus();
     linkDialog = { mode, path: "", name: "", editPos: null };
   }
 
@@ -422,21 +751,60 @@
   }
 
   function openChipMenu(pos: number, attrs: FileLinkAttrs, x: number, y: number): void {
-    const bounds = noteElement.getBoundingClientRect();
-    // 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기다.
-    const left = Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196));
-    const top = Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190));
-    chipMenu = { pos, attrs, left, top };
+    chipMenu = { pos, attrs, ...menuSpot(x, y) };
     chipMenuOpen = true;
   }
 
-  async function copyLinkPath(path: string): Promise<void> {
+  /** 오른쪽 클릭 메뉴를 둘 자리다. 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기를 쓴다. */
+  function menuSpot(x: number, y: number): { left: number; top: number } {
+    const bounds = noteElement.getBoundingClientRect();
+    return {
+      left: Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196)),
+      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190)),
+    };
+  }
+
+  function openCopyMenu(pos: number, text: string, x: number, y: number): void {
+    copyMenu = { pos, text, ...menuSpot(x, y) };
+    copyMenuOpen = true;
+  }
+
+  /** 글자를 복사하고 메모 아래에 방울로 알린다. 같은 자리에 떠 있던 안내는 치운다. */
+  async function copyText(text: string, done?: string): Promise<boolean> {
     try {
-      await navigator.clipboard.writeText(path);
-      showNotice("경로를 복사했어요.");
+      await navigator.clipboard.writeText(text);
     } catch {
-      showNotice("경로를 복사하지 못했어요.", true);
+      showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
+      return false;
     }
+    clearTimeout(noticeTimer);
+    notice = null;
+    copyDrop?.show(done);
+    return true;
+  }
+
+  /** 고른 글자나 커서가 놓인 낱말을 클릭 복사로 바꾸거나 글자로 되돌린다. */
+  function toggleCopy(): void {
+    if (!editor) return;
+    const issue = toggleCopyChip(editor);
+    if (issue === "empty") showNotice("복사할 글자에 커서를 두거나 글자를 골라 주세요.");
+    else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
+    else if (issue === "long") showNotice(`클릭 복사는 ${COPY_TEXT_LIMIT}자까지 만들 수 있어요.`, true);
+    editor.commands.focus();
+  }
+
+  /** 메뉴를 연 사이에 문서가 바뀌었으면 다른 글자를 고치지 않는다. */
+  function changeCopyChip(change: "restore" | "remove"): void {
+    if (!copyMenu || !editor || !editable) return;
+    const { pos, text } = copyMenu;
+    const node = editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== "copyChip" || node.attrs.text !== text) {
+      showNotice("글자가 바뀌었거나 지워져서 고치지 못했어요.", true);
+      return;
+    }
+    const tr = change === "restore" ? restoreText(editor.state, [pos]) : editor.state.tr.delete(pos, pos + node.nodeSize);
+    editor.view.dispatch(tr);
+    editor.commands.focus();
   }
 
   function editChip(): void {
@@ -527,6 +895,7 @@
   async function loadNote(token: number): Promise<void> {
     // 이 뒤에 받은 변경은 불러온 내용에 들어 있지 않을 수 있으므로 모아 둔다.
     earlyPatches = [];
+    const focusedBefore = document.activeElement;
     const note = await getNote(noteId);
     // 컴포넌트가 제거되었거나 더 새로운 불러오기가 시작되었으면 이 결과는 버린다.
     if (unmounted || token !== loadToken) return;
@@ -539,7 +908,12 @@
       fileLink: {
         onOpen: openFileLink,
         onMenu: openChipMenu,
-        onPick: (mode) => void startLink(mode),
+        onPick: startLink,
+      },
+      copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
+      webLink: {
+        onOpen: (href) => void openWeb(href),
+        onHover: hoverWebLink,
       },
     });
     // 커서만 둔 채 서식을 켜면 문서와 선택 영역이 바뀌지 않으므로 transaction에서 갱신한다.
@@ -547,6 +921,11 @@
     // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
     // 오류(state_unsafe_mutation)를 낸다.
     created.on("transaction", ({ transaction }) => {
+      const found = findState(created.state);
+      if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
+        findInfo = { index: found.index, total: found.matches.length };
+      }
+      if (transaction.docChanged) for (const spot of dropping) spot.pos = transaction.mapping.map(spot.pos);
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });
@@ -571,7 +950,8 @@
     onloaded?.(note);
     await tick();
     if (unmounted || token !== loadToken) return;
-    if (autofocus) focus();
+    // 폴더 이름 칸에서 Ctrl+N으로 만든 새 메모는 그 칸에 포커스가 남아 있어도 가져온다. 한 번도 저장하지 않은 메모가 새 메모다.
+    if (autofocus && !focusTaken(note.revision === 0 ? focusedBefore : null)) focus();
   }
 
   function reportLoadError(error: unknown): void {
@@ -589,6 +969,8 @@
     loadError = null;
     closeBlocked = false;
     dueTargetId = null;
+    finding = false;
+    findInfo = { index: -1, total: 0 };
     load().catch(reportLoadError);
   }
 
@@ -616,6 +998,7 @@
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
     let stopCloseListener: (() => void) | undefined;
     let stopPatchListener: (() => void) | undefined;
+    let stopDragListener: (() => void) | undefined;
 
     function refreshIfDayChanged(): void {
       const today = todayLocal();
@@ -642,6 +1025,15 @@
       .catch(() => {
         // 알림을 받을 수 없는 환경에서는 이 창의 편집만 저장한다
       });
+    void getCurrentWebview()
+      .onDragDropEvent((event) => onFileDrag(event.payload))
+      .then((unlisten) => {
+        if (unmounted) unlisten();
+        else stopDragListener = unlisten;
+      })
+      .catch(() => {
+        // 끌어온 파일을 받을 수 없어도 링크 추가 창으로 넣을 수 있다
+      });
     load().catch(reportLoadError);
     scheduleMidnightRefresh();
     window.addEventListener("focus", refreshIfDayChanged);
@@ -664,9 +1056,13 @@
     return () => {
       unmounted = true;
       clearTimeout(midnightTimer);
+      clearTimeout(webTipTimer);
+      clearTimeout(findTimer);
       window.removeEventListener("focus", refreshIfDayChanged);
       stopCloseListener?.();
       stopPatchListener?.();
+      stopDragListener?.();
+      endDrag();
 
       const closingEditor = editor;
       const closingClient = client;
@@ -685,10 +1081,36 @@
   onpointerdowncapture={onDueOutsidePointer}
   onpointerdown={() => (windowActive = true)}
   onfocus={() => (windowActive = true)}
-  onblur={() => (windowActive = false)}
+  onblur={() => {
+    windowActive = false;
+    hideWebTip();
+  }}
 />
 
-<section class="note" class:sticky class:tucked={toolbarTucked} bind:this={noteElement}>
+{#snippet titleField()}
+  <StripTitle
+    bind:this={stripTitle}
+    bind:value={title}
+    {editable}
+    always={loaded && (title.trim() !== "" || bodyEmpty)}
+    oninput={scheduleSave}
+    onleave={enterBody}
+  />
+{/snippet}
+
+{#if strip}{@render strip(titleField)}{/if}
+
+<section
+  class="note"
+  class:sticky
+  class:tucked={toolbarTucked}
+  class:rolled={rolled !== null}
+  class:away={rolled?.hidden}
+  inert={rolled?.hidden}
+  style:width={rolled && `${rolled.width}px`}
+  style:height={rolled && `${rolled.height}px`}
+  bind:this={noteElement}
+>
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
@@ -719,6 +1141,10 @@
         <div class="banner-actions">
           <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
         </div>
+      {:else if onabandon}
+        <div class="banner-actions">
+          <button type="button" class="pn-button" onclick={onabandon}>저장하지 않고 닫기</button>
+        </div>
       {/if}
     </div>
   {:else if closeBlocked}
@@ -731,27 +1157,99 @@
     </div>
   {/if}
 
-  <input
-    class="title"
-    type="text"
-    spellcheck="false"
-    autocomplete="off"
-    placeholder="제목"
-    aria-label="제목"
-    readonly={!editable}
-    bind:this={titleInput}
-    bind:value={title}
-    oninput={scheduleSave}
-  />
+  {#if !strip}
+    <input
+      class="title"
+      type="text"
+      spellcheck="false"
+      autocomplete="off"
+      placeholder="제목"
+      aria-label="제목"
+      readonly={!editable}
+      bind:this={titleInput}
+      bind:value={title}
+      oninput={scheduleSave}
+    />
+  {/if}
+
+  <!-- 찾기 줄은 본문의 오른쪽 위에 겹친다. 자리를 차지하지 않는 칸에 두어 위의 제목이나 안내를 밀지 않는다. -->
+  <div class="find-slot">
+    {#if finding}
+      <FindBar
+        bind:this={findBar}
+        bind:query={findQuery}
+        index={findInfo.index}
+        total={findInfo.total}
+        more={findInfo.total >= FIND_LIMIT}
+        oninput={runFind}
+        onstep={stepFound}
+        onclose={closeFind}
+      />
+    {/if}
+  </div>
 
   <!-- 메모별 글꼴은 CSS 변수로만 넘긴다. 본문 안의 글에만 적용되고 제목, 도구 모음, 메뉴는 그대로다. -->
   <div
     class="body"
     class:long={longDoc}
+    class:finding
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
+    onscroll={hideWebTip}
+    onkeydowncapture={onBodyKeydown}
   ></div>
+
+  {#if dropLine}
+    <div
+      class="drop-line"
+      class:caret={dropLine.height !== undefined}
+      aria-hidden="true"
+      style:width="{dropLine.width}px"
+      style:height="{dropLine.height ?? 2}px"
+      style:translate="{dropLine.left}px {dropLine.top}px"
+      in:popIn={{ y: 0, scale: 0.7, duration: 240, origin: "left" }}
+      out:popOut={{ y: 0, scale: 0.9, duration: 140, origin: "left" }}
+    ></div>
+  {/if}
+
+  {#if webTip}
+    {#key webTip}
+      <div
+        class="web-tip"
+        role="tooltip"
+        use:placeWebTip={webTip.anchor}
+        in:popIn|global={{ y: -4, scale: 0.94, duration: 240 }}
+        out:popOut|global={{ y: -2, scale: 0.97, duration: 140 }}
+      >
+        <span class="web-tip-url">{webTip.url}</span>
+        <span class="web-tip-hint">기본 브라우저에서 열기</span>
+      </div>
+    {/key}
+  {/if}
+
+  <CopyDrop bind:this={copyDrop} />
+
+  {#if copyMenu}
+    {@const target = copyMenu}
+    <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
+      <PopoverMenu bind:open={copyMenuOpen} label="클릭 복사 메뉴">
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.text)}>
+          <Copy size={16} />
+          복사
+        </button>
+        <div class="menu-separator"></div>
+        <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("restore")}>
+          <Type size={16} />
+          글자로 되돌리기
+        </button>
+        <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("remove")}>
+          <Trash2 size={16} />
+          지우기
+        </button>
+      </PopoverMenu>
+    </div>
+  {/if}
 
   {#if chipMenu}
     {@const target = chipMenu}
@@ -762,7 +1260,7 @@
           <ExternalLink size={16} />
           열기
         </button>
-        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyLinkPath(target.attrs.path)}>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.attrs.path, "경로 복사됨")}>
           <FolderIcon size={16} />
           경로 복사
         </button>
@@ -885,6 +1383,25 @@
     </button>
   {/snippet}
 
+  <!-- 시안의 클릭 복사 버튼이다. 서식 묶음의 끝에 있다. 도구 모음과 숨은 도구 메뉴가 함께 쓴다. -->
+  {#snippet copyButton()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      data-help="copy-chip"
+      aria-label="클릭 복사"
+      title="클릭 복사"
+      use:pressPop
+      data-keep-open
+      aria-pressed={active.copyChip}
+      disabled={!editable}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={toggleCopy}
+    >
+      <Copy size={ICON_SIZE - 1} />
+    </button>
+  {/snippet}
+
   {#snippet listButtons()}
     <button
       type="button"
@@ -912,26 +1429,19 @@
     </button>
   {/snippet}
 
-  <!-- 날짜 선택기와 같은 결이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
-  {#snippet linkItems()}
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("file")}>
-      <span class="link-icon"><FileText size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">파일 선택…</span>
-      <kbd class="link-key">Ctrl+O</kbd>
-    </button>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("folder")}>
-      <span class="link-icon"><FolderIcon size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">폴더 선택…</span>
-      <kbd class="link-key">Ctrl+Shift+O</kbd>
-    </button>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("network")}>
-      <span class="link-icon"><Network size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">네트워크 경로 입력…</span>
-    </button>
-    <div class="menu-separator link-separator"></div>
-    <button type="button" class="menu-item link-item" role="menuitem" onclick={() => void startLink("direct")}>
-      <span class="link-icon"><Pencil size={16} strokeWidth={2.1} /></span>
-      <span class="link-label">직접 경로 입력…</span>
+  <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 링크 추가 창이 열린다. 종류는 창의 탭에서 고른다. -->
+  {#snippet linkButton()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      data-help="file-link"
+      aria-label="파일/폴더 링크"
+      title="파일/폴더 링크"
+      aria-haspopup="dialog"
+      disabled={!editable}
+      onclick={() => startLink("file")}
+    >
+      <FolderIcon size={ICON_SIZE} />
     </button>
   {/snippet}
 
@@ -999,8 +1509,9 @@
       </button>
     </div>
 
-    <div class="group format" data-help="format">
-      {@render formatButtons()}
+    <div class="group format">
+      <div class="format-set" data-help="format">{@render formatButtons()}</div>
+      {@render copyButton()}
     </div>
 
     <div class="group lists" data-help="lists">
@@ -1008,34 +1519,12 @@
     </div>
 
     <div class="group links">
-      <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 위로 고르는 메뉴가 열린다. -->
-      <div class="link-pick pn-soft">
-        <button
-          type="button"
-          class="pn-icon-button"
-          data-help="file-link"
-          aria-label="파일/폴더 링크"
-          title="파일/폴더 링크"
-          aria-haspopup="menu"
-          aria-expanded={linkMenuOpen}
-          disabled={!editable}
-          onclick={() => {
-            rememberLinkRange();
-            linkMenuOpen = !linkMenuOpen;
-          }}
-        >
-          <FolderIcon size={ICON_SIZE} />
-        </button>
-        <PopoverMenu bind:open={linkMenuOpen} placement="above" label="파일/폴더 링크">
-          <p class="link-head" aria-hidden="true"><LinkIcon size={13} strokeWidth={2.4} />파일/폴더 링크</p>
-          {@render linkItems()}
-        </PopoverMenu>
-      </div>
+      {@render linkButton()}
     </div>
 
     <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
     <div class="group overflow">
-      <div class="overflow-pick pn-soft">
+      <div class="overflow-pick">
         <button
           type="button"
           class="pn-icon-button"
@@ -1045,21 +1534,21 @@
           aria-haspopup="menu"
           aria-expanded={overflowMenuOpen}
           disabled={!editable}
-          onclick={() => {
-            rememberLinkRange();
-            overflowMenuOpen = !overflowMenuOpen;
-          }}
+          onclick={() => (overflowMenuOpen = !overflowMenuOpen)}
         >
           <ChevronsRight size={ICON_SIZE} />
         </button>
         <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
-          <!-- 굵게처럼 이어서 누르는 단추라서 눌러도 메뉴를 닫지 않는다. -->
+          <!-- 도구 모음에서 숨긴 단추를 같은 모양으로 이어 놓는다. 굵게처럼 이어서 누르는 단추는 눌러도 메뉴를 닫지 않는다. -->
           <div class="overflow-tools">
-            <div class="overflow-row format">{@render formatButtons()}</div>
-            <div class="overflow-row">{@render listButtons()}</div>
+            <div class="overflow-row format">{@render formatButtons()}{@render copyButton()}</div>
+            <span class="overflow-divider between" aria-hidden="true"></span>
+            <div class="overflow-row">
+              {@render listButtons()}
+              <span class="overflow-divider" aria-hidden="true"></span>
+              {@render linkButton()}
+            </div>
           </div>
-          <div class="menu-separator"></div>
-          {@render linkItems()}
         </PopoverMenu>
       </div>
     </div>
@@ -1076,7 +1565,6 @@
           <span class="status-label">{SAVE_STATE_LABEL[saveState]}</span>
         </span>
       {/if}
-      {#if toolbarEnd}{@render toolbarEnd()}{/if}
     </div>
   </footer>
 </section>
@@ -1088,6 +1576,19 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    transition:
+      opacity 240ms var(--pn-ease-soft),
+      translate 280ms var(--pn-ease-soft);
+  }
+
+  /* 창을 접고 펴는 동안의 편집기다. 크기를 고정해 창 크기가 바뀌어도 본문을 다시 배치하지 않는다. */
+  .note.rolled {
+    flex: none;
+  }
+
+  .note.away {
+    opacity: 0;
+    translate: 0 -10px;
   }
 
   .banner {
@@ -1146,16 +1647,55 @@
     padding: 6px 28px 16px;
   }
 
-  /* 독립 메모 창: 에셋 시트의 메모지 모양이다. 도구 모음은 아래쪽에 붙은 띠로 표시한다. */
-  .note.sticky .title {
-    padding: 14px 20px 4px;
-    font-size: 20px;
+  .find-slot {
+    position: relative;
+    z-index: 20;
+    flex: none;
+    height: 0;
   }
 
+  /* 찾는 동안 본문이 찾기 줄만큼 내려와 첫 줄의 결과가 가려지지 않는다. 배치를 다시 하지 않도록 translate로 옮기고,
+     끝까지 내려 볼 수 있게 아래 여백을 그만큼 늘린다. */
+  .body > :global(.ProseMirror) {
+    transition: translate 320ms var(--pn-ease-soft);
+  }
+
+  .body.finding > :global(.ProseMirror) {
+    min-height: calc(100% - 46px);
+    margin-bottom: 46px;
+    translate: 0 46px;
+  }
+
+  /* 찾은 글자다. 글자 자리를 밀지 않도록 여백 대신 그림자로 바탕을 조금 넓힌다. */
+  .body :global(.pn-find) {
+    border-radius: 3px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  .body.finding :global(.pn-find) {
+    background-color: color-mix(in srgb, var(--pn-find) 60%, transparent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pn-find) 60%, transparent);
+  }
+
+  .body.finding :global(.pn-find-current) {
+    background-color: color-mix(in srgb, var(--pn-find) 82%, transparent);
+    box-shadow: 0 0 0 2px var(--pn-accent);
+    animation: pn-find-current 360ms var(--pn-ease-spring);
+  }
+
+  @keyframes -global-pn-find-current {
+    from {
+      box-shadow: 0 0 0 7px transparent;
+    }
+  }
+
+  /* 독립 메모 창: 에셋 시트의 메모지 모양이다. 도구 모음은 아래쪽에 붙은 띠로 표시한다. */
   /* 도구 모음은 본문 위에 겹쳐 아래에 붙는다. 본문의 끝에는 늘 그 높이만큼 자리를 둔다.
      자리를 바꾸지 않으므로 도구 모음이 오르내려도 글자는 움직이지 않고, 끝까지 내려도 마지막 줄이 가려지지 않는다. */
   .note.sticky .body {
-    padding: 6px 20px 58px;
+    padding: 14px 20px 58px;
   }
 
   .note.sticky .toolbar {
@@ -1230,13 +1770,10 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
-  .group {
+  .group,
+  .format-set {
     display: flex;
     gap: 2px;
-  }
-
-  .link-pick {
-    position: relative;
   }
 
   /* 숨긴 묶음이 있을 때만 보인다. 아래의 너비 조건이 켠다.
@@ -1252,19 +1789,19 @@
     margin: 0 6px 0 -9px;
   }
 
-  /* 좁은 창에서 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
+  /* 메뉴는 단추의 폭만큼만 차지하고 숨은 도구 단추 바로 위에 열린다. */
+  .overflow-pick {
+    position: relative;
+  }
+
   .overflow-pick :global(.menu) {
-    right: auto;
-    left: 8px;
     box-sizing: border-box;
-    min-width: min(264px, calc(100% - 16px));
-    max-width: calc(100% - 16px);
+    width: max-content;
+    min-width: 0;
   }
 
   .overflow-tools {
     display: flex;
-    flex-wrap: wrap;
-    gap: 2px 10px;
   }
 
   .overflow-row {
@@ -1272,100 +1809,19 @@
     gap: 2px;
   }
 
+  /* 도구 모음의 묶음 사이와 같은 구분선이다. */
+  .overflow-divider {
+    align-self: center;
+    width: 1px;
+    height: 18px;
+    margin: 0 5px;
+    background: var(--pn-border);
+  }
+
   /* 서식 단추는 도구 모음에서 숨겼을 때만 메뉴에 나온다. */
-  .overflow-row.format {
+  .overflow-row.format,
+  .overflow-divider.between {
     display: none;
-  }
-
-  /* 버튼이 도구 모음의 오른쪽에 있으므로 메뉴는 버튼의 오른쪽 끝에 맞춰 왼쪽으로 연다.
-     카드는 날짜 선택기와 같은 부드러운 면이다(app.css의 .pn-soft). */
-  .link-pick :global(.menu) {
-    min-width: 272px;
-    padding: 8px;
-    border-color: var(--pn-soft-edge);
-    border-radius: 20px;
-    background: var(--pn-soft-card);
-    box-shadow: var(--pn-soft-shadow);
-  }
-
-  .link-pick :global(.pill) {
-    border-radius: 12px;
-    background: var(--pn-soft-hover);
-  }
-
-  /* 메뉴의 머리표다. 날짜 선택기의 날짜 칩과 같은 알약이다. */
-  .link-head {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    gap: 6px;
-    height: 24px;
-    margin: 2px 4px 6px;
-    padding: 0 10px 0 9px;
-    border-radius: 999px;
-    background: var(--pn-soft-tint);
-    color: var(--pn-accent-text);
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .link-head > :global(svg) {
-    color: var(--pn-accent-strong);
-  }
-
-  .note .link-item {
-    gap: 11px;
-    height: 40px;
-    padding: 0 8px 0 6px;
-    border-radius: 12px;
-    color: var(--pn-soft-ink, var(--pn-text));
-    font-weight: 600;
-  }
-
-  .link-icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
-    background: var(--pn-soft-tint, var(--pn-accent-soft));
-    color: var(--pn-accent-strong);
-    transition:
-      background-color 200ms var(--pn-ease-soft),
-      scale 300ms var(--pn-ease-spring);
-  }
-
-  /* 올린 항목은 바탕이 옅은 강조색이 되므로 아이콘 칸은 카드 색으로 바꿔 구별한다. */
-  .link-item:hover .link-icon {
-    background: var(--pn-soft-card, var(--pn-surface));
-    scale: 1.06;
-  }
-
-  .link-label {
-    flex: 1;
-  }
-
-  .link-key {
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--pn-soft-tint, var(--pn-accent-soft));
-    color: var(--pn-accent-text);
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 20px;
-    white-space: nowrap;
-    transition: background-color 200ms var(--pn-ease-soft);
-  }
-
-  .link-item:hover .link-key {
-    background: var(--pn-soft-card, var(--pn-surface));
-  }
-
-  .note .link-separator {
-    margin: 5px 8px;
-    background: var(--pn-soft-divider, var(--pn-border));
   }
 
   /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */
@@ -1413,6 +1869,126 @@
 
   .note.sticky .link-notice {
     bottom: 56px;
+  }
+
+  .note.sticky {
+    --drop-bottom: 71px;
+  }
+
+  /* 끌어온 파일이 놓일 자리다. 줄 사이에서는 눕고 글 옆에서는 선다. 포인터를 따라 모양을 바꾸며 미끄러진다. */
+  .drop-line {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    z-index: 4;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--pn-accent);
+    pointer-events: none;
+    transition:
+      translate 180ms var(--pn-ease-soft),
+      width 180ms var(--pn-ease-soft),
+      height 180ms var(--pn-ease-soft);
+  }
+
+  .drop-line::before {
+    position: absolute;
+    top: -6px;
+    left: 0;
+    width: 2px;
+    height: 14px;
+    border-radius: 999px;
+    background: inherit;
+    content: "";
+    transition: scale 180ms var(--pn-ease-soft);
+  }
+
+  .drop-line.caret::before {
+    scale: 1 0;
+  }
+
+  /* 웹 링크의 주소를 보여 주는 말풍선이다. 글자색을 바탕으로 써서 밝은 테마와 어두운 테마 모두 본문과 뚜렷이 구별된다. */
+  .web-tip {
+    position: absolute;
+    z-index: 35;
+    display: grid;
+    gap: 2px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(320px, calc(100% - 16px));
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--pn-text) 92%, var(--pn-accent));
+    box-shadow: var(--pn-shadow-md);
+    color: var(--pn-surface);
+    font-size: 12px;
+    line-height: 1.45;
+    pointer-events: none;
+  }
+
+  .web-tip::before {
+    position: absolute;
+    top: -4px;
+    left: var(--tip-x);
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    border-radius: 2px;
+    background: inherit;
+    content: "";
+    rotate: 45deg;
+  }
+
+  .web-tip:global(.above)::before {
+    top: auto;
+    bottom: -4px;
+  }
+
+  .web-tip-url {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .web-tip-hint {
+    opacity: 0.72;
+  }
+
+  /* 웹 링크: 밑줄 그은 글자 뒤에 바깥으로 여는 표시를 둔다. 표시와 움직임은 파일 링크와 같다. */
+  .body :global(.ProseMirror a[href]) {
+    color: var(--pn-accent-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    transition: text-decoration-color 200ms var(--pn-ease-soft);
+  }
+
+  .body :global(.ProseMirror a[href]::after) {
+    display: inline-block;
+    width: 0.78em;
+    height: 0.78em;
+    margin-left: 3px;
+    background: currentColor;
+    content: "";
+    opacity: 0.6;
+    mask: var(--pn-icon-external) center / contain no-repeat;
+    transition:
+      translate 300ms var(--pn-ease-spring),
+      opacity 200ms var(--pn-ease-soft);
+  }
+
+  .body :global(.ProseMirror a[href]:hover) {
+    text-decoration-color: currentColor;
+  }
+
+  .body :global(.ProseMirror a[href]:hover::after) {
+    opacity: 1;
+    translate: 1.5px -1.5px;
   }
 
   /* 메모 안의 파일·폴더 링크: 종류 아이콘, 이름, 바깥으로 여는 표시 */
@@ -1478,7 +2054,7 @@
     text-overflow: ellipsis;
   }
 
-  /* 올리면 마감일 알약처럼 옅은 테가 생기고 살짝 커진다. 여는 표시는 바깥쪽으로 살짝 움직인다. */
+  /* 올리면 마감일 알약처럼 옅은 테가 생기고 조금 커진다. 여는 표시는 바깥쪽으로 조금 움직인다. */
   .body :global(.pn-filelink:hover) {
     box-shadow: inset 0 0 0 1px var(--pn-accent-line);
     scale: 1.04;
@@ -1497,6 +2073,115 @@
     box-shadow:
       inset 0 0 0 1.5px var(--pn-accent),
       0 0 0 2px var(--pn-accent-soft);
+  }
+
+  /* 클릭 복사: 시안처럼 옅은 바탕에 가는 테를 두른 둥근 네모다. 높이와 글자 크기는 파일 링크와 같다. */
+  .body :global(.pn-copychip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-sizing: border-box;
+    max-width: min(320px, 100%);
+    height: 22px;
+    margin: 0 2px;
+    padding: 0 8px 0 7px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--pn-surface) 55%, transparent);
+    box-shadow: inset 0 0 0 1px var(--pn-accent-line);
+    color: var(--pn-accent-text);
+    font-size: 12.5px;
+    line-height: 1;
+    vertical-align: -1px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .body :global(.pn-copychip::before) {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    content: "";
+    mask: var(--pn-icon-copy) center / contain no-repeat;
+  }
+
+  .body :global(.pn-copychip-name) {
+    min-width: 0;
+    overflow: hidden;
+    /* 복사되는 값과 같게 탭과 연속된 공백을 그대로 보인다. */
+    white-space: pre;
+    /* 줄 높이가 글자 크기와 같으면 g, y의 아래가 잘린다. */
+    line-height: 1.4;
+    text-overflow: ellipsis;
+  }
+
+  .body :global(.pn-copychip.wrapping .pn-copychip-name) {
+    text-overflow: clip;
+  }
+
+  .body :global(.pn-copychip:hover) {
+    background: var(--pn-accent-soft);
+    scale: 1.04;
+  }
+
+  .body :global(.pn-copychip:active) {
+    scale: 0.94;
+  }
+
+  .body :global(.pn-copychip.selected) {
+    box-shadow:
+      inset 0 0 0 1.5px var(--pn-accent),
+      0 0 0 2px var(--pn-accent-soft);
+  }
+
+  /* 복사하면 아이콘이 체크로 바뀌며 튀어나온다. 폭은 바뀌지 않는다. */
+  .body :global(.pn-copychip.copied) {
+    background: var(--pn-accent-soft);
+  }
+
+  .body :global(.pn-copychip.copied::before) {
+    mask-image: var(--pn-icon-check);
+    animation: pn-copy-check 420ms var(--pn-ease-spring);
+  }
+
+  @keyframes -global-pn-copy-check {
+    from {
+      scale: 0.3;
+      rotate: -20deg;
+    }
+  }
+
+  /* 글자로 되돌리면 알약의 바탕이 옅어지며 글자만 남는다. */
+  .body :global(.pn-chip-restored) {
+    border-radius: 8px;
+    animation: pn-chip-restored 420ms var(--pn-ease-soft);
+  }
+
+  @keyframes -global-pn-chip-restored {
+    from {
+      background-color: var(--pn-accent-soft);
+      box-shadow: 0 0 0 3px var(--pn-accent-soft);
+      color: var(--pn-accent-text);
+    }
+  }
+
+  /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
+  .body :global(.pn-filelink.leaving),
+  .body :global(.pn-copychip.leaving) {
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-filelink.leaving .pn-filelink-name),
+  .body :global(.pn-copychip.leaving .pn-copychip-name) {
+    flex: none;
+    text-overflow: clip;
   }
 
   /* 여는 동안(느린 네트워크 등) 은은하게 깜빡여 눌렸음을 알린다. 여는 동안에만 돈다. */
@@ -1664,6 +2349,33 @@
 
     .overflow-row.format {
       display: flex;
+    }
+
+    .overflow-divider.between {
+      display: block;
+    }
+
+    /* 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
+    .overflow-pick {
+      position: static;
+    }
+
+    .overflow-pick :global(.menu) {
+      right: auto;
+      left: 8px;
+      max-width: calc(100% - 16px);
+    }
+  }
+
+  /* 숨은 도구가 한 줄에 다 들어가지 않으면 두 줄로 나눈다. */
+  @container toolbar (max-width: 320px) {
+    .overflow-tools {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .overflow-divider.between {
+      display: none;
     }
   }
 
@@ -1924,9 +2636,14 @@
   /* 완료한 할 일의 알약(마감일, 링크)은 모두 흐리게 둔다. 마감일은 지났거나 오늘이어도 알리지 않는다.
      누르면 여전히 달력이 열리고 링크가 열린다. */
   .body :global(.pn-block[data-checked="true"] .pn-due),
-  .body :global(.pn-block[data-checked="true"] .pn-filelink) {
+  .body :global(.pn-block[data-checked="true"] .pn-filelink),
+  .body :global(.pn-block[data-checked="true"] .pn-copychip) {
     background: transparent;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pn-text-done) 35%, transparent);
+    color: var(--pn-text-done);
+  }
+
+  .body :global(.pn-block[data-checked="true"] a[href]) {
     color: var(--pn-text-done);
   }
 

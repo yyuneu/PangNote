@@ -14,18 +14,18 @@ interface Span {
 // 키프레임 수. 키프레임 사이는 브라우저가 보간
 const SAMPLE_COUNT = 24
 
-// 진행 방향 edge의 stiffness. 클수록 빠른 도착
+// 진행 방향 쪽 가장자리의 강성이다. 클수록 빨리 도착한다
 const LEAD_STIFFNESS = 10
 const LEAD_DAMPING = 1
-// 반대쪽 edge의 stiffness와 damping. damping < 1이면 overshoot 후 복귀
+// 반대쪽 가장자리의 강성과 감쇠다. 감쇠가 1보다 작으면 끝값을 넘었다가 돌아온다
 const TRAIL_STIFFNESS = 6.5
 const TRAIL_DAMPING = 0.78
 
-// 진행 방향 최대 늘어남 (원래 길이의 배수)과 그때의 수직 방향 수축 비율
+// 진행 방향으로 가장 많이 늘어나는 길이(원래 길이의 배수)와 그때 수직 방향으로 줄어드는 비율이다
 const MAX_STRETCH = 1.9
 const MAX_SQUASH = 0.14
 
-// 감쇠 스프링의 진행도 (time 0 → 1에서 0 → 1). overshoot는 damping이 1 미만일 때만 발생
+// 감쇠 스프링의 진행도다(time 0 → 1에서 0 → 1). 감쇠가 1보다 작을 때만 끝값을 넘는다
 export const springProgress = (time: number, stiffness: number, damping: number): number => {
   if (damping >= 1) {
     return 1 - (1 + stiffness * time) * Math.exp(-stiffness * time)
@@ -82,8 +82,11 @@ const transformOf = (horizontal: Span, vertical: Span, to: IndicatorBox): string
   return `translate(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
 }
 
-// from → to로 늘어났다 붙는 이동의 키프레임. transform만 사용 (layout, paint 재계산 없는 속성)
-// transform-origin을 center로 고정. 요소에 다른 origin이 지정돼 있어도 계산과 일치
+/** `liquidKeyframes`가 가정하는 기준점이다. 애니메이션을 실행하기 전에 요소의 style에 지정한다. */
+export const LIQUID_ORIGIN = 'center'
+
+// from → to로 늘어났다 붙는 이동의 키프레임이다. transform만 바꾸므로 합성 스레드에서 실행된다.
+// 기준점은 키프레임에 넣지 않는다. 넣으면 메인 스레드에서 실행된다. 실행하는 쪽이 LIQUID_ORIGIN을 지정한다.
 export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[] => {
   const fromHorizontal: Span = { start: from.left, length: from.width }
   const fromVertical: Span = { start: from.top, length: from.height }
@@ -98,7 +101,6 @@ export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[
     const restWidth = from.width + (to.width - from.width) * lead
     const restHeight = from.height + (to.height - from.height) * lead
     return {
-      transformOrigin: 'center',
       transform: transformOf(
         squash(horizontal, vertical.length, restHeight),
         squash(vertical, horizontal.length, restWidth),
@@ -107,5 +109,5 @@ export const liquidKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[
     }
   })
 
-  return [...frames, { transformOrigin: 'center', transform: transformOf(toHorizontal, toVertical, to) }]
+  return [...frames, { transform: transformOf(toHorizontal, toVertical, to) }]
 }

@@ -7,8 +7,12 @@ import StarterKit from "@tiptap/starter-kit";
 
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { BlockMeta } from "./blockMeta";
+import { ChipToCode } from "./chipToCode";
+import { CopyChip, type CopyChipOptions } from "./copyChip";
+import { FindInNote } from "./findInNote";
 import { FileLink, type FileLinkOptions } from "./fileLink";
 import { PointerSelection } from "./pointerSelection";
+import { WebLink, type WebLinkOptions } from "./webLink";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
 export const ID_NODE_TYPES = ["paragraph", "heading", "codeBlock"];
@@ -21,6 +25,15 @@ const ExtraShortcuts = Extension.create({
   addKeyboardShortcuts() {
     return {
       "Mod-Shift-x": () => this.editor.commands.toggleStrike(),
+      // 제목이나 코드 블록의 맨 앞에서 아래 블록까지 고르고 Enter를 누르면 먼저 지운 뒤에 나눈다.
+      // 기본 동작은 지우기 전의 위치로 첫 줄을 본문으로 바꾸려다 아래가 목록이나 인용문이면 예외를 낸다.
+      Enter: ({ editor }) => {
+        const { selection } = editor.state;
+        if (!(selection instanceof TextSelection) || selection.$from.sameParent(selection.$to)) return false;
+        const { parent, parentOffset } = selection.$from;
+        if (parent.type.name === "paragraph" || parentOffset !== 0) return false;
+        return editor.chain().deleteSelection().splitBlock().run();
+      },
       // 구분선 바로 뒤 줄의 맨 앞에서 Backspace를 누르면 구분선을 지운다.
       // 기본 동작은 ---를 친 직후라면 입력 규칙을 되돌려 구분선을 --- 글자로 바꾼다.
       Backspace: ({ editor }) => {
@@ -56,11 +69,11 @@ const ExtraShortcuts = Extension.create({
 
 const DIVIDER = "horizontalRule";
 /** 한 번에 미끄러지게 하는 블록 수의 한도다. 화면에 보이는 블록만 움직이므로 보통 이보다 적다. */
-const SLIDE_LIMIT = 40;
+export const SLIDE_LIMIT = 40;
 /** 한 번에 사라지는 선을 그리는 한도다. 구분선 여러 개를 한꺼번에 지울 때 그림을 많이 만들지 않는다. */
 const ERASE_LIMIT = 3;
 /** 아래 글이 미끄러지는 시간이다. */
-const SLIDE_MILLISECONDS = 320;
+export const SLIDE_MILLISECONDS = 320;
 /** 아래 글이 자리를 비켜 준 뒤에 선을 긋기 시작하는 지연이다. */
 const DRAW_DELAY_MILLISECONDS = 90;
 
@@ -76,7 +89,7 @@ interface DividerSnapshot {
  * 내용의 아래 끝이다. 마지막 블록의 배치 위치로 잰다. 본문 영역은 화면을 채우도록 최소 높이가 있어 영역의 높이로는 알 수 없다.
  * 배치 값(offsetTop)은 진행 중인 애니메이션의 transform에 영향받지 않는다.
  */
-function contentBottom(root: HTMLElement): number {
+export function contentBottom(root: HTMLElement): number {
   const last = root.lastElementChild;
   return last instanceof HTMLElement ? last.offsetTop + last.offsetHeight : 0;
 }
@@ -107,7 +120,7 @@ function hasDivider(content: Fragment): boolean {
 }
 
 /** `start` 뒤에 오는 요소를 문서 순서대로 준다. 같은 부모의 뒤 형제, 그다음 부모의 뒤 형제 순서로 `root`까지 올라간다. */
-function* followers(start: Element, root: Element): Generator<Element> {
+export function* followers(start: Element, root: Element): Generator<Element> {
   for (let node: Element | null = start; node && node !== root; node = node.parentElement) {
     for (let next = node.nextElementSibling; next; next = next.nextElementSibling) yield next;
   }
@@ -118,7 +131,7 @@ function* followers(start: Element, root: Element): Generator<Element> {
  *
  * - 넣으면 아래 글이 이전 자리에서 미끄러져 내려가 자리를 비켜 주고, 선이 가운데에서 양옆으로 그어진다.
  * - 지우면 선이 가운데로 줄어들며 사라지고, 아래 글이 이전 자리에서 미끄러져 올라온다.
- * - 입력 막대(캐럿)는 자기 문단과 함께 그려지므로 문단을 따라 미끄러진다. 툭 튀지 않는다.
+ * - 입력 막대(캐럿)는 자기 문단과 함께 그려지므로 문단을 따라 미끄러진다. 한 번에 건너뛰지 않는다.
  *
  * 변경 직전에 내용의 아래 끝을 한 번, 직후에 한 번 재어 그 차이만큼 움직인다. 구분선을 넣거나 지우는 변경에서만 재므로
  * 글자 입력에는 비용이 없다. 움직임은 transform과 opacity만 쓰고 화면에 보이는 블록만 움직인다.
@@ -230,6 +243,9 @@ export interface NoteEditorConfig {
   onRequestDueDate: (pos: number) => void;
   /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   fileLink?: Partial<FileLinkOptions>;
+  copyChip?: Partial<CopyChipOptions>;
+  /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
+  webLink?: Partial<WebLinkOptions>;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -247,7 +263,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
     },
     extensions: [
       StarterKit.configure({
-        // 링크를 클릭해도 WebView가 이동하지 않도록 한다.
+        // 링크를 클릭해도 WebView가 이동하지 않도록 한다. 여는 일은 WebLink가 맡는다.
         link: { openOnClick: false },
       }),
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
@@ -256,6 +272,10 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       DividerMotion,
       PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
+      CopyChip.configure(config.copyChip ?? {}),
+      ChipToCode,
+      WebLink.configure(config.webLink ?? {}),
+      FindInNote,
     ],
     onUpdate: config.onUpdate,
   });

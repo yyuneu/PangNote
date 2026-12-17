@@ -1,4 +1,4 @@
-import { liquidKeyframes, type IndicatorBox } from './liquidMotion'
+import { LIQUID_ORIGIN, liquidKeyframes, type IndicatorBox } from './liquidMotion'
 import { prefersReducedMotion } from './prefersReducedMotion'
 
 /**
@@ -112,6 +112,8 @@ export class SlidingIndicator {
       target.height > 0 &&
       !prefersReducedMotion()
     if (canAnimate) {
+      // 키프레임이 가정하는 기준점이다. 키프레임에 넣지 않고 여기서 지정해야 합성 스레드에서 실행된다.
+      indicator.style.transformOrigin = mode === 'select' ? LIQUID_ORIGIN : FOLLOW_ORIGIN
       const motion =
         mode === 'select'
           ? indicator.animate(liquidKeyframes(start, target), {
@@ -191,11 +193,13 @@ export class SlidingIndicator {
   }
 }
 
-/** 이전 자리에서 새 자리로 그대로 옮겨 가는 키프레임. 늘어나지 않는다. transform만 사용 */
+/** `followKeyframes`가 가정하는 기준점이다. */
+const FOLLOW_ORIGIN = '0 0'
+
+/** 이전 자리에서 새 자리로 그대로 옮겨 가는 키프레임이다. 늘어나지 않는다. transform만 바꾼다. */
 const followKeyframes = (from: IndicatorBox, to: IndicatorBox): Keyframe[] => [
   {
-    transformOrigin: '0 0',
     transform: `translate(${from.left.toFixed(2)}px, ${from.top.toFixed(2)}px) scale(${(from.width / to.width).toFixed(4)}, ${(from.height / to.height).toFixed(4)})`,
   },
-  { transformOrigin: '0 0', transform: `translate(${to.left}px, ${to.top}px)` },
+  { transform: `translate(${to.left}px, ${to.top}px)` },
 ]

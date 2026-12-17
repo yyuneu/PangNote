@@ -24,7 +24,7 @@
   } from "./catalog";
   import { formatInput, formatUm } from "./engine";
   import Sheet from "./Sheet.svelte";
-  import { customPaperId, type PaperPick } from "./state";
+  import { customPaperId, uniqueRefs, type PaperPick } from "./state";
 
   let {
     current,
@@ -133,8 +133,8 @@
   const rows = $derived.by<Row[]>(() => {
     const needle = fold(query);
     const matches = (row: Row | null): row is Row => row !== null && (needle === "" || fold(row.title).includes(needle));
-    if (filter === "favorites") return favorites.map(refRow).filter(matches);
-    if (filter === "recents") return recents.map(refRow).filter(matches);
+    if (filter === "favorites") return uniqueRefs(favorites).map(refRow).filter(matches);
+    if (filter === "recents") return uniqueRefs(recents).map(refRow).filter(matches);
     if (filter === "custom") return papers.map(customRow).filter(matches);
     const found = searchPapers(PAPERS, query).filter((paper) => filter === "all" || paper.category === filter);
     const list = found.map(catalogRow);

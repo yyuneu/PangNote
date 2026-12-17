@@ -49,7 +49,7 @@ export function withTaskDone(items: CalendarItem[], noteId: string, blockId: str
   );
 }
 
-/** 하루의 항목 수를 말로 쓴다. 화면 읽기 프로그램에 쓴다. 예: 할 일 2개, 일정 1개 */
+/** 하루의 항목 수를 문장으로 만든다. 화면 읽기 프로그램이 읽는다. 예: 할 일 2개, 일정 1개 */
 export function daySummary(items: CalendarItem[]): string {
   const tasks = items.filter((item) => item.kind === "task").length;
   const events = items.length - tasks;

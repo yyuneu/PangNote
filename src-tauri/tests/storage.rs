@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pangnote_lib::storage::{
     BackupKind, KEEP_BACKUPS, ListFilter, NoteView, SaveNote, Storage, StorageError,
-    WindowGeometry, db,
+    WindowGeometry, db, latest_backup,
 };
 use tauri::async_runtime::block_on;
 use tempfile::TempDir;
@@ -417,7 +417,7 @@ fn 이전_버전의_메모는_올릴_때_목록용_값이_채워진다() {
         .list_notes(&ListFilter::view(NoteView::All), 10, 0)
         .unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].preview, "우유 빵");
+    assert_eq!(list[0].preview, "우유\n빵");
     assert_eq!(list[0].open_tasks, 1);
     assert_eq!(list[0].next_due.as_deref(), Some("2026-12-06"));
     assert_eq!(list[0].color, "lavender");
@@ -908,9 +908,9 @@ fn save_text(storage: &Storage, id: &str, base_revision: i64, title: &str, text:
 
 fn search(storage: &Storage, query: &str) -> Vec<String> {
     let filter = ListFilter {
-        view: NoteView::All,
         folder_id: None,
         query: Some(query.to_string()),
+        ..ListFilter::view(NoteView::All)
     };
     storage
         .list_notes(&filter, 50, 0)
@@ -948,12 +948,85 @@ fn 제목과_본문에서_한두_글자_한글도_찾는다() {
 
     // 본문에서 찾으면 주변 글자를 돌려준다
     let filter = ListFilter {
-        view: NoteView::All,
         folder_id: None,
         query: Some("인쇄".into()),
+        ..ListFilter::view(NoteView::All)
     };
     let found = storage.list_notes(&filter, 10, 0).unwrap();
     assert_eq!(found[0].snippet.as_deref(), Some("포스터 20부 인쇄"));
+    storage.shutdown();
+}
+
+#[test]
+fn 낱말이_여럿이면_모두_들어_있는_메모만_찾는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = block_on(storage.create_note(None)).unwrap();
+    let b = block_on(storage.create_note(None)).unwrap();
+    let c = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &a.id, 0, "장보기", "포스터 20부 인쇄");
+    save_text(&storage, &b.id, 0, "인쇄소 연락", "표지 견적 받기");
+    save_text(&storage, &c.id, 0, "Print shop", "Order 20 posters");
+
+    // 낱말의 순서나 떨어진 자리와 관계없이 찾는다.
+    assert_eq!(search(&storage, "인쇄 포스터"), vec!["장보기"]);
+    // 제목과 본문에 나뉘어 있어도 찾는다.
+    assert_eq!(search(&storage, "견적 인쇄소"), vec!["인쇄소 연락"]);
+    assert_eq!(search(&storage, "ORDER print"), vec!["Print shop"]);
+    // 하나라도 없으면 찾지 않는다.
+    assert!(search(&storage, "인쇄 없는말").is_empty());
+    let mut both = search(&storage, "인쇄");
+    both.sort();
+    assert_eq!(both, vec!["인쇄소 연락", "장보기"]);
+
+    // 본문에 있는 낱말의 주변 글자를 돌려준다. 제목에만 있는 낱말은 건너뛴다.
+    let filter = ListFilter {
+        query: Some("인쇄소 견적".into()),
+        ..ListFilter::view(NoteView::All)
+    };
+    let found = storage.list_notes(&filter, 10, 0).unwrap();
+    assert_eq!(found[0].snippet.as_deref(), Some("표지 견적 받기"));
+    storage.shutdown();
+}
+
+#[test]
+fn 색상으로_가려서_조회한다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let a = block_on(storage.create_note(None)).unwrap();
+    let b = block_on(storage.create_note(None)).unwrap();
+    let c = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &a.id, 0, "가", "인쇄");
+    save_text(&storage, &b.id, 0, "나", "인쇄");
+    save_text(&storage, &c.id, 0, "다", "본문");
+    block_on(storage.set_note_color(a.id.clone(), "rose".into())).unwrap();
+    block_on(storage.set_note_color(b.id.clone(), "whiteblue".into())).unwrap();
+
+    let listed = |colors: &[&str], query: Option<&str>| -> Vec<String> {
+        let filter = ListFilter {
+            colors: colors.iter().map(|color| (*color).to_string()).collect(),
+            query: query.map(str::to_string),
+            ..ListFilter::view(NoteView::All)
+        };
+        let mut titles: Vec<String> = storage
+            .list_notes(&filter, 50, 0)
+            .unwrap()
+            .into_iter()
+            .map(|summary| summary.title)
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(listed(&[], None), ["가", "나", "다"]);
+    assert_eq!(listed(&["rose"], None), ["가"]);
+    // 나중에 더한 기본 색도 보이는 색으로 가린다.
+    assert_eq!(listed(&["whiteblue"], None), ["나"]);
+    assert_eq!(listed(&["rose", "whiteblue"], None), ["가", "나"]);
+    assert_eq!(listed(&["lavender"], None), ["다"]);
+    // 검색어와 함께 쓰면 둘 다 맞아야 한다.
+    assert_eq!(listed(&["lavender", "rose"], Some("인쇄")), ["가"]);
+    // 모르는 색상 이름은 아무 메모와도 맞지 않는다.
+    assert!(listed(&["없는-색"], None).is_empty());
     storage.shutdown();
 }
 
@@ -972,9 +1045,9 @@ fn 폴더를_만들고_메모를_옮기고_폴더를_지워도_메모는_남는�
     block_on(storage.set_note_folder(loose.id.clone(), Some(home.id.clone()))).unwrap();
 
     let in_work = ListFilter {
-        view: NoteView::All,
         folder_id: Some(work.id.clone()),
         query: None,
+        ..ListFilter::view(NoteView::All)
     };
     let listed: Vec<String> = storage
         .list_notes(&in_work, 10, 0)
@@ -1047,6 +1120,32 @@ fn 오래_지나_고치면_고치기_전의_내용을_버전으로_남긴다() {
     assert_eq!(versions.len(), 2);
     assert_eq!(versions[0].preview, "어제 마지막 내용");
     assert_eq!(versions[0].revision, r2);
+    storage.shutdown();
+}
+
+#[test]
+fn 미래_시각의_버전이_있어도_버전을_계속_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    let r1 = save_text(&storage, &note.id, 0, "제목", "첫 내용");
+    let r2 = save_text(&storage, &note.id, r1, "제목", "두 번째 내용");
+    // 시계가 1년 앞서 있던 때에 남긴 버전으로 바꾼다
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE note_versions SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 years')",
+            [],
+        )
+        .unwrap();
+
+    let r3 = save_text(&storage, &note.id, r2, "제목", "세 번째 내용");
+    let versions = storage.list_note_versions(&note.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].preview, "두 번째 내용");
+    // 그다음부터는 다시 정해진 간격으로 남긴다
+    save_text(&storage, &note.id, r3, "제목", "네 번째 내용");
+    assert_eq!(storage.list_note_versions(&note.id).unwrap().len(), 2);
     storage.shutdown();
 }
 
@@ -1246,6 +1345,106 @@ fn 백업할_때_남은_임시_파일만_지운다() {
     assert!(!leftover.exists());
     assert!(other.exists());
     storage.shutdown();
+}
+
+#[test]
+fn 되돌릴_때_백업_옆에_생긴_파일을_지우고_내용이_있는_wal은_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    // 이전 버전의 앱이 남긴 파일과, 다른 도구로 백업을 고쳐 내용이 남은 파일이다
+    let old = "pangnote-20200101-000000-000.db";
+    let edited = "pangnote-20200102-000000-000.db";
+    std::fs::write(dir.join(format!("{old}-wal")), b"").unwrap();
+    std::fs::write(dir.join(format!("{old}-shm")), b"x").unwrap();
+    std::fs::write(dir.join(format!("{edited}-wal")), b"x").unwrap();
+    std::fs::write(dir.join(format!("{edited}-shm")), b"x").unwrap();
+
+    block_on(storage.restore_backup(made.clone())).unwrap();
+    for name in [made.as_str(), old] {
+        assert!(!dir.join(format!("{name}-wal")).exists(), "{name}");
+        assert!(!dir.join(format!("{name}-shm")).exists(), "{name}");
+    }
+    assert!(dir.join(&made).is_file());
+    assert!(dir.join(format!("{edited}-wal")).exists());
+    assert!(dir.join(format!("{edited}-shm")).exists());
+    storage.shutdown();
+}
+
+#[test]
+fn 구조가_없는_백업으로는_되돌리지_않고_지금_내용을_지킨다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &note.id, 0, "지금", "지금 내용");
+    // 복사가 끊겨 0바이트로 남은 백업이다
+    let empty = "pangnote-20261201-000000-000.db";
+    std::fs::create_dir_all(storage.backup_dir()).unwrap();
+    std::fs::write(storage.backup_dir().join(empty), b"").unwrap();
+
+    let failure = block_on(storage.restore_backup(empty.into())).unwrap_err();
+    assert!(failure.error.to_string().contains("손상"));
+    assert!(!failure.overwritten);
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "지금");
+    assert!(backup_names(&storage, BackupKind::BeforeRestore).is_empty());
+    storage.shutdown();
+}
+
+#[test]
+fn 되돌리기에_실패하면_덮어쓴_뒤인지_알린다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let missing = "pangnote-20261201-000000-000.db";
+    let failure = block_on(storage.restore_backup(missing.into())).unwrap_err();
+    assert!(!failure.overwritten);
+
+    // 마지막 구조 변경의 기록만 지운 백업이다. 무결성 검사는 통과하고 덮어쓴 뒤 구조를 올리다 실패한다
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    rusqlite::Connection::open(storage.backup_dir().join(&made))
+        .unwrap()
+        .execute(
+            "DELETE FROM schema_migrations
+             WHERE version = (SELECT MAX(version) FROM schema_migrations)",
+            [],
+        )
+        .unwrap();
+    let failure = block_on(storage.restore_backup(made)).unwrap_err();
+    assert!(failure.overwritten);
+    storage.shutdown();
+}
+
+#[test]
+fn 저장소를_열지_못해도_최근_정기_백업의_시각과_폴더를_찾는다() {
+    let (_dir, path) = temp_db();
+    assert_eq!(latest_backup(&path), None);
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    block_on(storage.create_backup()).unwrap();
+    storage.shutdown();
+    drop(storage);
+    // 더 늦게 만든 복원 직전 백업은 정기 백업이 아니다
+    let before_restore = format!("before-restore-{}.db", backup_stamp("+1 days"));
+    std::fs::write(dir.join(before_restore), b"x").unwrap();
+    std::fs::write(&path, b"broken").unwrap();
+    assert!(Storage::open(&path).is_err());
+
+    let local = |modifier: &str| -> String {
+        rusqlite::Connection::open_in_memory()
+            .unwrap()
+            .query_row(
+                "SELECT strftime('%Y년 %m월 %d일 %H:%M', 'now', ?1, 'localtime')",
+                [modifier],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let (created, found) = latest_backup(&path).unwrap();
+    assert_eq!(found, dir);
+    assert!(
+        [local("-1 minutes"), local("+0 minutes")].contains(&created),
+        "{created}"
+    );
 }
 
 #[test]

@@ -72,6 +72,8 @@
     const id = customPaperId(group.paper);
     return id === null ? null : (papers.find((item) => item.id === id) ?? null);
   });
+  /** 지워진 사용자 용지를 가리키는지다. 즐겨찾기에 넣어도 목록에 나오지 않으므로 넣지 못하게 한다. */
+  const missing = $derived(customPaperId(group.paper) !== null && custom === null);
   const weight = $derived(catalogWeight(group));
   const values = $derived(weight ? orderedValues(weight) : []);
   /** 출처가 낸 값의 수다. 추정값은 세지 않는다. */
@@ -163,7 +165,7 @@
       aria-label="즐겨찾기"
       aria-pressed={favorite}
       title={favorite ? "즐겨찾기에서 빼기" : "이 용지와 평량을 즐겨찾기에 넣기"}
-      disabled={group.paper === null}
+      disabled={group.paper === null || (missing && !favorite)}
       onclick={toggleFavorite}
     >
       <Bookmark size={17} fill={favorite ? "currentColor" : "none"} />

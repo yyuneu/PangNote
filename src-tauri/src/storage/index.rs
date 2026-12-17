@@ -27,7 +27,8 @@ pub struct TaskEntry {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DocIndex {
-    /// 본문의 앞부분이다. 줄바꿈과 연속된 공백은 공백 하나로 바꾼다.
+    /// 본문의 앞부분이다. 첫 줄과 나머지는 줄바꿈 하나로 나누고, 그 뒤의 줄바꿈과 연속된 공백은 공백 하나로 바꾼다.
+    /// 제목이 없는 메모는 목록에서 첫 줄을 이름으로 쓴다.
     pub preview: String,
     /// 완료하지 않은 체크박스 문단의 수다.
     pub open_tasks: i64,
@@ -45,7 +46,10 @@ pub fn index_doc(doc: &str) -> DocIndex {
     let mut index = DocIndex::default();
     if let Ok(root) = serde_json::from_str::<Value>(doc) {
         let mut texts = Texts {
-            preview: Preview::with_limit(PREVIEW_CHARS),
+            preview: Preview {
+                split_first_line: true,
+                ..Preview::with_limit(PREVIEW_CHARS)
+            },
             search: Preview::with_limit(SEARCH_TEXT_CHARS),
         };
         walk(&root, &mut index, &mut texts);
@@ -79,6 +83,10 @@ struct Preview {
     limit: usize,
     /// 다음 글자 앞에 공백을 넣어야 하는지 여부다.
     pending_space: bool,
+    /// 첫 줄이 끝난 자리에 공백 대신 줄바꿈을 넣을지 여부다. 한 번 넣으면 꺼진다.
+    split_first_line: bool,
+    /// 다음 글자가 새 줄의 글자인지 여부다.
+    pending_line: bool,
 }
 
 impl Preview {
@@ -88,6 +96,8 @@ impl Preview {
             chars: 0,
             limit,
             pending_space: false,
+            split_first_line: false,
+            pending_line: false,
         }
     }
 
@@ -98,13 +108,17 @@ impl Preview {
             }
             if ch.is_whitespace() {
                 self.pending_space = true;
+                self.pending_line |= ch == '\n';
                 continue;
             }
             if self.pending_space && !self.text.is_empty() {
-                self.text.push(' ');
+                let split = self.split_first_line && self.pending_line;
+                self.text.push(if split { '\n' } else { ' ' });
+                self.split_first_line &= !split;
                 self.chars += 1;
             }
             self.pending_space = false;
+            self.pending_line = false;
             self.text.push(ch);
             self.chars += 1;
         }
@@ -112,6 +126,7 @@ impl Preview {
 
     fn separate(&mut self) {
         self.pending_space = true;
+        self.pending_line = true;
     }
 }
 
@@ -137,6 +152,8 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
                 .unwrap_or("");
             preview.push(name);
         }
+        // 클릭 복사로 만든 글자도 보통 글자처럼 미리보기와 검색에 들어간다.
+        "copyChip" => preview.push(copy_text(object)),
         "paragraph" => {
             if let Some(attrs) = object.get("attrs") {
                 index_paragraph(object, attrs, index);
@@ -152,6 +169,14 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
         // 블록이 끝나면 다음 블록의 글자와 붙지 않게 한다.
         preview.separate();
     }
+}
+
+/// 클릭 복사가 담은 글자다.
+fn copy_text(node: &Map<String, Value>) -> &str {
+    node.get("attrs")
+        .and_then(|attrs| attrs.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
 }
 
 fn index_paragraph(node: &Map<String, Value>, attrs: &Value, index: &mut DocIndex) {
@@ -197,6 +222,7 @@ fn paragraph_title(node: &Map<String, Value>) -> String {
         match child.get("type").and_then(Value::as_str) {
             Some("text") => title.push(child.get("text").and_then(Value::as_str).unwrap_or("")),
             Some("hardBreak") => title.separate(),
+            Some("copyChip") => title.push(child.as_object().map_or("", copy_text)),
             Some("fileLink") => title.push(
                 child
                     .get("attrs")
@@ -235,12 +261,21 @@ mod tests {
     }
 
     #[test]
-    fn 미리보기는_블록_사이에_공백을_두고_이어_붙인다() {
+    fn 미리보기는_첫_줄만_줄바꿈으로_나누고_이어_붙인다() {
         let index = index_doc(&doc(&[
             paragraph(r#"{"checked":null,"due":null}"#, "첫 줄"),
             paragraph(r#"{"checked":null,"due":null}"#, "  둘째\\n줄  "),
         ]));
-        assert_eq!(index.preview, "첫 줄 둘째 줄");
+        assert_eq!(index.preview, "첫 줄\n둘째 줄");
+        assert_eq!(index.text, "첫 줄 둘째 줄");
+        // 앞의 빈 문단은 첫 줄로 세지 않는다.
+        let index = index_doc(&doc(&[
+            paragraph(r#"{"checked":null}"#, " "),
+            paragraph(r#"{"checked":null}"#, "가 나"),
+            paragraph(r#"{"checked":null}"#, "다"),
+            paragraph(r#"{"checked":null}"#, "라"),
+        ]));
+        assert_eq!(index.preview, "가 나\n다 라");
     }
 
     #[test]
@@ -251,10 +286,11 @@ mod tests {
     }
 
     #[test]
-    fn 줄바꿈_노드는_공백으로_바꾼다() {
+    fn 줄바꿈_노드에서도_첫_줄을_나눈다() {
         let source = r#"{"type":"doc","content":[{"type":"paragraph","content":[
             {"type":"text","text":"가"},{"type":"hardBreak"},{"type":"text","text":"나"}]}]}"#;
-        assert_eq!(index_doc(source).preview, "가 나");
+        assert_eq!(index_doc(source).preview, "가\n나");
+        assert_eq!(index_doc(source).text, "가 나");
     }
 
     #[test]
@@ -266,6 +302,16 @@ mod tests {
         let index = index_doc(source);
         assert_eq!(index.preview, "인쇄 데이터: 표지_최종.pdf 확인");
         assert_eq!(index.text, "인쇄 데이터: 표지_최종.pdf 확인");
+    }
+
+    #[test]
+    fn 클릭_복사의_글자도_미리보기와_검색과_할_일_제목에_들어간다() {
+        let source = r#"{"type":"doc","content":[{"type":"paragraph","attrs":{"id":"a","checked":false,"due":"2026-12-18"},"content":[
+            {"type":"text","text":"코드: "},{"type":"copyChip","attrs":{"text":"PANG-2026"}},{"type":"text","text":" 확인"}]}]}"#;
+        let index = index_doc(source);
+        assert_eq!(index.preview, "코드: PANG-2026 확인");
+        assert_eq!(index.text, "코드: PANG-2026 확인");
+        assert_eq!(index.tasks[0].title, "코드: PANG-2026 확인");
     }
 
     #[test]

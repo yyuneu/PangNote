@@ -5,7 +5,7 @@
  * 묶음에는 용지의 이름과 두께를 고른 때의 값으로 함께 담는다. 저장한 기록을 다시 불러오거나
  * 카탈로그가 바뀌어도 그때의 값으로 같은 결과가 나온다. 카탈로그는 용지를 고를 때에만 읽는다.
  */
-import type { CustomPaper } from "../ipc/seneca";
+import type { CustomPaper, PaperRef } from "../ipc/seneca";
 import {
   defaultValue,
   findPaper,
@@ -71,6 +71,8 @@ export interface CoverState {
   height: string;
   /** 네 변에 같이 주는 도련이다. */
   bleed: string;
+  /** 작업 크기에 도련을 더하는지다. 끄면 도련 없는 크기를 내고, 넣어 둔 도련 값은 그대로 둔다. */
+  bleedIncluded: boolean;
   flaps: boolean;
   /** 앞뒤 날개의 폭이다. */
   flap: string;
@@ -96,7 +98,7 @@ export function emptyGroup(): GroupState {
 }
 
 export function defaultCover(): CoverState {
-  return { open: false, format: DEFAULT_FORMAT, width: "", height: "", bleed: "3", flaps: false, flap: "90" };
+  return { open: false, format: DEFAULT_FORMAT, width: "", height: "", bleed: "3", bleedIncluded: true, flaps: false, flap: "90" };
 }
 
 export function defaultState(): CalcState {
@@ -107,6 +109,19 @@ export function defaultState(): CalcState {
 /** 사용자 용지를 가리키는 값인지 본다. */
 export function customPaperId(paper: string | null): string | null {
   return paper?.startsWith("custom:") ? paper.slice("custom:".length) : null;
+}
+
+/**
+ * 즐겨찾기에서 같은 용지인지 본다. 카탈로그 용지는 평량마다 따로 본다.
+ * 사용자 용지는 평량이 하나이므로 보지 않는다. 평량을 고치기 전의 기록을 불러오면 묶음에 옛 평량이 남아 있다.
+ */
+export function sameFavorite(first: PaperRef, second: PaperRef): boolean {
+  return first.paper === second.paper && (first.gsm === second.gsm || customPaperId(first.paper) !== null);
+}
+
+/** 목록에 한 줄로 보일 용지만 남긴다. 옛 평량과 새 평량으로 함께 저장된 사용자 용지가 있으면 앞의 것만 남는다. */
+export function uniqueRefs(refs: readonly PaperRef[]): PaperRef[] {
+  return refs.filter((ref, at) => refs.findIndex((item) => sameFavorite(item, ref)) === at);
 }
 
 /**
@@ -305,7 +320,7 @@ function engineGroup(group: GroupState): InteriorGroup {
 
 export function coverInput(cover: CoverState, spineMm: number | null): CoverInput {
   const format = cover.format === CUSTOM_FORMAT ? null : findFormat(cover.format);
-  const bleed = toInput(parseNumber(cover.bleed));
+  const bleed = cover.bleedIncluded ? toInput(parseNumber(cover.bleed)) : 0;
   const flap = cover.flaps ? toInput(parseNumber(cover.flap)) : 0;
   return {
     spineMm,
@@ -406,8 +421,9 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
   if (state.cover.open && cover.ok) {
     const input = coverInput(state.cover, result.spineMm);
     const flap = state.cover.flaps ? `날개 ${formatInput(input.flapFront ?? 0)} mm` : "날개 없음";
+    const bleed = state.cover.bleedIncluded ? `도련 ${formatInput(input.bleedLeft ?? 0)} mm` : "도련 제외";
     lines.push(
-      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, 도련 ${formatInput(input.bleedLeft ?? 0)} mm, ${flap})`,
+      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, ${bleed}, ${flap})`,
     );
   }
   if (usesEstimate(state, customPapers)) {
@@ -455,6 +471,8 @@ function parseCover(raw: unknown): CoverState {
     width: text(value.width, base.width),
     height: text(value.height, base.height),
     bleed: text(value.bleed, base.bleed),
+    // 이 값이 없던 때에 저장한 상태는 도련을 더한다.
+    bleedIncluded: value.bleedIncluded !== false,
     flaps: value.flaps === true,
     flap: text(value.flap, base.flap),
   };

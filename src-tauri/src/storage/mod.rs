@@ -11,6 +11,7 @@ mod events;
 mod folders;
 mod index;
 mod notes;
+mod order;
 mod recurrence;
 mod seneca;
 mod settings;
@@ -26,14 +27,16 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-pub use backup::{BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS};
+pub use backup::{
+    BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS, RestoreError, latest as latest_backup,
+};
 pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
 pub use notes::{
     CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
-    NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
+    NoteOrder, NoteSummary, NoteView, PRESET_COLORS, SaveNote, SaveResult,
 };
 pub use recurrence::Freq;
 pub use seneca::{
@@ -105,6 +108,17 @@ impl Storage {
         notes::list(&reader, filter, limit, offset)
     }
 
+    /// 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. `from`은 끌 때 보던 목록이다.
+    pub async fn reorder_notes(
+        &self,
+        ids: Vec<String>,
+        from: ListFilter,
+    ) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| notes::reorder(conn, &ids, &from))
+            .await
+    }
+
     /// 메모를 폴더로 옮긴다. `None`이면 폴더에서 뺀다.
     pub async fn set_note_folder(
         &self,
@@ -136,6 +150,13 @@ impl Storage {
     pub async fn set_folder_color(&self, id: String, color: String) -> Result<(), StorageError> {
         self.writer
             .write(move |conn| folders::set_color(conn, &id, &color))
+            .await
+    }
+
+    /// 폴더들을 `ids`의 순서대로 놓는다.
+    pub async fn reorder_folders(&self, ids: Vec<String>) -> Result<(), StorageError> {
+        self.writer
+            .write(move |conn| folders::reorder(conn, &ids))
             .await
     }
 
@@ -189,11 +210,11 @@ impl Storage {
     }
 
     /// 백업으로 되돌린다. 지금 내용은 복원 직전 백업으로 남긴다.
-    pub async fn restore_backup(&self, file_name: String) -> Result<(), StorageError> {
+    pub async fn restore_backup(&self, file_name: String) -> Result<(), RestoreError> {
         let dir = self.backup_dir.clone();
         self.writer
-            .write(move |conn| backup::restore(conn, &dir, &file_name))
-            .await
+            .write(move |conn| Ok(backup::restore(conn, &dir, &file_name)))
+            .await?
     }
 
     pub fn count_notes(&self) -> Result<NoteCounts, StorageError> {

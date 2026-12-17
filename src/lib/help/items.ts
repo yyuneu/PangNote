@@ -144,6 +144,11 @@ export const HELP_ITEMS: HelpItem[] = [
     keys: "Ctrl+O",
   },
   {
+    target: "copy-chip",
+    name: "클릭 복사",
+    description: "고른 글자나 커서가 있는 낱말을 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
+  },
+  {
     target: "pin",
     name: "항상 위에",
     description: "다른 창 위에 고정해요",
@@ -247,6 +252,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { name: "새 메모", keys: "Ctrl+N" },
       { name: "검색", keys: "Ctrl+K", only: ["main"] },
+      { name: "메모 안에서 찾기", keys: "Ctrl+F" },
+      { name: "찾은 글자 다음 · 이전", keys: "Enter / Shift+Enter" },
       { name: "바로 저장", keys: "Ctrl+S" },
     ],
   },
@@ -259,6 +266,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "여러 메모 고르기", keys: "Ctrl+클릭 / Shift+클릭" },
       { name: "모든 메모 고르기", keys: "Ctrl+A" },
       { name: "고르기 끝내기", keys: "Esc" },
+      { name: "메모 · 폴더 순서 옮기기", keys: "끌기 / Alt+↑ ↓" },
     ],
   },
   {
@@ -268,6 +276,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "글자 크기", keys: "Ctrl+Alt+0~3" },
       { name: "굵게 · 기울임 · 밑줄", keys: "Ctrl+B / I / U" },
       { name: "취소선", keys: "Ctrl+Shift+X" },
+      { name: "제목과 본문 오가기", keys: "↑ / ↓", only: ["sticky"] },
       { name: "같은 문단 안에서 줄바꿈", keys: "Shift+Enter" },
       { name: "빈 줄에 쳐서 구분선 넣기", keys: "---" },
       { name: "실행 취소", keys: "Ctrl+Z" },
@@ -283,6 +292,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: "마감일", keys: "Ctrl+Shift+D" },
       { name: "파일 링크", keys: "Ctrl+O" },
       { name: "폴더 링크", keys: "Ctrl+Shift+O" },
+      { name: "파일 · 폴더를 놓아 링크", keys: "끌기" },
+      { name: "웹 링크 열기", keys: "클릭" },
+      { name: "클릭 복사한 글자 복사", keys: "클릭" },
     ],
   },
   {
@@ -322,6 +334,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     windows: ["main", "sticky", "calendar", "seneca"],
     items: [
       // 메모 관리 창은 실수로 닫히지 않도록 단축키로 닫지 않는다.
+      { name: "머리띠만 남기고 접기 · 펴기", keys: "머리띠 더블클릭", only: ["sticky"] },
       { name: "메모 창 · 위젯 닫기", keys: "Ctrl+W", only: ["sticky", "calendar", "seneca"] },
       { name: "사용법", keys: "F1 / Ctrl+/" },
     ],

@@ -1,6 +1,7 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { springPop } from "../motion/transitions";
+import { chipLeave } from "./chipLeave";
 import { checkLinkPath, type LinkKind } from "./linkPath";
 
 /** 메모 안의 파일·폴더·네트워크 경로 링크다. 파일을 복사하지 않고 경로만 기억한다. */
@@ -15,11 +16,14 @@ export interface FileLinkOptions {
   onOpen: ((attrs: FileLinkAttrs) => Promise<void>) | null;
   /** 링크를 오른쪽 클릭했을 때 메뉴를 연다. 좌표는 화면 기준이다. */
   onMenu: ((pos: number, attrs: FileLinkAttrs, x: number, y: number) => void) | null;
-  /** Ctrl+O, Ctrl+Shift+O로 파일이나 폴더를 고른다. */
+  /** Ctrl+O, Ctrl+Shift+O로 링크 추가 창의 파일이나 폴더 탭을 연다. */
   onPick: ((mode: "file" | "folder") => void) | null;
 }
 
 declare module "@tiptap/core" {
+  interface Storage {
+    fileLink: { inserted: Set<string> };
+  }
   interface Commands<ReturnType> {
     fileLink: {
       /** 커서 자리에 링크를 넣고 뒤에 공백을 하나 둔다. 공백이 있어야 링크 뒤에 바로 이어 쓸 수 있다. */
@@ -42,7 +46,7 @@ function attrsOf(node: { attrs: Record<string, unknown> }): FileLinkAttrs {
   return { path: String(node.attrs.path ?? ""), name: String(node.attrs.name ?? ""), kind: kindOf(node.attrs.kind) };
 }
 
-export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }>({
+export const FileLink = Node.create<FileLinkOptions, { inserted: Set<string> }>({
   name: "fileLink",
   group: "inline",
   inline: true,
@@ -57,7 +61,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
 
   addStorage() {
     // 방금 넣은 링크의 경로다. 그 링크만 나타날 때 튀어나온다. 문서를 열 때는 튀지 않는다.
-    return { inserted: null };
+    return { inserted: new Set<string>() };
   },
 
   addAttributes() {
@@ -102,8 +106,12 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
     return {
       insertFileLink:
         (attrs) =>
-        ({ commands }) => {
-          this.storage.inserted = attrs.path;
+        ({ commands, tr }) => {
+          // 코드 블록처럼 링크를 받지 않는 글에 넣으면 그 글이 둘로 나뉜다.
+          const { $from } = tr.selection;
+          if ($from.parent.isTextblock && !$from.parent.canReplaceWith($from.index(), $from.index(), this.type)) return false;
+          this.storage.inserted.clear();
+          this.storage.inserted.add(attrs.path);
           return commands.insertContent([
             { type: this.name, attrs },
             { type: "text", text: " " },
@@ -141,6 +149,10 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
         return true;
       },
     };
+  },
+
+  addProseMirrorPlugins() {
+    return [chipLeave()];
   },
 
   addNodeView() {
@@ -189,10 +201,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
         if (typeof pos === "number") this.options.onMenu?.(pos, current, event.clientX, event.clientY);
       });
 
-      if (this.storage.inserted !== null && this.storage.inserted === current.path) {
-        this.storage.inserted = null;
-        queueMicrotask(() => springPop(dom, 0.5));
-      }
+      if (this.storage.inserted.delete(current.path)) queueMicrotask(() => springPop(dom, 0.5));
 
       return {
         dom,
@@ -202,7 +211,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: string | null }
           if (next.path !== current.path || next.name !== current.name || next.kind !== current.kind) {
             current = next;
             render();
-            // 이름이나 경로를 바꾸면 살짝 튄다
+            // 이름이나 경로를 바꾸면 조금 커졌다가 돌아온다
             springPop(dom, 0.85);
           }
           return true;

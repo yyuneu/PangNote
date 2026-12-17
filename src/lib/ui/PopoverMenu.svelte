@@ -6,17 +6,23 @@
   let {
     open = $bindable(false),
     placement = "below",
+    align = "end",
     label,
     children,
   }: {
     open?: boolean;
     /** 메뉴를 여는 버튼의 아래에 둘지 위에 둘지다. */
     placement?: "below" | "above";
+    /** 메뉴의 어느 쪽 끝을 기준 요소에 맞출지다. `end`면 오른쪽 끝을 맞추고 왼쪽으로 펼친다. `start`면 그 반대다. */
+    align?: "end" | "start";
     label: string;
     children: Snippet;
   } = $props();
 
   let menu = $state<HTMLElement | null>(null);
+
+  /** 메뉴가 펼쳐지기 시작하는 모서리다. 기준 요소에 붙은 쪽이다. */
+  const origin = $derived(`${placement === "above" ? "bottom" : "top"} ${align === "start" ? "left" : "right"}`);
 
   /** 강조 배경이 따라가는 항목이다. */
   const HOVER_TARGET = ".menu-item, [data-menu-hover]";
@@ -113,6 +119,7 @@
   <div
     class="menu"
     class:above={placement === "above"}
+    class:start={align === "start"}
     role="menu"
     aria-label={label}
     tabindex="-1"
@@ -120,8 +127,8 @@
     onclick={onMenuClick}
     onpointerover={onMenuPointerOver}
     onpointerleave={hidePill}
-    in:popIn={{ y: placement === "above" ? 6 : -6, scale: 0.9, origin: placement === "above" ? "bottom right" : "top right" }}
-    out:popOut={{ y: placement === "above" ? 4 : -4, scale: 0.94, origin: placement === "above" ? "bottom right" : "top right" }}
+    in:popIn={{ y: placement === "above" ? 6 : -6, scale: 0.9, origin }}
+    out:popOut={{ y: placement === "above" ? 4 : -4, scale: 0.94, origin }}
   >
     <span class="pill" aria-hidden="true" bind:this={pill}></span>
     {@render children()}
@@ -147,6 +154,11 @@
   .menu.above {
     top: auto;
     bottom: calc(100% + 6px);
+  }
+
+  .menu.start {
+    right: auto;
+    left: 0;
   }
 
   /* 올린 항목의 강조 배경이다. 하나가 항목 사이를 미끄러진다. 위치와 크기는 스크립트가 정한다. */
@@ -196,7 +208,7 @@
     transition: translate 300ms var(--pn-ease-spring);
   }
 
-  /* 올린 항목이 살짝 옆으로 나온다. 배경은 강조 배경이 맡는다. */
+  /* 올린 항목이 옆으로 조금 나온다. 배경은 강조 배경이 맡는다. */
   .menu :global(.menu-item:hover:not(:disabled)) {
     translate: 3px 0;
   }

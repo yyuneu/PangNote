@@ -14,8 +14,9 @@
   import { tick } from "svelte";
 
   import { MAX_FOLDER_NAME_CHARS, type Folder, type NoteColor, type NoteCounts } from "../ipc/notes";
+  import { dragReorder } from "../motion/dragReorder";
   import { SlidingIndicator } from "../motion/slidingIndicator";
-  import { popIn, popOut } from "../motion/transitions";
+  import { listFlip, popIn, popOut } from "../motion/transitions";
   import ColorSwatches from "./ColorSwatches.svelte";
   import PopoverMenu from "./PopoverMenu.svelte";
 
@@ -33,6 +34,7 @@
     onrenamefolder,
     oncolorfolder,
     ondeletefolder,
+    onreorderfolders,
   }: {
     /** 선택된 보기다. 폴더는 `folder:{id}` 형식이고 캘린더는 `calendar`다. */
     selected: string;
@@ -49,6 +51,8 @@
     onrenamefolder: (id: string, name: string) => Promise<void>;
     oncolorfolder: (id: string, color: NoteColor) => Promise<void>;
     ondeletefolder: (folder: Folder) => void;
+    /** 폴더를 끌어 놓았을 때 새 순서의 폴더 ID를 받는다. */
+    onreorderfolders: (ids: string[]) => void;
   } = $props();
 
   /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. 캘린더는 메모 목록이 아닌 화면이다. */
@@ -88,7 +92,7 @@
   /** 메뉴가 닫힌 시각이다. 메뉴를 연 버튼을 다시 눌러 닫을 때 곧바로 다시 열리지 않게 한다. */
   let menuClosedAt = 0;
 
-  // mount와 해제
+  // 선택 표시를 만들고, 사이드바가 사라질 때 해제한다.
   $effect(() => {
     const created = new SlidingIndicator(group, indicator, "both");
     slider = created;
@@ -99,13 +103,24 @@
   });
 
   // 선택 변경. 폴더가 추가되거나 지워져 자리가 바뀌면 바로 맞춘다.
+  /** 끌어 놓은 순서를 반영할 때다. 폴더가 이미 새 자리에 있으므로 선택 표시도 움직임 없이 옮긴다. */
+  let dropped = false;
+
+  function commitOrder(ids: string[]): void {
+    dropped = group.hasAttribute("data-reordering");
+    onreorderfolders(ids);
+  }
+
   $effect(() => {
     const current = selected;
     void folders;
     void renamingId;
     const changed = placedKey !== undefined && placedKey !== current;
     placedKey = current;
-    slider?.place(`[data-view="${CSS.escape(current)}"]`, changed ? "select" : "instant");
+    // 선택이 같고 폴더의 자리만 바뀌었으면 폴더의 자리 이동(listFlip)을 따라간다.
+    const mode = changed ? "select" : dropped ? "instant" : "follow";
+    dropped = false;
+    slider?.place(`[data-view="${CSS.escape(current)}"]`, mode);
   });
 
   $effect(() => {
@@ -178,7 +193,17 @@
     새 메모
   </button>
 
-  <nav class="views" aria-label="메모 보기" bind:this={group}>
+  <!-- 폴더는 끌어서 순서를 바꾼다. 이름을 고치거나 새 폴더를 만드는 중에는 끌지 않는다. -->
+  <nav
+    class="views"
+    aria-label="메모 보기"
+    bind:this={group}
+    use:dragReorder={{
+      item: ".folder-row[data-reorder-id]",
+      disabled: busy || adding || renamingId !== null || folders.length < 2,
+      oncommit: commitOrder,
+    }}
+  >
     <!-- 선택 표시다. 선택이 바뀌면 물방울처럼 늘어났다가 새 항목에 붙는다. 보기와 폴더를 함께 오간다. -->
     <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
     <!-- 사용법 안내가 보기 항목만 두르도록 묶는다. 위치가 없는 요소라 선택 표시의 기준은 nav 그대로다. -->
@@ -199,7 +224,7 @@
             <span class="label">{item.label}</span>
           </span>
           {#if count > 0}
-            <!-- 개수가 바뀌면 배지가 통통 튄다. -->
+            <!-- 개수가 바뀌면 배지가 커지며 다시 나타난다. -->
             <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
               {#key count}
                 <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{count}</span>
@@ -219,7 +244,13 @@
 
     {#each folders as folder (folder.id)}
       {@const key = `folder:${folder.id}`}
-      <div class="folder-row" in:popIn={{ y: -4, scale: 0.96 }} out:popOut={{ y: 0, scale: 0.96 }}>
+      <div
+        class="folder-row"
+        data-reorder-id={folder.id}
+        animate:listFlip
+        in:popIn={{ y: -4, scale: 0.96 }}
+        out:popOut={{ y: 0, scale: 0.96 }}
+      >
         {#if renamingId === folder.id}
           <input
             class="folder-input"
@@ -250,6 +281,7 @@
             class:open={menuOpen && menuFolder?.id === folder.id}
             aria-label={`${folder.name} 폴더 메뉴`}
             aria-haspopup="menu"
+            data-no-drag
             onclick={(event) => openMenu(folder, event.currentTarget)}
           >
             <Ellipsis size={15} />
@@ -279,7 +311,12 @@
   {#if menuFolder}
     {@const target = menuFolder}
     <div class="folder-menu" class:above={menuAbove} style:top="{menuTop}px">
-      <PopoverMenu bind:open={menuOpen} placement={menuAbove ? "above" : "below"} label={`${target.name} 폴더 메뉴`}>
+      <PopoverMenu
+        bind:open={menuOpen}
+        placement={menuAbove ? "above" : "below"}
+        align="start"
+        label={`${target.name} 폴더 메뉴`}
+      >
         <div class="menu-label">폴더 색상</div>
         <ColorSwatches value={target.color} customizable={false} onselect={(color) => void oncolorfolder(target.id, color)} />
         <div class="menu-separator"></div>
@@ -472,6 +509,25 @@
     display: flex;
     flex: none;
     align-items: center;
+    border-radius: 10px;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      box-shadow 200ms var(--pn-ease-soft);
+  }
+
+  /* 끄는 폴더는 떠 있는 것처럼 보인다. */
+  .folder-row:global([data-dragging]) {
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-md);
+  }
+
+  /* 끄는 동안 선택 표시는 항목을 따라가지 못한다. 표시를 숨기고 선택한 항목에 같은 바탕을 준다. */
+  .views:global([data-reordering]) .indicator {
+    visibility: hidden;
+  }
+
+  .views:global([data-reordering]) .item[aria-current="page"] {
+    background: var(--pn-app-selected);
   }
 
   .folder {
@@ -528,10 +584,10 @@
     font-size: 12.5px;
   }
 
-  /* 폴더 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. */
+  /* 폴더 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. 메뉴가 사이드바보다 넓으므로 왼쪽 끝을 맞추고 오른쪽으로 펼친다. */
   .folder-menu {
     position: absolute;
-    right: 12px;
+    left: 12px;
     z-index: 30;
     width: 0;
     height: 0;

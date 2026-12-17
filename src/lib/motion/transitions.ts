@@ -11,7 +11,7 @@ import { prefersReducedMotion } from './prefersReducedMotion'
  * CSS의 움직임 줄이기 규칙이 적용되지 않는다. 함수마다 직접 확인한다.
  *
  * 곡선은 app.css의 토큰과 맞춘다.
- * - backOut: --pn-ease-spring (살짝 넘쳤다 돌아옴)에 해당. 등장에 쓴다
+ * - backOut: --pn-ease-spring (끝값을 조금 넘었다가 돌아옴)에 해당. 등장에 쓴다
  * - quintOut: --pn-ease-soft, cubic-bezier(0.22, 1, 0.36, 1)에 해당. 자리 이동과 퇴장에 쓴다
  */
 
@@ -28,32 +28,61 @@ export interface PopParams {
   origin?: string
 }
 
-/** 살짝 커지며 나타난다. 메뉴, 대화 상자, 안내 문구, 배지에 쓴다. */
+/**
+ * 크기가 변하는 기준점을 요소의 style에 지정한다. 키프레임에는 넣지 않는다.
+ *
+ * 키프레임에 opacity와 transform 말고 다른 속성이 있으면 Chromium은 그 애니메이션을 합성 스레드에 넘기지 못하고
+ * 메인 스레드에서 실행한다. 창들이 화면 프로세스 하나를 함께 쓰므로, 메인 스레드에서 도는 애니메이션은 다른 창이
+ * 바쁠 때 끊긴다. `restore`이면 등장이 끝난 뒤 이전 값으로 되돌려 요소의 다른 transform에 영향을 주지 않는다.
+ */
+function pinOrigin(node: Element, origin: string, restore: boolean): void {
+  if (!(node instanceof HTMLElement) && !(node instanceof SVGElement)) return
+  // 등장이 끝나기 전에 다시 불리면 처음의 값을 유지한다.
+  if (!pinnedOrigins.has(node)) pinnedOrigins.set(node, node.style.transformOrigin)
+  node.style.transformOrigin = origin
+  if (!restore) return
+  node.addEventListener(
+    'introend',
+    () => {
+      node.style.transformOrigin = pinnedOrigins.get(node) ?? ''
+      pinnedOrigins.delete(node)
+    },
+    { once: true },
+  )
+}
+
+/** 기준점을 지정하기 전의 값이다. 요소가 사라지면 함께 해제된다. */
+const pinnedOrigins = new WeakMap<Element, string>()
+
+/** 조금 커지며 나타난다. 메뉴, 대화 상자, 안내 문구, 배지에 쓴다. */
 export function popIn(
-  _node: Element,
+  node: Element,
   { y = 6, scale = 0.94, duration = 280, delay = 0, origin = 'center' }: PopParams = {},
 ): TransitionConfig {
   if (prefersReducedMotion()) return NONE
+  pinOrigin(node, origin, true)
   return {
     duration,
     delay,
     easing: backOut,
     css: (t, u) =>
-      `opacity: ${Math.min(t, 1)}; transform-origin: ${origin}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
+      `opacity: ${Math.min(t, 1)}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
   }
 }
 
 /** 작아지며 사라진다. popIn보다 짧게 끝난다. */
 export function popOut(
-  _node: Element,
+  node: Element,
   { y = 4, scale = 0.96, duration = 160, origin = 'center' }: PopParams = {},
 ): TransitionConfig {
   if (prefersReducedMotion()) return NONE
+  // 사라진 요소는 DOM에서 빠지므로 기준점을 되돌리지 않는다.
+  pinOrigin(node, origin, false)
   return {
     duration,
     easing: quintOut,
     css: (t, u) =>
-      `opacity: ${t}; transform-origin: ${origin}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
+      `opacity: ${t}; transform: translateY(${(u * y).toFixed(2)}px) scale(${(scale + (1 - scale) * t).toFixed(4)})`,
   }
 }
 
@@ -99,7 +128,7 @@ export function fadeSoft(_node: Element, { duration = 180 }: { duration?: number
   return { duration, easing: quintOut, css: (t) => `opacity: ${t}` }
 }
 
-/** 주변 요소의 자리 이동과 같은 시간이다. 기준 지시의 420ms, --pn-ease-soft를 따른다. */
+/** 목록 항목이 자리를 옮기는 시간이다. 선택 표시가 항목을 따라가는 시간(slidingIndicator)과 같다. 단위는 밀리초다. */
 export const LIST_MOVE_DURATION = 420
 
 /**
@@ -109,7 +138,9 @@ export const LIST_MOVE_DURATION = 420
  */
 export function listFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }): AnimationConfig {
   const offscreen = (rect: DOMRect) => rect.bottom < 0 || rect.top > window.innerHeight
-  if (prefersReducedMotion() || (offscreen(fromTo.from) && offscreen(fromTo.to))) {
+  // 끌어서 놓은 항목들은 이미 새 자리에 그려져 있다(dragReorder). 다시 옮기지 않는다.
+  const dropped = node.closest('[data-reordering]') !== null
+  if (dropped || prefersReducedMotion() || (offscreen(fromTo.from) && offscreen(fromTo.to))) {
     return { duration: 0 }
   }
   return flip(node, fromTo, { duration: LIST_MOVE_DURATION, easing: quintOut })
@@ -117,7 +148,7 @@ export function listFlip(node: Element, fromTo: { from: DOMRect; to: DOMRect }):
 
 /**
  * 자리가 바뀐 요소를 이전 자리에서 새 자리로 미끄러지게 한다. 이미 새 자리에 그려진 요소에 쓴다.
- * 체크박스가 생겨 본문 글자가 옆으로 밀릴 때 글자가 툭 튀지 않게 한다.
+ * 체크박스가 생겨 본문 글자가 옆으로 밀릴 때 글자의 자리가 한 번에 바뀌어 보이지 않게 한다.
  */
 export function slideFrom(element: Element | null | undefined, dx: number, dy = 0, duration = 280): void {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
@@ -130,7 +161,7 @@ export function slideFrom(element: Element | null | undefined, dx: number, dy = 
 
 /**
  * 선을 가운데에서 양옆으로 긋는다. 구분선을 새로 넣었을 때 쓴다.
- * 길이는 넘치는 곡선으로 통통하게 늘고, 투명도는 부드러운 곡선으로 바뀐다(색과 투명도에 넘치는 곡선을 쓰면 깜빡인다).
+ * 길이는 끝값을 넘었다가 돌아오는 곡선으로 늘고, 투명도는 부드러운 곡선으로 바뀐다(색과 투명도에 넘치는 곡선을 쓰면 깜빡인다).
  */
 export function drawLine(element: Element | null | undefined, delay = 0): void {
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
@@ -181,7 +212,7 @@ export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void
 }
 
 /**
- * 켜졌을 때 통통 튀는 반응이다. 기준 지시의 springScaleKeyframes를 쓴다.
+ * 켜졌을 때 스프링 곡선으로 커졌다가 돌아오는 반응이다. liquidMotion의 springScaleKeyframes를 쓴다.
  * 즐겨찾기 별, 핀, 체크박스처럼 켜고 끄는 요소에 쓴다. 끝나면 스타일이 남지 않는다.
  */
 export function springPop(element: Element | null | undefined, from = 0.5): void {

@@ -82,13 +82,24 @@ export interface NoteSummary {
   snippet: string | null;
 }
 
+/**
+ * 메모 목록의 순서다. `updated`는 최근에 고친 순서, `created`는 최근에 만든 순서, `title`은 제목의 글자순,
+ * `manual`은 끌어서 정한 순서다.
+ */
+export const NOTE_ORDERS = ["updated", "created", "title", "manual"] as const;
+export type NoteOrder = (typeof NOTE_ORDERS)[number];
+
 /** 목록 조회 조건이다. */
 export interface ListFilter {
   view: NoteView;
+  /** 예정된 항목은 이 값과 관계없이 마감일이 이른 순서다. 주지 않으면 최근 수정순이다. */
+  order?: NoteOrder;
   /** 이 폴더의 메모만 조회한다. */
   folderId?: string | null;
-  /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. */
+  /** 제목이나 본문에 이 글자가 들어 있는 메모만 조회한다. 공백으로 나눈 낱말이 모두 들어 있어야 한다. */
   query?: string | null;
+  /** 이 색상들 가운데 하나인 메모만 조회한다. 비어 있으면 색상을 가리지 않는다. */
+  colors?: readonly NoteColor[];
 }
 
 export interface Folder {
@@ -196,6 +207,15 @@ export function listNotes(filter: ListFilter, limit: number, offset: number): Pr
   return invoke<NoteSummary[]>("list_notes", { filter, limit, offset });
 }
 
+/**
+ * 목록에 보이는 메모들을 `ids`의 순서대로 놓는다. 메모의 내용과 수정 시각은 바뀌지 않는다.
+ * `from`은 끌 때 보던 목록이다. 직접 정한 순서로 보던 목록이 아니면, 그 목록에 들어가는 메모(같은 보기, 같은 폴더)만
+ * 보던 순서를 직접 정한 순서의 시작으로 삼는다. 다른 폴더의 메모는 순서가 그대로다.
+ */
+export function reorderNotes(ids: string[], from: ListFilter): Promise<void> {
+  return invoke<void>("reorder_notes", { ids, from });
+}
+
 export function setNoteFolder(id: string, folderId: string | null): Promise<void> {
   return invoke<void>("set_note_folder", { id, folderId });
 }
@@ -214,6 +234,11 @@ export function renameFolder(id: string, name: string): Promise<void> {
 
 export function setFolderColor(id: string, color: NoteColor): Promise<void> {
   return invoke<void>("set_folder_color", { id, color });
+}
+
+/** 폴더들을 `ids`의 순서대로 놓는다. */
+export function reorderFolders(ids: string[]): Promise<void> {
+  return invoke<void>("reorder_folders", { ids });
 }
 
 /** 폴더를 지운다. 폴더에 있던 메모는 지우지 않는다. */
@@ -363,19 +388,21 @@ export function setTaskbarIcon(rid: number): Promise<void> {
   return invoke<void>("set_taskbar_icon", { icon: rid });
 }
 
-/** 바로가기 종류마다 `Image.new`로 만든 크기별 정사각형 그림의 식별자다. `null`이면 기본 아이콘을 쓴다. */
-export interface ShortcutIcons {
-  main: number[] | null;
-  calendar: number[] | null;
-  seneca: number[] | null;
-  note: number[] | null;
+/** 아이콘을 바꿀 바로가기의 종류다. `note`는 새 메모 바로가기다. */
+export type ShortcutKind = "main" | "calendar" | "seneca" | "note";
+
+/** 바로가기 한 종류에 쓸 그림이다. */
+export interface ShortcutIcon {
+  kind: ShortcutKind;
+  /** `Image.new`로 만든 크기별 정사각형 그림의 식별자다. `null`이면 기본 아이콘으로 되돌린다. */
+  images: number[] | null;
 }
 
 /**
- * 시작 메뉴와 바탕화면의 앱·위젯 바로가기 아이콘을 바꾼다. 설치한 앱의 창 단추와 작업 표시줄에 고정한 단추가
- * 이 아이콘을 쓴다. 기본 아이콘은 메인 앱이 실행 파일의 아이콘, 위젯이 설치 폴더의 위젯 아이콘이다.
+ * 시작 메뉴와 바탕화면의 앱·위젯·새 메모 바로가기 아이콘을 바꾼다. 넘긴 종류만 다룬다. 설치한 앱의 창 단추와
+ * 작업 표시줄에 고정한 단추가 이 아이콘을 쓴다. 기본 아이콘은 메인 앱이 실행 파일의 아이콘, 나머지가 설치 폴더의 아이콘이다.
  */
-export function setAppShortcutIcon(icons: ShortcutIcons): Promise<void> {
+export function setAppShortcutIcon(icons: ShortcutIcon[]): Promise<void> {
   return invoke<void>("set_app_shortcut_icon", { icons });
 }
 
@@ -404,6 +431,19 @@ export function saveNoteWindowGeometry(): Promise<void> {
   return invoke<void>("save_note_window_geometry");
 }
 
+/**
+ * 이 독립 메모 창을 머리띠만 남기고 접는다. `width`는 접은 창의 너비다. 다 접힌 뒤에 끝난다.
+ * 접은 크기는 저장하지 않으므로 앱을 다시 실행하면 펼친 채로 열린다. 다시 폈을 때의 창 크기를 돌려준다.
+ */
+export function rollNoteWindow(width: number, animate: boolean): Promise<{ width: number; height: number }> {
+  return invoke<{ width: number; height: number }>("roll_note_window", { width, animate });
+}
+
+/** 접은 독립 메모 창을 원래 크기로 편다. 다 펴진 뒤에 끝난다. */
+export function unrollNoteWindow(animate: boolean): Promise<void> {
+  return invoke<void>("unroll_note_window", { animate });
+}
+
 /** 사용자가 이 독립 메모 창을 닫았음을 기록한다. 다음 실행 때 다시 열지 않는다. */
 export function markNoteWindowClosed(): Promise<void> {
   return invoke<void>("mark_note_window_closed");
@@ -420,6 +460,22 @@ export type OpenLinkOutcome = "opened" | "revealed";
 /** 파일·폴더·네트워크 경로 링크를 연다. 경로가 없거나 연결되지 않으면 오류 문구로 실패한다. */
 export function openLink(path: string): Promise<OpenLinkOutcome> {
   return invoke<OpenLinkOutcome>("open_link", { path });
+}
+
+/** 웹 주소를 기본 브라우저로 연다. `http`와 `https`가 아니면 오류 문구로 실패한다. */
+export function openWebLink(url: string): Promise<void> {
+  return invoke("open_web_link", { url });
+}
+
+/** 끌어온 경로다. 종류를 제때 확인하지 못하면 `kind`가 `null`이다. */
+export interface DroppedPath {
+  path: string;
+  kind: "file" | "folder" | "network" | null;
+}
+
+/** 끌어온 경로가 파일인지 폴더인지 확인한다. 링크로 쓸 수 없는 경로는 결과에서 빠진다. */
+export function inspectDroppedPaths(paths: string[]): Promise<DroppedPath[]> {
+  return invoke<DroppedPath[]>("inspect_dropped_paths", { paths });
 }
 
 /** Windows 기본 선택 창으로 파일이나 폴더를 고른다. 고르지 않으면 `null`이다. */

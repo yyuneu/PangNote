@@ -342,6 +342,7 @@ fn append_text(root: &mut Value, block_id: &str, lines: &[String]) -> Result<(),
 }
 
 /// 문서의 끝에 문단을 더한다. 빈 문단 하나뿐인 메모는 그 문단을 바꾼다.
+/// 체크박스나 마감일이 있는 문단은 글자가 없어도 비어 있지 않다.
 fn append_paragraph(root: &mut Value, paragraph: Value) -> Result<(), StorageError> {
     let content = root
         .as_object_mut()
@@ -356,10 +357,12 @@ fn append_paragraph(root: &mut Value, paragraph: Value) -> Result<(), StorageErr
             .get("content")
             .and_then(Value::as_array)
             .is_none_or(Vec::is_empty)
-        && content[0]
-            .get("attrs")
-            .and_then(|attrs| attrs.get("checked"))
-            .is_none_or(Value::is_null);
+        && ["checked", "due"].iter().all(|name| {
+            content[0]
+                .get("attrs")
+                .and_then(|attrs| attrs.get(name))
+                .is_none_or(Value::is_null)
+        });
     if only_empty {
         content[0] = paragraph;
     } else {
@@ -423,6 +426,21 @@ mod tests {
         let titles: Vec<_> = index.tasks.iter().map(|task| task.title.as_str()).collect();
         assert_eq!(titles, ["콘텐츠 정리", "발표 준비"]);
         assert_eq!(index.open_tasks, 2);
+    }
+
+    #[test]
+    fn 마감일만_있는_빈_문단은_남기고_그_아래에_더한다() {
+        let mut root: Value = serde_json::from_str(
+            r#"{"type":"doc","content":[
+                {"type":"paragraph","attrs":{"id":"a","checked":null,"due":"2026-12-18"}}]}"#,
+        )
+        .unwrap();
+        append_task(&mut root, "x", "할 일", "2026-12-20").unwrap();
+        append_text(&mut root, "y", &["세네카 계산".into()]).unwrap();
+        let content = root["content"].as_array().unwrap();
+        let ids: Vec<_> = content.iter().map(|node| &node["attrs"]["id"]).collect();
+        assert_eq!(ids, ["a", "x", "y"]);
+        assert_eq!(content[0]["attrs"]["due"], "2026-12-18");
     }
 
     #[test]

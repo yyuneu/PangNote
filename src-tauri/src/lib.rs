@@ -14,7 +14,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use autostart::AUTOSTART_ARG;
-use commands::{MAIN_WINDOW, NOTE_WINDOW_PREFIX};
+use commands::NOTE_WINDOW_PREFIX;
 use storage::{BACKUP_INTERVAL, Storage};
 
 const DB_FILE_NAME: &str = "pangnote.db";
@@ -22,84 +22,90 @@ const DB_FILE_NAME: &str = "pangnote.db";
 const BACKUP_FIRST_CHECK: Duration = Duration::from_secs(60);
 /// 자동 백업이 필요한지 확인하는 간격이다. 하루에 한 번 백업한다.
 const BACKUP_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
-/// 독립 메모 창이 닫혔음을 메모 관리 창에 알리는 이벤트다. 페이로드는 메모 ID다.
+/// 독립 메모 창이 닫혔음을 모든 창에 알리는 이벤트다. 페이로드는 메모 ID다.
 const NOTE_WINDOW_CLOSED: &str = "note-window-closed";
 
 /// 앱의 명령 목록이다. 측정용 빌드는 측정 명령을 덧붙인다.
 macro_rules! app_commands {
     ($($extra:path),* $(,)?) => {
         tauri::generate_handler![
-            commands::create_note,
-            commands::get_note,
-            commands::get_note_summary,
-            commands::list_notes,
-            commands::set_note_folder,
-            commands::list_folders,
-            commands::create_folder,
-            commands::rename_folder,
-            commands::set_folder_color,
-            commands::delete_folder,
-            commands::list_note_versions,
-            commands::get_note_version,
-            commands::restore_note_version,
-            commands::create_backup,
-            commands::list_backups,
-            commands::restore_backup,
-            commands::app_info,
-            commands::get_autostart,
-            commands::set_autostart,
-            commands::count_notes,
-            commands::save_note,
-            commands::set_note_favorite,
-            commands::set_note_color,
-            commands::set_note_font,
-            commands::list_fonts,
-            commands::delete_notes,
-            commands::restore_notes,
-            commands::deleted_notes,
-            commands::restore_deleted_notes,
-            commands::purge_deleted_notes,
-            commands::open_note_window,
-            commands::list_note_windows,
-            commands::note_window_state,
-            commands::set_note_window_pinned,
-            commands::save_note_window_geometry,
-            commands::mark_note_window_closed,
-            commands::open_main_window,
-            commands::open_calendar_widget,
-            commands::widget_window_state,
-            commands::set_widget_window_pinned,
-            commands::save_widget_window_geometry,
-            commands::resize_widget_window,
-            commands::expand_widget_window,
-            commands::restore_widget_window,
-            commands::mark_widget_window_closed,
-            commands::open_seneca_widget,
-            commands::seneca_load,
-            commands::seneca_save_paper,
-            commands::seneca_delete_paper,
-            commands::seneca_save_preset,
-            commands::seneca_delete_preset,
-            commands::seneca_set_favorite,
-            commands::seneca_touch_recent,
-            commands::seneca_add_history,
-            commands::seneca_rename_history,
-            commands::seneca_set_history_favorite,
-            commands::seneca_delete_history,
-            commands::open_link,
-            commands::pick_link_path,
-            commands::get_setting,
-            commands::set_setting,
-            commands::get_taskbar_policy,
-            commands::set_taskbar_policy,
-            commands::set_taskbar_icon,
-            commands::set_app_shortcut_icon,
-            commands::list_calendar,
-            commands::get_event,
-            commands::create_event,
-            commands::update_event,
-            commands::delete_event,
-            commands::change_task,
+            commands::notes::create_note,
+            commands::notes::get_note,
+            commands::notes::get_note_summary,
+            commands::notes::list_notes,
+            commands::notes::reorder_notes,
+            commands::notes::set_note_folder,
+            commands::folders::list_folders,
+            commands::folders::create_folder,
+            commands::folders::rename_folder,
+            commands::folders::set_folder_color,
+            commands::folders::reorder_folders,
+            commands::folders::delete_folder,
+            commands::backup::list_note_versions,
+            commands::backup::get_note_version,
+            commands::backup::restore_note_version,
+            commands::backup::create_backup,
+            commands::backup::list_backups,
+            commands::backup::restore_backup,
+            commands::settings::app_info,
+            commands::settings::get_autostart,
+            commands::settings::set_autostart,
+            commands::notes::count_notes,
+            commands::notes::save_note,
+            commands::notes::set_note_favorite,
+            commands::notes::set_note_color,
+            commands::notes::set_note_font,
+            commands::notes::list_fonts,
+            commands::notes::delete_notes,
+            commands::notes::restore_notes,
+            commands::notes::deleted_notes,
+            commands::notes::restore_deleted_notes,
+            commands::notes::purge_deleted_notes,
+            commands::note_windows::open_note_window,
+            commands::note_windows::list_note_windows,
+            commands::note_windows::note_window_state,
+            commands::note_windows::set_note_window_pinned,
+            commands::note_windows::save_note_window_geometry,
+            commands::note_windows::mark_note_window_closed,
+            commands::note_roll::roll_note_window,
+            commands::note_roll::unroll_note_window,
+            commands::windows::open_main_window,
+            commands::widgets::open_calendar_widget,
+            commands::widgets::widget_window_state,
+            commands::widgets::set_widget_window_pinned,
+            commands::widgets::save_widget_window_geometry,
+            commands::widgets::resize_widget_window,
+            commands::widgets::expand_widget_window,
+            commands::widgets::restore_widget_window,
+            commands::widgets::mark_widget_window_closed,
+            commands::widgets::open_seneca_widget,
+            commands::seneca::seneca_load,
+            commands::seneca::seneca_save_paper,
+            commands::seneca::seneca_delete_paper,
+            commands::seneca::seneca_save_preset,
+            commands::seneca::seneca_delete_preset,
+            commands::seneca::seneca_set_favorite,
+            commands::seneca::seneca_touch_recent,
+            commands::seneca::seneca_add_history,
+            commands::seneca::seneca_rename_history,
+            commands::seneca::seneca_set_history_favorite,
+            commands::seneca::seneca_delete_history,
+            commands::links::open_link,
+            commands::links::open_web_link,
+            commands::links::pick_link_path,
+            commands::links::inspect_dropped_paths,
+            commands::settings::get_setting,
+            commands::settings::set_setting,
+            commands::settings::get_taskbar_policy,
+            commands::settings::set_taskbar_policy,
+            commands::settings::set_taskbar_icon,
+            commands::settings::set_app_shortcut_icon,
+            commands::calendar::list_calendar,
+            commands::calendar::get_event,
+            commands::calendar::create_event,
+            commands::calendar::update_event,
+            commands::calendar::delete_event,
+            commands::calendar::change_task,
             $($extra),*
         ]
     };
@@ -127,13 +133,18 @@ pub fn run() {
             // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
             taskbar::set_process_app_id(&app.config().identifier);
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
+            let mut backup = None;
             let opened = data_dir(app).and_then(|dir| {
-                Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())
+                let path = dir.join(DB_FILE_NAME);
+                Storage::open(&path).map_err(|error| {
+                    backup = storage::latest_backup(&path);
+                    error.into()
+                })
             });
             let storage = match opened {
                 Ok(storage) => storage,
                 Err(error) => {
-                    show_startup_error(&error.to_string());
+                    show_startup_error(&startup_error_text(&error.to_string(), backup));
                     return Err(error);
                 }
             };
@@ -142,6 +153,7 @@ pub fn run() {
             app.manage(storage);
             app.manage(taskbar::TaskbarIcons::default());
             app.manage(commands::WidgetRoom::default());
+            app.manage(commands::RolledNotes::default());
             let storage = app.state::<Storage>();
             let restored = open_windows
                 .iter()
@@ -216,9 +228,9 @@ pub fn run() {
             ..
         } => {
             taskbar::forget_icon(app_handle, &label);
+            app_handle.state::<commands::RolledNotes>().forget(&label);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
-                // 메모 관리 창이 이미 닫힌 경우의 전송 실패는 무시한다.
-                let _ = app_handle.emit_to(MAIN_WINDOW, NOTE_WINDOW_CLOSED, note_id);
+                let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
             }
         }
         RunEvent::Exit => {
@@ -231,17 +243,32 @@ pub fn run() {
     });
 }
 
+/// 시작하지 못했을 때의 안내다. 오류 문구(`detail`)에는 메모 내용이 들어가지 않는다.
+///
+/// 앱이 열리지 않으면 설정에서 백업을 볼 수 없다. 정기 백업이 있으면 최근 백업의 시각과 폴더를 알려
+/// 메모를 모두 잃은 것으로 보고 앱이나 폴더를 지우지 않게 한다.
+fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>) -> String {
+    let backup = backup
+        .map(|(created, dir)| {
+            format!(
+                "가장 최근 백업은 {created}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{}\n\n",
+                dir.display()
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{backup}{detail}"
+    )
+}
+
 /// 메모 저장소를 열지 못해 시작하지 못했음을 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
-/// 오류 문구에는 메모 내용이 들어가지 않는다.
 #[cfg(windows)]
-fn show_startup_error(detail: &str) {
+fn show_startup_error(text: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::HSTRING;
 
-    let text = HSTRING::from(format!(
-        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
-         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{detail}"
-    ));
+    let text = HSTRING::from(text);
     // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
     unsafe {
         MessageBoxW(
@@ -254,7 +281,7 @@ fn show_startup_error(detail: &str) {
 }
 
 #[cfg(not(windows))]
-fn show_startup_error(_detail: &str) {}
+fn show_startup_error(_text: &str) {}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
@@ -307,5 +334,23 @@ fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::
             Err(format!("측정을 실행하려면 {}을 지정해야 한다", bench::DATA_DIR_ENV).into())
         }
         None => Ok(app.path().app_local_data_dir()?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 시작하지_못하면_최근_백업의_시각과_폴더를_알린다() {
+        let dir = std::path::PathBuf::from(r"C:\앱\backups");
+        let text = startup_error_text("오류", Some(("2026년 12월 16일 21:30".into(), dir)));
+        assert!(text.contains("2026년 12월 16일 21:30"));
+        assert!(text.contains(r"C:\앱\backups"));
+        assert!(text.contains("앱을 지우지 말고"));
+        assert!(text.ends_with("오류"));
+
+        // 백업이 없으면 백업을 말하지 않는다.
+        assert!(!startup_error_text("오류", None).contains("백업"));
     }
 }

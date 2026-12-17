@@ -141,10 +141,6 @@ export function addTask(noteId: string | null, title: string, due: DateString): 
   return invoke<TaskPatch>("change_task", { noteId, blockId: null, change: { type: "append", title, due } });
 }
 
-/** 메모에 더하는 글의 최대 줄 수와 한 줄의 최대 글자 수다. Rust와 같다. */
-export const MAX_TEXT_LINES = 40;
-export const MAX_TEXT_LINE_CHARS = 200;
-
 /**
  * 메모의 끝에 여러 줄의 글을 일반 문단 하나로 더한다. `noteId`가 `null`이면 새 메모를 만들어 거기에 더한다.
  * 그 메모를 편집 중인 창은 같은 변경을 자기 문서에 적용한다.

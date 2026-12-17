@@ -10,7 +10,7 @@ use tauri::async_runtime::block_on;
 use tempfile::TempDir;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/v0.1.0.db");
-const LATEST_VERSION: i64 = 12;
+const LATEST_VERSION: i64 = 13;
 
 /// 원본 파일을 바꾸지 않도록 임시 디렉터리에 복사한다.
 fn copy_fixture() -> (TempDir, PathBuf) {
@@ -295,4 +295,54 @@ fn 업데이트_직전_백업은_최근_3개와_7일치를_남긴다() {
     assert!(kept.contains(&old[0]) && kept.contains(&old[1]));
     assert!(!kept.contains(&old[2]) && !kept.contains(&old[3]));
     storage.shutdown();
+}
+
+/// 지금 구조의 DB에 이 앱이 모르는 버전을 적어 더 새로운 앱이 만든 DB를 흉내 낸다.
+fn mark_newer(path: &Path) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, '2026-12-15T00:00:00.000Z')",
+        [LATEST_VERSION + 1],
+    )
+    .unwrap();
+}
+
+#[test]
+fn 더_새로운_앱이_만든_db는_열지_않는다() {
+    let (_dir, path) = copy_fixture();
+    let storage = Storage::open(&path).unwrap();
+    storage.shutdown();
+    drop(storage);
+    mark_newer(&path);
+
+    let error = Storage::open(&path).err().expect("열리면 안 된다");
+    assert!(error.to_string().contains("더 새로운 버전"));
+    assert_eq!(
+        schema_version(&path),
+        LATEST_VERSION + 1,
+        "열지 못한 DB는 바꾸지 않는다"
+    );
+}
+
+#[test]
+fn 더_새로운_앱이_만든_백업으로는_되돌리지_않는다() {
+    let (_dir, path) = copy_fixture();
+    let storage = Storage::open(&path).unwrap();
+    let kept = block_on(storage.create_note(None)).unwrap();
+    let made = block_on(storage.create_backup()).unwrap();
+    let backup_path = storage.backup_dir().join(&made.file_name);
+    mark_newer(&backup_path);
+
+    let error =
+        block_on(storage.restore_backup(made.file_name.clone())).expect_err("되돌리면 안 된다");
+    assert!(error.error.to_string().contains("더 새로운 버전"));
+    assert!(!error.overwritten);
+    assert!(
+        storage.get_note(&kept.id).is_ok(),
+        "되돌리지 않았으면 지금 내용이 그대로다"
+    );
+    assert!(
+        backups_of(&storage, BackupKind::BeforeRestore).is_empty(),
+        "덮어쓰지 않으므로 복원 직전 백업도 만들지 않는다"
+    );
 }

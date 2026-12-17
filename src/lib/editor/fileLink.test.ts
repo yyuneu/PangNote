@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewBlocks } from "../ui/docPreview";
 import { createNoteEditor } from "./createEditor";
 import type { FileLinkAttrs } from "./fileLink";
+import { removedChips } from "./chipLeave";
 import { checkLinkPath, defaultLinkName, guessLinkKind } from "./linkPath";
 
 describe("checkLinkPath", () => {
@@ -105,6 +106,19 @@ describe("파일 링크 노드", () => {
     expect(chip?.contentEditable).toBe("false");
   });
 
+  it("코드 블록 안에서는 넣지 않고 문서를 그대로 둔다", () => {
+    setup([{ type: "codeBlock", content: [{ type: "text", text: "abcdef" }] }, { type: "horizontalRule" }, { type: "paragraph" }]);
+    editor.commands.setTextSelection(4);
+    const before = editor.getJSON();
+    expect(editor.chain().focus().insertFileLink(link).run()).toBe(false);
+    expect(editor.getJSON()).toEqual(before);
+    expect(editor.storage.fileLink.inserted.size).toBe(0);
+    // 구분선을 고른 자리에는 지금처럼 넣는다.
+    editor.commands.setNodeSelection(8);
+    expect(editor.commands.insertFileLink(link)).toBe(true);
+    expect(JSON.stringify(editor.getJSON())).toContain('"fileLink"');
+  });
+
   it("누르면 연다", async () => {
     setup([{ type: "paragraph", content: [{ type: "fileLink", attrs: link }] }]);
     document.querySelector<HTMLElement>(".pn-filelink")?.click();
@@ -152,7 +166,23 @@ describe("파일 링크 노드", () => {
     });
   });
 
-  it("Ctrl+O, Ctrl+Shift+O로 파일과 폴더를 고른다", () => {
+  it("지운 링크만 사라지는 움직임의 대상이다", () => {
+    setup([
+      { type: "paragraph", content: [{ type: "text", text: "가" }, { type: "fileLink", attrs: link }] },
+      { type: "paragraph", content: [{ type: "fileLink", attrs: link }] },
+    ]);
+    const { tr } = editor.state;
+    expect(removedChips(editor.state.tr.delete(2, 3))).toEqual([2]);
+    expect(removedChips(editor.state.tr.delete(1, 3))).toEqual([2]);
+    // 앞에 글을 넣은 뒤 지워도 변경 전의 위치로 센다
+    expect(removedChips(tr.insertText("나다", 1).delete(4, 5))).toEqual([2]);
+    // 글자만 지우기, 링크 고치기, 여러 문단을 함께 지우기는 대상이 아니다
+    expect(removedChips(editor.state.tr.delete(1, 2))).toEqual([]);
+    expect(removedChips(editor.state.tr.setNodeMarkup(2, undefined, { ...link, name: "새 이름" }))).toEqual([]);
+    expect(removedChips(editor.state.tr.delete(2, 6))).toEqual([]);
+  });
+
+  it("Ctrl+O는 파일, Ctrl+Shift+O는 폴더로 링크 추가를 시작한다", () => {
     setup();
     editor.commands.keyboardShortcut("Mod-o");
     editor.commands.keyboardShortcut("Mod-Shift-o");

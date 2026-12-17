@@ -42,12 +42,17 @@
    * 스크롤되는 대화 상자 안에서도 잘리지 않도록 창을 기준으로 놓는다. 창이 달력보다 작으면 줄인다.
    */
   function place(node: HTMLElement): void {
-    node.style.setProperty("--picker-zoom", "1");
-    const scale = fitScale(node.offsetWidth, node.offsetHeight, window.innerWidth - EDGE * 2, window.innerHeight - EDGE * 2);
-    node.style.setProperty("--picker-zoom", String(scale));
+    let width = node.offsetWidth;
+    let height = node.offsetHeight;
+    const scale = fitScale(width, height, window.innerWidth - EDGE * 2, window.innerHeight - EDGE * 2);
+    // 새로 만든 요소에는 배율이 없으므로 처음 잰 크기가 원래 크기다. 줄일 때만 배율을 쓰고 다시 잰다.
+    // 배율을 쓰면 달력 전체의 스타일과 배치를 다시 계산하기 때문이다.
+    if (scale !== 1) {
+      node.style.setProperty("--picker-zoom", String(scale));
+      width = node.offsetWidth;
+      height = node.offsetHeight;
+    }
     const anchor = trigger.getBoundingClientRect();
-    const width = node.offsetWidth;
-    const height = node.offsetHeight;
     const below = anchor.bottom + 6 + height <= window.innerHeight - EDGE;
     const top = below ? anchor.bottom + 6 : Math.max(EDGE, anchor.top - 6 - height);
     const left = Math.max(EDGE, Math.min(anchor.left, window.innerWidth - EDGE - width));

@@ -87,7 +87,7 @@
     type PaperPick,
   } from "../seneca/state";
   import { resolveAppShortcut } from "../shortcuts";
-  import { setIconPolicy } from "../theme/icons";
+  import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
   import { dragRegion } from "../ui/dragRegion";
@@ -204,8 +204,11 @@
 
   /** 저장된 입력과 모양을 읽었는지 여부다. 읽기 전에는 저장하지 않는다. */
   let ready = false;
-  /** 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다. */
-  let savedCalc = "";
+  /**
+   * 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다.
+   * 처음 값은 화면의 기본값이다. 저장된 값을 읽지 못했을 때 고치지 않고 닫아도 기본값으로 덮어쓰지 않는다.
+   */
+  let savedCalc = serializeState(defaultState());
   let savedAppearance = serializeSenecaAppearance(DEFAULT_SENECA_APPEARANCE);
   let calcTimer: ReturnType<typeof setTimeout> | undefined;
   let appearanceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -290,6 +293,12 @@
     clearTimeout(appearanceTimer);
     if (!ready || json === savedAppearance) return;
     appearanceTimer = setTimeout(() => void persistAppearance(json), SAVE_DELAY);
+  });
+
+  // 계산기에 정한 색이 바뀌면 창과 바로가기의 아이콘을 다시 그린다. 저장된 모양을 읽은 뒤부터다.
+  $effect(() => {
+    const colors = appearance.colors;
+    if (ready) setWidgetIconColors(colors, currentTheme());
   });
 
   /** 보이는 오류가 입력이나 모양을 저장하다 난 것인지다. 다음 저장이 되면 그 오류를 지운다. */
@@ -534,7 +543,7 @@
     const next = !pinned;
     if (await run(() => setWidgetWindowPinned(next))) {
       pinned = next;
-      // 고정하면 핀이 통통 튄다.
+      // 고정하면 핀이 스프링 곡선으로 커졌다가 돌아온다.
       if (next) springPop(pinButton?.querySelector("svg"), 0.4);
     }
   }
@@ -583,6 +592,8 @@
         if (disposed) return;
         calc = parseState(value);
         savedCalc = value === null ? "" : serializeState(calc);
+      }).catch(() => {
+        if (!disposed) error = "마지막 입력을 불러오지 못했어요. 값을 바꾸면 새 입력으로 저장돼요.";
       }),
       getSetting(SENECA_WIDGET_KEY).then((value) => {
         if (disposed) return;
@@ -597,6 +608,8 @@
       }),
     ]).then(() => {
       ready = true;
+      // 저장된 색을 읽었으므로 아이콘을 계산기의 색으로 그린다.
+      if (!disposed) setWidgetIconColors(appearance.colors, currentTheme());
     });
 
     keep(appWindow.onMoved(scheduleGeometrySave));

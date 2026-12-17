@@ -4,6 +4,7 @@ import {
   addDays,
   addMonths,
   dateAfterKey,
+  DayClicks,
   dayLabel,
   dayMarks,
   fitScale,
@@ -203,6 +204,36 @@ describe("fitScale", () => {
   it("크기를 모르면 1, 자리가 없어도 0.1보다 작게 줄이지 않는다", () => {
     expect(fitScale(0, 0, 100, 100)).toBe(1);
     expect(fitScale(370, 410, 0, 0)).toBe(0.1);
+  });
+});
+
+describe("DayClicks", () => {
+  it("첫 클릭에 달이 바뀌면 두 번 누르기는 처음 누른 날짜로 처리한다", () => {
+    const clicks = new DayClicks();
+    expect(clicks.accept(1, "2027-01-05", true)).toBe(true);
+    // 달이 바뀌어 같은 자리에 2월 2일의 칸이 놓였다
+    expect(clicks.accept(2, "2027-02-02", true)).toBe(false);
+    expect(clicks.date).toBe("2027-01-05");
+    expect(clicks.accept(3, "2027-02-02", true)).toBe(false);
+    expect(clicks.date).toBe("2027-01-05");
+  });
+
+  it("달이 바뀌지 않았으면 빠르게 이어 누른 다른 칸도 고른다", () => {
+    const clicks = new DayClicks();
+    expect(clicks.accept(1, "2026-12-09", false)).toBe(true);
+    expect(clicks.accept(2, "2026-12-10", false)).toBe(true);
+    expect(clicks.date).toBe("2026-12-10");
+  });
+
+  it("새로 누르기 시작하거나 키보드로 누르면 앞의 클릭과 상관없이 고른다", () => {
+    const clicks = new DayClicks();
+    clicks.accept(1, "2027-01-05", true);
+    expect(clicks.accept(1, "2027-01-12", false)).toBe(true);
+    expect(clicks.date).toBe("2027-01-12");
+    clicks.accept(1, "2027-02-02", true);
+    // 키보드로 누른 단추는 횟수가 0이다
+    expect(clicks.accept(0, "2027-02-03", false)).toBe(true);
+    expect(clicks.date).toBe("2027-02-03");
   });
 });
 
