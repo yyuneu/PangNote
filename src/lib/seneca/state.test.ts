@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CustomPaper } from "../ipc/seneca";
+import type { CustomPaper, HistoryEntry, PaperRef } from "../ipc/seneca";
 import { defaultValue, findPaper, findPrinter, findWeight, PAPERS } from "./catalog";
+import { SenecaData } from "./senecaData.svelte";
 import {
   activeGroups,
   applyBasis,
@@ -24,11 +25,46 @@ import {
   serializeState,
   thicknessOrigin,
   typeThickness,
+  uniqueRefs,
   usesEstimate,
   withMixed,
   type CalcState,
   type GroupState,
 } from "./state";
+
+/** 저장소를 흉내 낸다. 즐겨찾기는 저장소처럼 용지와 평량이 모두 같은 한 줄만 넣고 뺀다. */
+const store = vi.hoisted(() => ({
+  papers: [] as unknown[],
+  favorites: [] as { paper: string; gsm: number }[],
+  history: [] as unknown[],
+  failLoad: false,
+  failAdd: false,
+  /** 이 평량의 즐겨찾기를 뺄 때 실패한다. */
+  failRemoveGsm: null as number | null,
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (command: string, args: { target: { paper: string; gsm: number }; favorite: boolean; input: object }) => {
+    if (command === "seneca_load") {
+      if (store.failLoad) throw new Error("읽기 실패");
+      return { papers: store.papers, presets: [], favorites: [...store.favorites], recents: [], history: [...store.history] };
+    }
+    if (command === "seneca_set_favorite") {
+      const { target, favorite } = args;
+      if (!favorite && target.gsm === store.failRemoveGsm) throw new Error("쓰기 실패");
+      store.favorites = store.favorites.filter((item) => item.paper !== target.paper || item.gsm !== target.gsm);
+      if (favorite) store.favorites.push(target);
+      return;
+    }
+    if (command === "seneca_add_history") {
+      if (store.failAdd) throw new Error("쓰기 실패");
+      const entry = { id: `h${store.history.length}`, favorite: false, createdAt: "2026-12-17T00:00:00Z", ...args.input };
+      store.history = [entry, ...store.history];
+      return entry;
+    }
+    throw new Error(command);
+  },
+}));
 
 const CUSTOM: CustomPaper = { id: "p1", name: "인쇄소 견본지", maker: "성원", gsm: 105, thicknessUm: 131.5 };
 
@@ -644,5 +680,93 @@ describe("추정한 두께", () => {
     const next = applyBasis(guessed(), "sodaprint", []);
     expect(next.groups[0].thickness).toBe("149");
     expect(usesEstimate(next, [])).toBe(true);
+  });
+});
+
+describe("사용자 용지의 즐겨찾기", () => {
+  const KEY = "custom:p1";
+  const OTHER: PaperRef = { paper: "mojo-white", gsm: 80 };
+
+  beforeEach(() => {
+    // 평량을 80g에서 90g으로 고친 용지다.
+    store.papers = [{ ...CUSTOM, gsm: 90 }];
+    store.favorites = [];
+    store.failLoad = false;
+    store.failRemoveGsm = null;
+  });
+
+  async function loaded(): Promise<SenecaData> {
+    const data = new SenecaData();
+    await data.load();
+    return data;
+  }
+
+  it("옛 기록의 평량으로 보아도 이미 넣은 용지로 안다", async () => {
+    store.favorites = [{ paper: KEY, gsm: 90 }];
+    const data = await loaded();
+    expect(data.isFavorite({ paper: KEY, gsm: 80 })).toBe(true);
+  });
+
+  it("옛 기록의 평량으로 넣어도 지금 평량으로 저장한다", async () => {
+    const data = await loaded();
+    await data.setFavorite({ paper: KEY, gsm: 80 }, true);
+    expect(store.favorites).toEqual([{ paper: KEY, gsm: 90 }]);
+    expect(data.favorites).toEqual(store.favorites);
+  });
+
+  it("이미 겹쳐 저장된 것은 한 줄로 보이고 빼면 모두 빠진다", async () => {
+    store.favorites = [OTHER, { paper: KEY, gsm: 90 }, { paper: KEY, gsm: 80 }];
+    const data = await loaded();
+    expect(uniqueRefs(data.favorites)).toEqual([OTHER, { paper: KEY, gsm: 90 }]);
+    await data.setFavorite({ paper: KEY, gsm: 90 }, false);
+    expect(store.favorites).toEqual([OTHER]);
+    expect(data.favorites).toEqual([OTHER]);
+    expect(data.isFavorite({ paper: KEY, gsm: 80 })).toBe(false);
+  });
+
+  it("빼다가 실패하면 저장소에 남은 것이 화면에도 남는다", async () => {
+    store.favorites = [{ paper: KEY, gsm: 90 }, { paper: KEY, gsm: 80 }];
+    store.failRemoveGsm = 80;
+    const data = await loaded();
+    await expect(data.setFavorite({ paper: KEY, gsm: 90 }, false)).rejects.toThrow();
+    expect(data.favorites).toEqual([{ paper: KEY, gsm: 80 }]);
+    expect(store.favorites).toEqual(data.favorites);
+  });
+
+  it("카탈로그 용지는 평량마다 따로 넣고 뺀다", async () => {
+    store.favorites = [OTHER, { paper: "mojo-white", gsm: 100 }];
+    const data = await loaded();
+    expect(uniqueRefs(data.favorites)).toEqual(store.favorites);
+    expect(data.isFavorite({ paper: "mojo-white", gsm: 70 })).toBe(false);
+    await data.setFavorite(OTHER, false);
+    expect(store.favorites).toEqual([{ paper: "mojo-white", gsm: 100 }]);
+  });
+});
+
+describe("계산 기록의 저장", () => {
+  const INPUT = { title: "새 기록", spineMm: 11.4, snapshot: "{}" };
+  const OLD = { id: "old", title: "옛 기록", spineMm: 1, snapshot: "{}", favorite: false, createdAt: "" } satisfies HistoryEntry;
+
+  beforeEach(() => {
+    store.history = [OLD];
+    store.failLoad = false;
+    store.failAdd = false;
+  });
+
+  it("저장한 뒤 목록을 다시 읽지 못해도 저장한 것으로 알린다", async () => {
+    const data = new SenecaData();
+    await data.load();
+    store.failLoad = true;
+    const saved = await data.addHistory(INPUT);
+    expect(data.history).toEqual([saved, OLD]);
+    expect(store.history).toHaveLength(2);
+  });
+
+  it("저장하지 못하면 실패로 알리고 목록은 그대로 둔다", async () => {
+    const data = new SenecaData();
+    await data.load();
+    store.failAdd = true;
+    await expect(data.addHistory(INPUT)).rejects.toThrow();
+    expect(data.history).toEqual([OLD]);
   });
 });

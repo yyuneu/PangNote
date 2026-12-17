@@ -19,6 +19,7 @@ import {
   type PrinterPreset,
   type PrinterPresetInput,
 } from "../ipc/seneca";
+import { customPaperId, sameFavorite } from "./state";
 
 function sameRef(first: PaperRef, second: PaperRef): boolean {
   return first.paper === second.paper && first.gsm === second.gsm;
@@ -47,13 +48,24 @@ export class SenecaData {
   }
 
   isFavorite(target: PaperRef): boolean {
-    return this.favorites.some((item) => sameRef(item, target));
+    return this.favorites.some((item) => sameFavorite(item, target));
   }
 
+  /** 즐겨찾기에 넣거나 뺀다. 사용자 용지는 지금 평량으로 넣고, 뺄 때는 옛 평량으로 저장된 것까지 모두 뺀다. */
   async setFavorite(target: PaperRef, favorite: boolean): Promise<void> {
-    await senecaSetFavorite(target, favorite);
-    const rest = this.favorites.filter((item) => !sameRef(item, target));
-    this.favorites = favorite ? [...rest, target] : rest;
+    if (!favorite) {
+      // 저장소는 한 번에 한 평량만 지운다. 중간에 실패해도 화면이 저장소와 맞도록 하나씩 뺀다.
+      for (const saved of this.favorites.filter((item) => sameFavorite(item, target))) {
+        await senecaSetFavorite(saved, false);
+        this.favorites = this.favorites.filter((item) => !sameRef(item, saved));
+      }
+      return;
+    }
+    const customId = customPaperId(target.paper);
+    const gsm = this.papers.find((paper) => paper.id === customId)?.gsm ?? target.gsm;
+    const added = { paper: target.paper, gsm };
+    await senecaSetFavorite(added, true);
+    this.favorites = [...this.favorites.filter((item) => !sameRef(item, added)), added];
   }
 
   /** 용지를 최근에 쓴 것으로 기록한다. 이미 맨 앞이면 저장소를 부르지 않는다. */
@@ -112,7 +124,12 @@ export class SenecaData {
   /** 계산 기록을 저장한다. 저장소가 오래된 기록을 정리하므로 목록을 다시 읽는다. */
   async addHistory(input: HistoryInput): Promise<HistoryEntry> {
     const saved = await senecaAddHistory(input);
-    this.history = (await senecaLoad()).history;
+    try {
+      this.history = (await senecaLoad()).history;
+    } catch {
+      // 기록은 이미 저장됐다. 실패로 알리면 다시 눌러 같은 기록이 쌓이므로 돌려받은 기록만 목록에 더한다.
+      this.history = [saved, ...this.history];
+    }
     return saved;
   }
 

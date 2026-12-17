@@ -2,7 +2,7 @@
  * 세네카(책등 두께) 계산이다. 화면과 저장에 기대지 않는 순수 함수만 둔다.
  *
  * 무선 제본을 기준으로 한다. 내지의 두께는 장수에 한 장의 두께를 곱해 구하고, 여기에 제본 보정값을 더한다.
- * 계산하는 동안에는 반올림하지 않는다. 화면에 보일 때만 `formatMm`으로 소수 둘째 자리에 맞춘다.
+ * 계산하는 동안에는 반올림하지 않고 2진 소수의 오차만 `settle`로 정리한다. 화면에 보일 때만 `formatMm`으로 소수 둘째 자리에 맞춘다.
  * 값이 비었거나 잘못되면 결과를 내지 않고 어느 칸이 왜 잘못됐는지 돌려준다. `NaN`과 `Infinity`는 결과에 들어가지 않는다.
  */
 
@@ -53,6 +53,14 @@ export interface SpineResult {
 }
 
 export type SpineOutcome = { ok: true; result: SpineResult } | { ok: false; issues: SpineIssue[] };
+
+/**
+ * 곱과 합에 생긴 2진 소수의 오차를 정리한다. 3.735 + 0.5가 4.234999999999999로 남으면 화면에 4.24가 아니라 4.23으로 보인다.
+ * 입력은 μm로 소수 넷째 자리까지 다루므로 mm로 일곱째 자리에 맞추면 넣은 값이 줄지 않는다.
+ */
+function settle(mm: number): number {
+  return roundTo(mm, 7);
+}
 
 function isCount(value: number): boolean {
   return Number.isFinite(value) && Number.isInteger(value) && value >= 1;
@@ -110,19 +118,19 @@ export function calculateSpine(groups: InteriorGroup[], allowanceMm: number | nu
     sheets += group.sheets;
     interiorUm += group.sheets * group.thicknessUm;
   }
-  const interiorMm = interiorUm / 1000;
+  const interiorMm = settle(interiorUm / 1000);
   const allowance = allowanceMm as number;
   return {
     ok: true,
     result: {
       groups: counted.map((group) => ({
         sheets: group.sheets,
-        thicknessMm: (group.sheets * group.thicknessUm) / 1000,
+        thicknessMm: settle((group.sheets * group.thicknessUm) / 1000),
       })),
       sheets,
       interiorMm,
       allowanceMm: allowance,
-      spineMm: interiorMm + allowance,
+      spineMm: settle(interiorMm + allowance),
     },
   };
 }
@@ -180,14 +188,14 @@ export function coverSize(input: CoverInput): CoverOutcome {
   if (issues.length > 0) return { ok: false, issues };
 
   const value = input as { [K in keyof CoverInput]: number };
-  const trimmedWidth = value.flapBack + value.trimWidth + value.spineMm + value.trimWidth + value.flapFront;
+  const trimmedWidth = settle(value.flapBack + value.trimWidth + value.spineMm + value.trimWidth + value.flapFront);
   return {
     ok: true,
     result: {
       trimmedWidth,
       trimmedHeight: value.trimHeight,
-      width: trimmedWidth + value.bleedLeft + value.bleedRight,
-      height: value.trimHeight + value.bleedTop + value.bleedBottom,
+      width: settle(trimmedWidth + value.bleedLeft + value.bleedRight),
+      height: settle(value.trimHeight + value.bleedTop + value.bleedBottom),
     },
   };
 }

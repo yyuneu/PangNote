@@ -204,8 +204,11 @@
 
   /** 저장된 입력과 모양을 읽었는지 여부다. 읽기 전에는 저장하지 않는다. */
   let ready = false;
-  /** 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다. */
-  let savedCalc = "";
+  /**
+   * 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다.
+   * 처음 값은 화면의 기본값이다. 저장된 값을 읽지 못했을 때 고치지 않고 닫아도 기본값으로 덮어쓰지 않는다.
+   */
+  let savedCalc = serializeState(defaultState());
   let savedAppearance = serializeSenecaAppearance(DEFAULT_SENECA_APPEARANCE);
   let calcTimer: ReturnType<typeof setTimeout> | undefined;
   let appearanceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -589,6 +592,8 @@
         if (disposed) return;
         calc = parseState(value);
         savedCalc = value === null ? "" : serializeState(calc);
+      }).catch(() => {
+        if (!disposed) error = "마지막 입력을 불러오지 못했어요. 값을 바꾸면 새 입력으로 저장돼요.";
       }),
       getSetting(SENECA_WIDGET_KEY).then((value) => {
         if (disposed) return;
