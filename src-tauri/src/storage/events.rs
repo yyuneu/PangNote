@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
-use super::dates::{self, Date};
+use super::dates::{self, Date, clamped};
 use super::error::StorageError;
 use super::notes::{PRESET_COLORS, changed_one};
 use super::recurrence::{Freq, Rule};
@@ -251,20 +251,127 @@ fn normalize_repeat(input: &mut EventInput) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// 매주 반복에서 첫 일정의 날짜가 고른 요일이 아니면 그 뒤의 첫 요일로 옮긴다.
-/// 뒤쪽 일정을 열어 첫 일정의 요일을 빼고 모든 일정에 적용한 경우다.
-fn align_start(input: &mut EventInput) -> Result<(), StorageError> {
-    let Some(repeat) = &input.repeat else {
-        return Ok(());
-    };
-    if repeat.freq != Freq::Weekly || !(1..=ALL_WEEKDAYS).contains(&repeat.weekdays) {
-        return Ok(());
+/// 모든 일정의 날짜나 반복의 모양을 바꿀 때 첫 일정의 새 날짜와 기준 일을 정한다.
+///
+/// `target`은 `index`번째 일정을 화면에서 `moved`일만큼 옮긴 날이다. 이 날에 반드시 일정이 있도록, 이 날에서
+/// 간격의 배수만큼 거슬러 올라간 날 가운데 첫 일정을 고른다. 첫 일정에 옮긴 날 수만 더하면 간격이 2 이상인
+/// 반복은 쉬는 주로 밀리고, 매월·매년 반복은 달의 길이만큼 어긋난다.
+fn first_date(
+    row: &Row,
+    repeat: &Repeat,
+    index: u64,
+    target: Date,
+    moved: i64,
+) -> Result<(Date, Option<u32>), StorageError> {
+    let start = dates::require(&row.date)?;
+    let earliest = start.add_days(moved);
+    // 0은 `normalize_repeat`가 거절한다. 여기에서는 0으로 나누지 않게만 한다.
+    let interval = i64::from(repeat.interval.max(1));
+    match repeat.freq {
+        Freq::Daily => {
+            let skipped = (target.to_days() - earliest.to_days()) % interval;
+            Ok((earliest.add_days(skipped), None))
+        }
+        Freq::Weekly => {
+            let week = |date: Date| date.to_days() - i64::from(date.weekday());
+            let mut date = earliest;
+            // 고른 날은 조건을 모두 만족하므로 그 날을 넘어가지 않는다.
+            while date < target
+                && (repeat.weekdays & (1 << date.weekday()) == 0
+                    || (week(target) - week(date)) % (interval * 7) != 0)
+            {
+                date = date.add_days(1);
+            }
+            Ok((date, None))
+        }
+        Freq::Monthly | Freq::Yearly => {
+            let months = |freq: Freq, interval: i64| match freq {
+                Freq::Monthly => Some(interval),
+                Freq::Yearly => Some(interval * 12),
+                _ => None,
+            };
+            let step = months(repeat.freq, interval).unwrap_or(1);
+            let old_step = row
+                .repeat
+                .as_ref()
+                .and_then(|old| months(old.freq, i64::from(old.interval)));
+            // 날짜를 옮기지 않았으면 짧은 달로 줄어든 날이 아니라 첫 일정의 일을 따른다.
+            let day = if moved == 0 && old_step.is_some() && row.anchor_day.is_none() {
+                start.day
+            } else {
+                target.day
+            };
+            let last = target.month_index();
+            let first = match old_step {
+                Some(old_step) => last - index as i64 * old_step,
+                None => earliest.month_index(),
+            };
+            let mut month = last - (last - first) / step * step;
+            if old_step.is_none() && clamped(month, day) < earliest {
+                month += step;
+            }
+            let date = clamped(month, day);
+            Ok((date, (day > date.day).then_some(day)))
+        }
     }
-    let mut date = dates::require(&input.date)?;
-    while repeat.weekdays & (1 << date.weekday()) == 0 {
-        date = date.add_days(1);
+}
+
+/// 모든 일정에 적용할 때, 화면에서 바꾸지 않은 값은 반복 일정의 값으로 되돌린다.
+///
+/// 화면은 그 날만 고친 값을 보여 주고 바꾸지 않은 칸까지 모두 보낸다. 그대로 저장하면 그 날만의 값이 전체를
+/// 덮는다. 바꾼 값은 그 날의 예외에서 지워 그 날에도 새 값이 보이게 한다. 시작과 끝 시각은 한 묶음이다.
+fn apply_changed_only(
+    tx: &Transaction<'_>,
+    row: &Row,
+    occurrence: Date,
+    input: &mut EventInput,
+) -> Result<(), StorageError> {
+    let occurrence = occurrence.to_string();
+    let shown = get(tx, &row.id, Some(&occurrence))?;
+    let title = input.title != shown.title;
+    let description = input.description != shown.description;
+    let time = input.start_time != shown.start_time || input.end_time != shown.end_time;
+    let color = input.color != shown.color;
+    if !title {
+        input.title.clone_from(&row.title);
     }
-    input.date = date.to_string();
+    if !description {
+        input.description.clone_from(&row.description);
+    }
+    if !time {
+        input.start_time.clone_from(&row.start_time);
+        input.end_time.clone_from(&row.end_time);
+    }
+    if !color {
+        input.color.clone_from(&row.color);
+    }
+    tx.execute(
+        "UPDATE event_exceptions
+         SET date = CASE WHEN ?3 THEN NULL ELSE date END,
+             title = CASE WHEN ?4 THEN NULL ELSE title END,
+             description = CASE WHEN ?5 THEN NULL ELSE description END,
+             time_changed = CASE WHEN ?6 THEN 0 ELSE time_changed END,
+             start_time = CASE WHEN ?6 THEN NULL ELSE start_time END,
+             end_time = CASE WHEN ?6 THEN NULL ELSE end_time END,
+             color = CASE WHEN ?7 THEN NULL ELSE color END
+         WHERE event_id = ?1 AND occurrence_date = ?2",
+        params![
+            row.id,
+            occurrence,
+            input.date != shown.date,
+            title,
+            description,
+            time,
+            color,
+        ],
+    )?;
+    // 바꾼 값이 남지 않은 예외는 둘 이유가 없다.
+    tx.execute(
+        "DELETE FROM event_exceptions
+         WHERE event_id = ?1 AND occurrence_date = ?2 AND deleted = 0 AND time_changed = 0
+           AND date IS NULL AND title IS NULL AND description IS NULL AND color IS NULL",
+        params![row.id, occurrence],
+    )?;
     Ok(())
 }
 
@@ -408,11 +515,12 @@ pub fn get(conn: &Connection, id: &str, occurrence: Option<&str>) -> Result<Even
 ///
 /// - 이 일정만: 그 날짜의 예외로 저장한다. 반복 규칙은 바꾸지 않는다.
 /// - 이 일정과 이후: 기존 일정을 그 전날까지로 끝내고, 그 날짜부터의 새 일정을 만든다.
-/// - 모든 일정: 일정 자체를 고친다. 날짜를 옮겼으면 첫 일정의 날짜를 같은 만큼 옮긴다.
+/// - 모든 일정: 일정 자체를 고친다. 화면에서 바꾼 값만 적용하고, 날짜를 옮겼으면 첫 일정의 날짜도 옮긴다.
 ///
 /// 입력의 날짜는 화면에 보인 그 날의 날짜다. 그 일정만 옮겨 둔 날짜일 수 있으므로, 화면에서 옮긴 날 수만
 /// 반복에 적용하고 한 번 옮겨 둔 것은 반복의 날짜와 요일에 섞지 않는다.
-/// 날짜나 반복 규칙이 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않게 되므로 지운다.
+/// 날짜나 반복 규칙이 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않게 되므로 지운다. 모든 일정을 고칠 때
+/// 화면에서 연 날의 예외는 그 날의 새 날짜로 옮겨 남긴다.
 pub fn update(
     conn: &mut Connection,
     id: &str,
@@ -501,25 +609,59 @@ pub fn update(
         (target, _) => {
             // 화면은 고른 날짜의 일정을 보여 주었다. 그 날짜에서 옮긴 만큼 첫 일정의 날짜를 옮긴다.
             // 반복을 없애면 화면에 보인 날짜의 일정 하나가 남는다.
-            if let Some((occurrence, _)) = target
-                && let Some(repeat) = &mut input.repeat
+            let mut anchor_day = None;
+            // 예외를 남길 연 날의 원래 날짜와 새 날짜다.
+            let mut opened = None;
+            if let Some((occurrence, index)) = target
+                && input.repeat.is_some()
             {
                 let moved = moved_days(&tx, id, occurrence, &input.date)?;
-                // 요일을 따로 고르지 않은 매주 반복은 화면에 보인 그 날의 요일에 반복한다.
-                if repeat.freq == Freq::Weekly && repeat.weekdays == 0 {
-                    repeat.weekdays = 1 << occurrence.add_days(moved).weekday();
+                let target = occurrence.add_days(moved);
+                if scope == Scope::All {
+                    apply_changed_only(&tx, &row, occurrence, &mut input)?;
+                    opened = Some((occurrence.to_string(), target.to_string()));
                 }
-                input.date = dates::require(&row.date)?.add_days(moved).to_string();
-                align_start(&mut input)?;
+                // 날짜와 반복의 모양이 그대로면 첫 일정의 날짜와 기준 일도 그대로 둔다.
+                if moved == 0 && same_pattern(&input.repeat, &row.repeat) {
+                    input.date.clone_from(&row.date);
+                    anchor_day = row.anchor_day;
+                } else if let Some(repeat) = &mut input.repeat {
+                    // 요일을 따로 고르지 않은 매주 반복은 화면에 보인 그 날의 요일에 반복한다.
+                    if repeat.freq == Freq::Weekly {
+                        repeat.weekdays |= 1 << target.weekday();
+                    }
+                    let (date, day) = first_date(&row, repeat, index, target, moved)?;
+                    input.date = date.to_string();
+                    anchor_day = day;
+                }
             }
             normalize_repeat(&mut input)?;
-            // 첫 일정의 날짜와 반복의 모양이 그대로면 매월·매년 반복의 기준 일도 그대로 둔다.
-            let same_dates = input.date == row.date && same_pattern(&input.repeat, &row.repeat);
-            let anchor_day = row.anchor_day.filter(|_| same_dates);
+            // 날짜를 고르지 않고 일정 자체를 고칠 때도 첫 날짜와 모양이 그대로면 기준 일을 지킨다.
+            if target.is_none()
+                && input.date == row.date
+                && same_pattern(&input.repeat, &row.repeat)
+            {
+                anchor_day = row.anchor_day;
+            }
+            let same_dates = input.date == row.date
+                && anchor_day == row.anchor_day
+                && same_pattern(&input.repeat, &row.repeat);
             update_row(&tx, id, &input, anchor_day)?;
             if !same_dates {
                 // 반복의 날짜가 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않는다.
-                tx.execute("DELETE FROM event_exceptions WHERE event_id = ?1", [id])?;
+                let (from, to) = opened.unzip();
+                tx.execute(
+                    "DELETE FROM event_exceptions WHERE event_id = ?1 AND occurrence_date IS NOT ?2",
+                    params![id, from],
+                )?;
+                // 연 날은 새 날짜를 안다. 그 날만의 값은 전체에 적용하지 않았으므로 지우면 사라진다.
+                if let Some(to) = to {
+                    tx.execute(
+                        "UPDATE event_exceptions SET occurrence_date = ?2 WHERE event_id = ?1",
+                        params![id, to],
+                    )?;
+                    remove_exceptions_after_end(&tx, id)?;
+                }
             } else if input.repeat != row.repeat {
                 // 끝나는 조건만 바뀌었으면 날짜는 그대로이므로 예외를 남긴다. 새 끝보다 뒤의 예외만 지운다.
                 remove_exceptions_after_end(&tx, id)?;

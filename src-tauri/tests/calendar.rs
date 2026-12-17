@@ -1479,3 +1479,448 @@ fn 앞쪽을_모두_지운_반복_일정을_나누면_보이지_않는_일정을
     assert!(december(&storage).is_empty());
     storage.shutdown();
 }
+
+/// 반복 일정을 만들고 한 날의 날짜를 옮겨 모든 일정에 적용한 뒤, 기간 안의 날짜를 돌려준다.
+fn moved_all(
+    start: &str,
+    before: Repeat,
+    (occurrence, date): (&str, &str),
+    after: Repeat,
+    (from, to): (&str, &str),
+) -> Vec<String> {
+    let (_dir, _path, storage) = open();
+    let made = block_on(storage.create_event(repeating("일정", start, before))).unwrap();
+    block_on(storage.update_event(
+        made.id.clone(),
+        Some(occurrence.into()),
+        Scope::All,
+        repeating("일정", date, after),
+    ))
+    .unwrap();
+    let found: Vec<String> = storage
+        .list_calendar(from, to)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.date)
+        .collect();
+    // 화면에서 고른 날에는 반드시 일정이 있다.
+    assert!(
+        storage.get_event(&made.id, Some(date)).is_ok(),
+        "{occurrence} -> {date}: {found:?}"
+    );
+    storage.shutdown();
+    found
+}
+
+#[test]
+fn 격주_반복의_요일을_빼거나_날짜를_옮겨도_고른_주에_반복한다() {
+    let biweekly = |weekdays: u8| Repeat {
+        interval: 2,
+        weekdays,
+        ..repeat(Freq::Weekly)
+    };
+    // 2026-12-18(금)에 시작하는 2주 간격 월·금 반복이다. 다음 일정은 12-28(월)이다.
+    let update = |moved, after| {
+        moved_all(
+            "2026-12-18",
+            biweekly(0b1_0001),
+            moved,
+            after,
+            ("2026-12-14", "2027-01-17"),
+        )
+    };
+    // 12-28을 열어 금요일을 뺀다.
+    assert_eq!(
+        update(("2026-12-28", "2026-12-28"), biweekly(0)),
+        ["2026-12-28", "2027-01-11"]
+    );
+    // 사흘 옮기면 화면은 요일도 사흘씩 돌려 월·목을 보낸다.
+    assert_eq!(
+        update(("2026-12-28", "2026-12-31"), biweekly(0b1001)),
+        ["2026-12-28", "2026-12-31", "2027-01-11", "2027-01-14"]
+    );
+    // 주가 바뀌지 않으면 첫 일정도 같은 만큼 옮겨진다.
+    assert_eq!(
+        update(("2026-12-28", "2026-12-29"), biweekly(0b10_0010)),
+        [
+            "2026-12-19",
+            "2026-12-29",
+            "2027-01-02",
+            "2027-01-12",
+            "2027-01-16"
+        ]
+    );
+    assert_eq!(
+        update(("2026-12-28", "2026-12-28"), biweekly(0b1_0001)),
+        [
+            "2026-12-18",
+            "2026-12-28",
+            "2027-01-01",
+            "2027-01-11",
+            "2027-01-15"
+        ]
+    );
+    // 간격 1은 주를 건너뛰지 않으므로 옮긴 첫 날짜부터 그대로 이어진다.
+    assert_eq!(
+        moved_all(
+            "2026-12-18",
+            Repeat {
+                weekdays: 0b1_0001,
+                ..repeat(Freq::Weekly)
+            },
+            ("2026-12-28", "2026-12-31"),
+            Repeat {
+                weekdays: 0b1001,
+                ..repeat(Freq::Weekly)
+            },
+            ("2026-12-14", "2027-01-03"),
+        ),
+        ["2026-12-21", "2026-12-24", "2026-12-28", "2026-12-31"]
+    );
+    // 매주를 격주로 바꿔도 연 날이 쉬는 주가 되지 않는다.
+    assert_eq!(
+        moved_all(
+            "2026-12-04",
+            repeat(Freq::Weekly),
+            ("2026-12-11", "2026-12-11"),
+            biweekly(0),
+            ("2026-12-01", "2026-12-31"),
+        ),
+        ["2026-12-11", "2026-12-25"]
+    );
+    // 매일 반복의 간격을 바꿔도 같다.
+    let every_third = Repeat {
+        interval: 3,
+        ..repeat(Freq::Daily)
+    };
+    assert_eq!(
+        moved_all(
+            "2026-12-01",
+            repeat(Freq::Daily),
+            ("2026-12-05", "2026-12-06"),
+            every_third,
+            ("2026-12-01", "2026-12-10"),
+        ),
+        ["2026-12-03", "2026-12-06", "2026-12-09"]
+    );
+}
+
+#[test]
+fn 매월과_매년_반복의_날짜를_옮기면_고른_날에_반복한다() {
+    let monthly = |start: &str, moved: (&str, &str), range: (&str, &str)| {
+        moved_all(
+            start,
+            repeat(Freq::Monthly),
+            moved,
+            repeat(Freq::Monthly),
+            range,
+        )
+    };
+    // 다음 달로 옮긴다.
+    assert_eq!(
+        monthly(
+            "2027-01-25",
+            ("2027-02-25", "2027-03-02"),
+            ("2027-01-01", "2027-04-30")
+        ),
+        ["2027-02-02", "2027-03-02", "2027-04-02"]
+    );
+    // 앞 달로 옮긴다.
+    assert_eq!(
+        monthly(
+            "2026-11-05",
+            ("2026-12-05", "2026-11-25"),
+            ("2026-10-01", "2026-12-31")
+        ),
+        ["2026-10-25", "2026-11-25", "2026-12-25"]
+    );
+    // 짧은 달로 줄어든 날을 옮긴다.
+    assert_eq!(
+        monthly(
+            "2027-01-31",
+            ("2027-04-30", "2027-04-25"),
+            ("2027-01-01", "2027-04-30")
+        ),
+        ["2027-01-25", "2027-02-25", "2027-03-25", "2027-04-25"]
+    );
+    // 같은 달 안에서 옮긴 결과는 옮긴 날 수와 같다.
+    assert_eq!(
+        monthly(
+            "2026-10-05",
+            ("2026-12-05", "2026-12-20"),
+            ("2026-10-01", "2026-12-31")
+        ),
+        ["2026-10-20", "2026-11-20", "2026-12-20"]
+    );
+    // 첫 달에 없는 날로 옮기면 그 달은 마지막 날이고 다음 달부터 고른 날이다.
+    assert_eq!(
+        monthly(
+            "2027-02-10",
+            ("2027-03-10", "2027-03-31"),
+            ("2027-02-01", "2027-05-31")
+        ),
+        ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]
+    );
+    // 날짜를 그대로 두고 간격만 바꿔도 줄어든 날이 아니라 원래의 날을 따른다.
+    assert_eq!(
+        moved_all(
+            "2027-01-31",
+            repeat(Freq::Monthly),
+            ("2027-02-28", "2027-02-28"),
+            Repeat {
+                interval: 2,
+                ..repeat(Freq::Monthly)
+            },
+            ("2027-01-01", "2027-06-30"),
+        ),
+        ["2027-02-28", "2027-04-30", "2027-06-30"]
+    );
+    // 매년 반복을 윤일로 옮기면 평년에는 2월 28일이다.
+    for (year, expected) in [
+        (2026, "2026-02-28"),
+        (2027, "2027-02-28"),
+        (2028, "2028-02-29"),
+    ] {
+        assert_eq!(
+            moved_all(
+                "2026-03-01",
+                repeat(Freq::Yearly),
+                ("2028-03-01", "2028-02-29"),
+                repeat(Freq::Yearly),
+                (&format!("{year}-01-01"), &format!("{year}-12-31")),
+            ),
+            [expected]
+        );
+    }
+    // 매주를 매월로 바꾸면 연 날의 일에 반복한다.
+    assert_eq!(
+        moved_all(
+            "2026-12-04",
+            repeat(Freq::Weekly),
+            ("2027-01-01", "2027-01-01"),
+            repeat(Freq::Monthly),
+            ("2026-12-01", "2027-02-28"),
+        ),
+        ["2027-01-01", "2027-02-01"]
+    );
+}
+
+#[test]
+fn 기준_일만_바뀌어도_다른_날의_예외를_남기지_않는다() {
+    let (_dir, _path, storage) = open();
+    let first =
+        block_on(storage.create_event(repeating("정산", "2027-01-31", repeat(Freq::Monthly))))
+            .unwrap();
+    // 2월 28일부터 나누어 기준 일이 31일인 반복을 만든다.
+    block_on(storage.update_event(
+        first.id,
+        Some("2027-02-28".into()),
+        Scope::Following,
+        repeating("정산", "2027-02-28", repeat(Freq::Monthly)),
+    ))
+    .unwrap();
+    let id = storage.list_calendar("2027-02-01", "2027-02-28").unwrap()[0]
+        .event_id
+        .clone()
+        .unwrap();
+    block_on(storage.delete_event(id.clone(), Some("2027-04-30".into()), Scope::One)).unwrap();
+
+    // 3월 31일을 28일로 옮기면 첫 일정은 그대로 2월 28일이지만 기준 일이 사라진다.
+    block_on(storage.update_event(
+        id,
+        Some("2027-03-31".into()),
+        Scope::All,
+        repeating("정산", "2027-03-28", repeat(Freq::Monthly)),
+    ))
+    .unwrap();
+    assert_eq!(
+        dates(&storage.list_calendar("2027-02-01", "2027-05-31").unwrap()),
+        ["2027-02-28", "2027-03-28", "2027-04-28", "2027-05-28"]
+    );
+    storage.shutdown();
+}
+
+/// 매주 금요일의 회의를 만들고 12월 18일만 제목, 설명, 시각, 날짜(토요일)를 고쳐 둔다.
+fn meeting_with_special_day(storage: &Storage) -> String {
+    let made = block_on(storage.create_event(EventInput {
+        description: "공통 안건".into(),
+        start_time: Some("10:00".into()),
+        ..repeating("회의", "2026-12-04", repeat(Freq::Weekly))
+    }))
+    .unwrap();
+    block_on(storage.update_event(
+        made.id.clone(),
+        Some("2026-12-18".into()),
+        Scope::One,
+        special_day("2026-12-19"),
+    ))
+    .unwrap();
+    made.id
+}
+
+/// 12월 18일의 일정을 열었을 때 화면이 보내는 값이다.
+fn special_day(date: &str) -> EventInput {
+    EventInput {
+        description: "송년 안건".into(),
+        start_time: Some("15:00".into()),
+        end_time: Some("16:00".into()),
+        ..repeating("송년회", date, repeat(Freq::Weekly))
+    }
+}
+
+#[test]
+fn 하나만_고친_날에서_모든_일정을_고치면_바꾼_값만_적용한다() {
+    let (_dir, _path, storage) = open();
+    let id = meeting_with_special_day(&storage);
+    let save = |input: EventInput| {
+        block_on(storage.update_event(id.clone(), Some("2026-12-18".into()), Scope::All, input))
+            .unwrap();
+    };
+    let get = |occurrence: &str| storage.get_event(&id, Some(occurrence)).unwrap();
+
+    // 색만 바꾼다. 그 날만의 값은 전체로 퍼지지 않고 그 날에 남는다.
+    save(EventInput {
+        color: "sky".into(),
+        ..special_day("2026-12-19")
+    });
+    let other = get("2026-12-11");
+    assert_eq!(other.title, "회의");
+    assert_eq!(other.description, "공통 안건");
+    assert_eq!(other.start_time.as_deref(), Some("10:00"));
+    assert_eq!(other.end_time, None);
+    assert_eq!(other.color, "sky");
+    let opened = get("2026-12-18");
+    assert_eq!(opened.date, "2026-12-19");
+    assert_eq!(opened.title, "송년회");
+    assert_eq!(opened.description, "송년 안건");
+    assert_eq!(opened.start_time.as_deref(), Some("15:00"));
+    assert_eq!(opened.color, "sky");
+
+    // 제목과 끝 시각을 바꾼다. 연 날에도 새 값이 보이고, 시작과 끝 시각은 함께 적용된다.
+    save(EventInput {
+        title: "팀 회의".into(),
+        end_time: Some("17:00".into()),
+        color: "sky".into(),
+        ..special_day("2026-12-19")
+    });
+    for occurrence in ["2026-12-11", "2026-12-18"] {
+        let event = get(occurrence);
+        assert_eq!(event.title, "팀 회의");
+        assert_eq!(event.start_time.as_deref(), Some("15:00"));
+        assert_eq!(event.end_time.as_deref(), Some("17:00"));
+    }
+    assert_eq!(get("2026-12-11").description, "공통 안건");
+    assert_eq!(get("2026-12-18").description, "송년 안건");
+    storage.shutdown();
+}
+
+#[test]
+fn 종일로_바꾼_날에서_시각을_정하면_모든_일정에_적용한다() {
+    let (_dir, _path, storage) = open();
+    let timed = |time: Option<&str>| EventInput {
+        start_time: time.map(Into::into),
+        ..repeating("회의", "2026-12-11", repeat(Freq::Weekly))
+    };
+    let made = block_on(storage.create_event(EventInput {
+        date: "2026-12-04".into(),
+        ..timed(Some("10:00"))
+    }))
+    .unwrap();
+    let save = |scope: Scope, input: EventInput| {
+        block_on(storage.update_event(made.id.clone(), Some("2026-12-11".into()), scope, input))
+            .unwrap();
+    };
+    let times = || -> Vec<Option<String>> {
+        ["2026-12-04", "2026-12-11"]
+            .map(|day| storage.get_event(&made.id, Some(day)).unwrap().start_time)
+            .into()
+    };
+    save(Scope::One, timed(None));
+    // 종일인 채로 다른 값을 고치면 다른 날의 시각은 그대로다.
+    save(
+        Scope::All,
+        EventInput {
+            title: "팀 회의".into(),
+            ..timed(None)
+        },
+    );
+    assert_eq!(times(), [Some("10:00".into()), None]);
+    save(
+        Scope::All,
+        EventInput {
+            title: "팀 회의".into(),
+            ..timed(Some("09:00"))
+        },
+    );
+    assert_eq!(times(), [Some("09:00".into()), Some("09:00".into())]);
+    storage.shutdown();
+}
+
+#[test]
+fn 하나만_고친_날의_날짜나_반복을_바꿔도_그_날의_값은_남는다() {
+    // 하루 더 옮긴다. 그 날은 반복의 새 날짜에 놓이고 그 날만의 제목과 설명은 남는다.
+    let (_dir, _path, storage) = open();
+    let id = meeting_with_special_day(&storage);
+    block_on(storage.update_event(
+        id.clone(),
+        Some("2026-12-18".into()),
+        Scope::All,
+        special_day("2026-12-20"),
+    ))
+    .unwrap();
+    assert_eq!(
+        titled(&december(&storage)),
+        [
+            ("2026-12-05", "회의"),
+            ("2026-12-12", "회의"),
+            ("2026-12-19", "송년회"),
+            ("2026-12-26", "회의"),
+        ]
+    );
+    let opened = storage.get_event(&id, Some("2026-12-19")).unwrap();
+    assert_eq!(opened.description, "송년 안건");
+    assert_eq!(
+        storage.get_event(&id, None).unwrap().description,
+        "공통 안건"
+    );
+    storage.shutdown();
+
+    // 반복의 간격만 바꾼다. 옮겨 둔 날짜는 바꾸지 않은 값이므로 그대로다.
+    let (_dir, _path, storage) = open();
+    let id = meeting_with_special_day(&storage);
+    block_on(storage.update_event(
+        id.clone(),
+        Some("2026-12-18".into()),
+        Scope::All,
+        EventInput {
+            repeat: Some(Repeat {
+                interval: 2,
+                ..repeat(Freq::Weekly)
+            }),
+            ..special_day("2026-12-19")
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        titled(&december(&storage)),
+        [("2026-12-04", "회의"), ("2026-12-19", "송년회")]
+    );
+
+    // 반복을 없애면 화면에 보인 값의 일정 하나가 남는다.
+    block_on(storage.update_event(
+        id.clone(),
+        Some("2026-12-18".into()),
+        Scope::All,
+        EventInput {
+            repeat: None,
+            ..special_day("2026-12-19")
+        },
+    ))
+    .unwrap();
+    assert_eq!(titled(&december(&storage)), [("2026-12-19", "송년회")]);
+    assert_eq!(
+        storage.get_event(&id, None).unwrap().description,
+        "송년 안건"
+    );
+    storage.shutdown();
+}
