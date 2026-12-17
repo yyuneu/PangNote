@@ -1,8 +1,10 @@
 <script lang="ts">
   import BookOpen from "@lucide/svelte/icons/book-open";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
 
+  import { smoothHeight } from "../motion/smoothHeight";
   import { expand, fadeIn } from "../motion/transitions";
   import SelectMenu from "../ui/SelectMenu.svelte";
   import Toggle from "../ui/Toggle.svelte";
@@ -23,8 +25,8 @@
     spineMm: number | null;
     outcome: CoverOutcome;
     onchange: (next: CoverState) => void;
-    /** 최종 작업 크기를 복사한다. */
-    oncopy: (text: string) => void;
+    /** 최종 작업 크기를 복사한다. 복사했으면 `true`다. */
+    oncopy: (text: string) => Promise<boolean>;
   } = $props();
 
   const uid = $props.id();
@@ -57,6 +59,19 @@
     if (failed.has("flapFront")) return "날개의 폭을 0 이상의 숫자로 입력해 주세요.";
     return "책등 두께가 구해지면 작업 크기가 나와요.";
   });
+
+  /** 크기를 복사한 뒤 잠깐 체크 표시를 보인다. */
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function copySize(): Promise<void> {
+    if (sizeText === null || !(await oncopy(sizeText))) return;
+    clearTimeout(copiedTimer);
+    copied = true;
+    copiedTimer = setTimeout(() => (copied = false), 1500);
+  }
+
+  $effect(() => () => clearTimeout(copiedTimer));
 
   function chooseFormat(id: string): void {
     if (id !== CUSTOM_FORMAT) {
@@ -180,35 +195,51 @@
           </span>
           {#if cover.flaps}<span class="part flap">날개</span>{/if}
         </div>
+        <!--
+          시안의 오른쪽 카드다. 도련을 넣을지는 이름 옆의 작은 알약으로 바꾸고, 크기는 눌러서 복사한다. 버튼을 따로 늘어놓지 않는다.
+          식이 길어지거나 짧아져 줄 수가 바뀌면 카드의 높이가 미끄러지듯 따라간다.
+        -->
         <div class="final">
           <div class="final-head">
             <span class="sn-label">최종 작업 크기</span>
             <button
               type="button"
-              class="pn-icon-button copy"
-              aria-label="최종 작업 크기 복사"
-              title="최종 작업 크기 복사"
-              disabled={sizeText === null}
-              onclick={() => sizeText && oncopy(sizeText)}
+              class="bleed"
+              aria-pressed={cover.bleedIncluded}
+              aria-label="작업 크기에 도련 포함"
+              title={cover.bleedIncluded ? "도련을 뺀 크기로 바꿔요" : "도련을 더한 크기로 바꿔요"}
+              onclick={() => onchange({ ...cover, bleedIncluded: !cover.bleedIncluded })}
             >
-              <Copy size={15} />
+              <span class="bleed-dot" aria-hidden="true"></span>
+              <span class="bleed-text" aria-hidden="true">
+                {#key cover.bleedIncluded}
+                  <span in:fadeIn={{ duration: 200 }}>{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
+                {/key}
+              </span>
             </button>
           </div>
-          {#if sizeText}
-            <strong class="size">{sizeText}</strong>
-            <span class="sn-hint formula">{formula}</span>
-          {:else}
-            <span class="sn-hint">{problem}</span>
-          {/if}
-          <!-- 표지를 한 장으로 뽑을 때처럼 도련 없는 크기가 필요하면 끈다. 머리줄에 두면 기본 창 폭에서 넘치므로 아래 줄에 둔다. -->
-          <span class="bleed-toggle">
-            <Toggle
-              checked={cover.bleedIncluded}
-              label="작업 크기에 도련 포함"
-              onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
-            />
-            <span class="sn-hint">{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
-          </span>
+          <div class="final-body" use:smoothHeight>
+            <div class="final-content">
+              {#if sizeText}
+                <button
+                  type="button"
+                  class="size"
+                  class:copied
+                  aria-label={`최종 작업 크기 ${sizeText} 복사`}
+                  title="눌러서 복사"
+                  onclick={() => void copySize()}
+                >
+                  <span class="size-text">{sizeText}</span>
+                  <span class="size-icon" aria-hidden="true">
+                    {#if copied}<Check size={14} strokeWidth={3} />{:else}<Copy size={14} />{/if}
+                  </span>
+                </button>
+                <span class="sn-hint formula">{formula}</span>
+              {:else}
+                <span class="sn-hint">{problem}</span>
+              {/if}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -384,34 +415,158 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 22px;
   }
 
   .final-head > .sn-label {
     flex: 1;
     min-width: 0;
+    white-space: nowrap;
   }
 
-  .bleed-toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 5px;
-  }
-
-  .copy {
+  /* 도련을 넣을지 바꾸는 작은 알약이다. 켜면 강조색으로 차고 점이 채워진다. 글자가 바뀌어도 폭은 같다. */
+  .bleed {
+    display: inline-flex;
     flex: none;
-    width: 28px;
-    height: 28px;
-    margin: -4px -6px -4px 0;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--pn-border);
+    color: var(--pn-text-subtle);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      box-shadow 220ms var(--pn-ease-soft),
+      color 220ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .bleed[aria-pressed="true"] {
+    background: var(--pn-accent-soft);
+    box-shadow: inset 0 0 0 1px transparent;
     color: var(--pn-accent-text);
   }
 
+  .bleed:hover {
+    scale: 1.05;
+  }
+
+  .bleed:active {
+    scale: 0.94;
+  }
+
+  .bleed-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+    transition:
+      background-color 220ms var(--pn-ease-soft),
+      scale 320ms var(--pn-ease-spring);
+  }
+
+  .bleed[aria-pressed="true"] .bleed-dot {
+    background: currentColor;
+    scale: 1.15;
+  }
+
+  /* 바뀐 글자는 같은 자리에서 나타난다. */
+  .bleed-text {
+    display: grid;
+  }
+
+  .bleed-text > :global(span) {
+    grid-area: 1 / 1;
+  }
+
+  .final-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  /* 크기를 누르면 복사한다. 올리면 옅은 바탕과 복사 아이콘이 나타나고, 복사하면 아이콘이 체크로 바뀐다. */
   .size {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% + 12px);
+    margin: 0 -6px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--pn-text);
+    font: inherit;
     font-size: 15.5px;
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     letter-spacing: -0.01em;
-    user-select: text;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .size-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .size-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--pn-accent-text);
+    opacity: 0;
+    scale: 0.6;
+    transition:
+      opacity 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
+  }
+
+  .size:hover,
+  .size:focus-visible,
+  .size.copied {
+    background: var(--pn-accent-soft);
+  }
+
+  .size:focus-visible {
+    outline: 0;
+  }
+
+  .size:hover .size-icon,
+  .size:focus-visible .size-icon,
+  .size.copied .size-icon {
+    opacity: 1;
+    scale: 1;
+  }
+
+  .size:active {
+    scale: 0.97;
+  }
+
+  .size.copied .size-icon > :global(svg) {
+    animation: pop-check 380ms var(--pn-ease-spring);
+  }
+
+  @keyframes pop-check {
+    from {
+      scale: 0.3;
+      rotate: -20deg;
+    }
   }
 
   .formula {
