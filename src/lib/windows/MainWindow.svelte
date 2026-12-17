@@ -479,10 +479,14 @@
       actions: [
         {
           label: allChosen ? "선택 해제" : "전체 선택",
-          run: () => (allChosen ? (selection = clear(selection)) : selectAllNotes()),
+          run: () => {
+            if (allChosen) selection = clear(selection);
+            else selectAllNotes();
+            noteList?.focusToggle();
+          },
         },
         { label: "고른 메모 지우기", icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
-        { label: "고르기 끝내기", icon: "close", run: () => setSelecting(false) },
+        { label: "고르기 끝내기", icon: "close", run: () => { setSelecting(false); noteList?.focusToggle(); } },
       ],
     };
   });
@@ -1320,7 +1324,7 @@
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
 <WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
-<UpdateNotice away={helpOpen} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<UpdateNotice away={modalOpen} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}
   <ConfirmDialog
