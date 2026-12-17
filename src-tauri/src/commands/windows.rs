@@ -98,12 +98,16 @@ pub(super) fn place_position(
 }
 
 /// 저장된 위치와 크기로 창을 옮긴다. 모니터 구성이 바뀌어 저장된 위치가 화면 밖이면 기본 위치에 둔다.
+/// 배율이 다른 모니터로 옮기면 Windows가 크기를 새 배율로 바꾸므로 옮긴 뒤에 크기를 정한다.
+/// 크기를 정하면서 밀린 위치는 한 번 더 맞춘다.
 pub(super) fn place(window: &WebviewWindow, geometry: Option<WindowGeometry>) -> tauri::Result<()> {
     if let Some(geometry) = geometry
         && is_on_screen(window, geometry)
     {
+        let position = PhysicalPosition::new(geometry.x, geometry.y);
+        window.set_position(position)?;
         window.set_size(PhysicalSize::new(geometry.width, geometry.height))?;
-        window.set_position(PhysicalPosition::new(geometry.x, geometry.y))?;
+        window.set_position(position)?;
     }
     Ok(())
 }
