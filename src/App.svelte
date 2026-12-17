@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
 
   import { resolveAppShortcut } from "./lib/shortcuts";
+  import { warmGlyphs } from "./lib/ui/warmGlyphs";
   import type MainWindow from "./lib/windows/MainWindow.svelte";
   import type StickyWindow from "./lib/windows/StickyWindow.svelte";
 
@@ -60,6 +61,8 @@
   }
 
   onMount(() => {
+    // 처음 펼치거나 여는 화면이 글꼴 조각을 불러오느라 끊기지 않도록 이 창의 글자를 한가할 때 미리 불러 둔다.
+    warmGlyphs(calendarWidget ? "calendar" : senecaWidget ? "seneca" : stickyWindow ? "sticky" : "main");
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
   });
