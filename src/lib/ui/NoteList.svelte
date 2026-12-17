@@ -701,9 +701,10 @@
     animation: indicator-in 0.7s var(--pn-ease-spring) 0.3s backwards;
   }
 
+  /* 아래 여백은 목록 아래에 솟는 물방울(높이 30px, 창 아래에서 20px)의 자리다. 끝까지 내리면 마지막 메모가 물방울 위에 온다. */
   .items {
     margin: 0;
-    padding: 0 8px 10px;
+    padding: 0 8px 58px;
     list-style: none;
   }
 
