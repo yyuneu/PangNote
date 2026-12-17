@@ -13,6 +13,7 @@
   import {
     compareYearMonth,
     dateAfterKey,
+    DayClicks,
     dayMarks,
     fullDayLabel,
     isWithinRange,
@@ -72,6 +73,7 @@
   const settledAt = performance.now() + 360;
 
   let grid: HTMLElement;
+  const clicks = new DayClicks();
   const days = $derived(monthGrid(view, weekStart));
   const viewKey = $derived(view.year * 12 + view.month);
 
@@ -139,7 +141,8 @@
       apply();
       return;
     }
-    select(date);
+    const moves = compareYearMonth(yearMonthOf(date), view) !== 0;
+    if (clicks.accept(event.detail, date, moves)) select(date);
   }
 
   /** 새 달의 날짜가 바뀐 방향에서 밀려 들어온다. 높이는 늘 같으므로 아래가 흔들리지 않는다. */
@@ -239,7 +242,7 @@
           onfocus={() => (focused = cell.date)}
           onclick={(event) => onDayClick(event, cell.date)}
           ondblclick={() => {
-            select(cell.date);
+            select(clicks.date ?? cell.date);
             apply();
           }}
         >

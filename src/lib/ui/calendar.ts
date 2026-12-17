@@ -174,6 +174,28 @@ export function dateAfterKey(key: string, shift: boolean, date: DateString, week
   }
 }
 
+/**
+ * 달력의 날짜 칸을 누른 차례를 기억한다. 앞뒤 달의 칸은 첫 클릭에 달이 바뀌어, 두 번 누르기의 나머지를
+ * 같은 자리에 새로 놓인 다른 날짜의 칸이 받는다. 그때에도 처음 누른 날짜로 처리하는 데 쓴다.
+ */
+export class DayClicks {
+  /** 마지막으로 고른 날짜다. 두 번 누르기는 칸의 날짜 대신 이 날짜로 처리한다. */
+  date: DateString | null = null;
+  #moved = false;
+
+  /**
+   * 누른 칸의 날짜를 골라야 하는지 알려 준다. `count`는 이어서 누른 횟수(`event.detail`)이고,
+   * `moves`는 그 날짜를 고르면 보이는 달이 바뀌는지다.
+   * 달이 바뀌지 않았으면 빠르게 이어 누른 다른 칸도 그대로 고른다.
+   */
+  accept(count: number, date: DateString, moves: boolean): boolean {
+    if (count > 1 && this.#moved) return false;
+    this.date = date;
+    this.#moved = moves;
+    return true;
+  }
+}
+
 /** 날짜 선택기의 날짜 칸 아래에 찍는 점 하나다. 그날의 할 일이나 일정 하나다. */
 export interface DayMark {
   color: NoteColor;
