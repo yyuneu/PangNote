@@ -553,6 +553,7 @@
       {today}
       onclose={() => (dialog = null)}
       onchanged={data.scheduleReload}
+      onlateerror={(message) => data.showActionError(message)}
       onopennote={(id) => void run(() => openNoteWindow(id))}
     />
   {/key}

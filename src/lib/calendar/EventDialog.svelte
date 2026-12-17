@@ -51,6 +51,7 @@
     today,
     onclose,
     onchanged,
+    onlateerror,
     onopennote,
   }: {
     target: DialogTarget;
@@ -58,6 +59,8 @@
     onclose: () => void;
     /** 저장하거나 지운 뒤에 부른다. 캘린더가 다시 읽는다. */
     onchanged: () => void;
+    /** 창을 닫은 뒤에 저장이나 삭제가 실패했을 때다. 창에 보일 수 없으므로 캘린더가 알린다. */
+    onlateerror: (message: string) => void;
     /** 메모를 연다. 없으면 메모를 여는 버튼을 보이지 않는다. */
     onopennote?: (noteId: string) => void;
   } = $props();
@@ -108,6 +111,9 @@
   /** 반복 일정의 어느 범위에 적용할지 묻는 중이다. */
   let scopeAsk = $state<"save" | "delete" | null>(null);
   let confirmDelete = $state(false);
+
+  /** 이미 닫은 창인지다. 늦게 끝난 저장이 그 뒤에 새로 연 창을 닫지 않게 한다. */
+  let closed = false;
 
   let dialog: HTMLElement;
   let titleInput = $state<HTMLInputElement | null>(null);
@@ -182,6 +188,12 @@
     };
   }
 
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    onclose();
+  }
+
   async function run(action: () => Promise<void>): Promise<void> {
     if (saving) return;
     saving = true;
@@ -189,9 +201,10 @@
     try {
       await action();
       onchanged();
-      onclose();
+      close();
     } catch (cause) {
-      error = describeError(cause);
+      if (closed) onlateerror(describeError(cause));
+      else error = describeError(cause);
     } finally {
       saving = false;
     }
@@ -251,7 +264,7 @@
   }
 
   function openNote(noteId: string): void {
-    onclose();
+    close();
     onopennote?.(noteId);
   }
 
@@ -265,7 +278,7 @@
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape" || scopeAsk !== null || confirmDelete || repeatOpen) return;
     event.preventDefault();
-    onclose();
+    close();
   }
 
   async function load(): Promise<void> {
@@ -327,7 +340,7 @@
     <header class="head">
       <span class="head-icon" aria-hidden="true"><CalendarDays size={17} /></span>
       <h2 id="event-dialog-title">{heading}</h2>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={close}>
         <X size={18} />
       </button>
     </header>
@@ -516,7 +529,7 @@
         </button>
       {/if}
       <span class="spacer"></span>
-      <button type="button" class="pn-button" onclick={onclose}>취소</button>
+      <button type="button" class="pn-button" onclick={close}>취소</button>
       <button type="button" class="pn-button-primary" disabled={!canSave} onclick={() => save()}>저장</button>
     </footer>
   </div>
