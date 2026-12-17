@@ -18,7 +18,7 @@ const leaveKey = new PluginKey<DecorationSet>("chipLeave");
 /** 지워진 링크의 그림이다. 폭이 줄어들어 뒤의 글이 빈자리로 미끄러져 온다. */
 function leavingChip(chip: HTMLElement, width: number, onEnd: () => void): HTMLElement {
   const ghost = chip.cloneNode(true) as HTMLElement;
-  ghost.classList.remove("selected", "opening", "copied");
+  ghost.classList.remove("selected", "opening", "copied", "wrapping");
   ghost.classList.add("leaving");
   ghost.removeAttribute("title");
   ghost.removeAttribute("role");

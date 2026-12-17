@@ -2101,6 +2101,10 @@
     text-overflow: ellipsis;
   }
 
+  .body :global(.pn-copychip.wrapping .pn-copychip-name) {
+    text-overflow: clip;
+  }
+
   .body :global(.pn-copychip:hover) {
     background: var(--pn-accent-soft);
     scale: 1.04;

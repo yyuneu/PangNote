@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { previewBlocks } from "../ui/docPreview";
 import { removedChips } from "./chipLeave";
-import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, toggleCopyChip, type CopyChipOptions } from "./copyChip";
+import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, toggleCopyChip, type CopyChipOptions } from "./copyChip";
 import { createNoteEditor } from "./createEditor";
 
 describe("클릭 복사", () => {
@@ -73,6 +73,35 @@ describe("클릭 복사", () => {
     expect(inline()).toEqual(["가 A1 나"]);
   });
 
+  it("고른 글자가 없으면 커서가 놓인 낱말을 바꾸고, 바로 다시 누르면 되돌린다", () => {
+    setup([line(text("메일: (a.b@c.com), 확인"))]);
+    editor.commands.setTextSelection(8);
+    expect(toggleCopyChip(editor)).toBeNull();
+    expect(inline()).toEqual(["메일: (", "a.b@c.com", "), 확인"]);
+    toggleCopyChip(editor);
+    expect(inline()).toEqual(["메일: (a.b@c.com), 확인"]);
+    // 다음 낱말이 이어져도 방금 만든 것을 되돌린다.
+    editor.commands.setTextSelection(2);
+    toggleCopyChip(editor);
+    expect(inline()).toEqual(["메일", ": (a.b@c.com), 확인"]);
+    toggleCopyChip(editor);
+    // 문단의 끝에서는 공백 다음에 커서가 있다.
+    editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1);
+    toggleCopyChip(editor);
+    expect(inline()).toEqual(["메일: (a.b@c.com), ", "확인", " "]);
+    expect(copyChipsIn(editor.state)).toHaveLength(1);
+    toggleCopyChip(editor);
+    expect(inline()).toEqual(["메일: (a.b@c.com), 확인 "]);
+  });
+
+  it("커서 옆에 낱말이 없으면 바꾸지 않는다", () => {
+    setup([line(text("가  나 ...")), line(text(" "))]);
+    for (const at of [3, 8, 11, 12]) {
+      editor.commands.setTextSelection(at);
+      expect(toggleCopyChip(editor)).toBe("empty");
+    }
+  });
+
   it("바꿀 수 없는 범위는 문서를 바꾸지 않고 이유를 알린다", () => {
     const long = "가".repeat(COPY_TEXT_LIMIT + 1);
     setup([line(text("첫"), { type: "hardBreak" }, text("둘")), line(text("셋  ")), line(text(long)), { type: "codeBlock", content: [text("code")] }]);
@@ -83,7 +112,6 @@ describe("클릭 복사", () => {
       editor.commands.setTextSelection({ from, to });
       return toggleCopyChip(editor);
     };
-    expect(pick(1, 1)).toBe("empty");
     expect(pick(7, 9)).toBe("empty");
     expect(pick(1, 4)).toBe("line");
     expect(pick(1, 7)).toBe("line");
@@ -96,12 +124,12 @@ describe("클릭 복사", () => {
 
   it("누르면 복사하고, 복사했을 때만 잠깐 체크로 바뀐다", async () => {
     vi.useFakeTimers();
-    const onCopy = vi.fn<(value: string, dom: HTMLElement) => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const onCopy = vi.fn<(value: string) => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
     setup([line(chip("A1"))], { onCopy });
     const dom = element.querySelector<HTMLElement>(".pn-copychip")!;
     dom.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(onCopy).toHaveBeenCalledWith("A1", dom);
+    expect(onCopy).toHaveBeenCalledWith("A1");
     expect(dom.classList.contains("copied")).toBe(false);
     dom.click();
     await vi.advanceTimersByTimeAsync(0);
