@@ -325,9 +325,14 @@
         bind:value={query}
         bind:this={searchInput}
         onkeydown={(event) => {
-          if (event.key === "Escape" && query !== "") {
+          if (event.key !== "Escape") return;
+          if (query !== "") {
             event.preventDefault();
             query = "";
+          } else if (selecting) {
+            // 고르기 토글의 안내(Esc)와 맞춘다. 검색 칸에 포커스가 있어도 끝난다.
+            event.preventDefault();
+            onselecting(false);
           }
         }}
       />

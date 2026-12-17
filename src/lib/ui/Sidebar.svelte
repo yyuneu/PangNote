@@ -197,6 +197,7 @@
   <nav
     class="views"
     aria-label="메모 보기"
+    onscroll={() => (menuOpen = false)}
     bind:this={group}
     use:dragReorder={{
       item: ".folder-row[data-reorder-id]",

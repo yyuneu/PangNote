@@ -146,7 +146,8 @@
       <span class="paper-name" class:placeholder={group.name === ""}>{group.name === "" ? "용지 선택" : group.name}</span>
       <ChevronDown size={16} />
     </button>
-    {#if paper && weightOptions.length > 0 && group.gsm !== null}
+    <!-- 저장해 둔 평량이 지금 카탈로그에 없으면(카탈로그 개정 뒤의 옛 기록) 고정 글자로 보인다. -->
+    {#if paper && group.gsm !== null && weightOptions.some((option) => option.value === group.gsm)}
       <div class="weight" id="{uid}-weight" aria-label="평량" role="group">
         <SelectMenu
           options={weightOptions}
