@@ -2,7 +2,7 @@
 //!
 //! 설치 파일판은 GitHub 릴리스의 최신 버전을 읽고, 스토어판은 Windows의 스토어에 묻는다. 스토어는 심사가 끝난 뒤에
 //! 새 버전을 내보내므로 GitHub의 버전을 쓰면 아직 받을 수 없는 버전을 알리게 된다. 요청에는 메모나 사용자를 알아볼 수 있는
-//! 값을 넣지 않는다. 확인하지 못하면 알리지 않고 다음 날 다시 확인한다.
+//! 값을 넣지 않는다. 확인하지 못하면 알리지 않고 몇 시간 뒤 다시 확인한다.
 //!
 //! 알림은 사용자가 지금 쓰는 창 하나에만 보인다. 창마다 알릴 차례를 요청하고(`claim`) 처음 요청한 창이 받는다. 그래서
 //! 메모 관리 창을 열지 않고 메모 창이나 위젯만 쓰는 때에도 보이고, 여러 창을 띄워도 한 번만 보인다.
@@ -25,6 +25,10 @@ const SNOOZE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 /// 앱을 시작한 뒤 처음 확인하기까지 기다리는 시간이다. 시작을 느리게 하지 않기 위함이다.
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// 인터넷에 연결되지 않아 확인하지 못했을 때 다시 확인하기까지의 시간이다.
+const RETRY_INTERVAL: Duration = Duration::from_secs(3 * 60 * 60);
+/// 확인할 때가 되었는지 보는 간격이다. PC가 절전 상태인 동안에는 기다리는 시간이 흐르지 않으므로 시각을 자주 본다.
+const WAKE_INTERVAL: Duration = Duration::from_secs(15 * 60);
 /// 새 버전이 있음을 모든 창에 알리는 이벤트다.
 const UPDATE_AVAILABLE: &str = "update-available";
 
@@ -75,11 +79,19 @@ pub fn start(app: AppHandle) {
         .name("pangnote-update".into())
         .spawn(move || {
             std::thread::sleep(first_check());
+            let mut next = 0;
             loop {
-                if enabled(&app.state::<Storage>()) {
-                    let _ = check(&app);
+                // 시계가 과거로 바뀌어 다음 확인이 너무 멀어졌으면 바로 확인한다.
+                let now = now_ms();
+                let due = now >= next || next - now > CHECK_INTERVAL.as_millis() as u64;
+                if due && enabled(&app.state::<Storage>()) {
+                    let wait = match check(&app) {
+                        Ok(_) => CHECK_INTERVAL,
+                        Err(_) => RETRY_INTERVAL,
+                    };
+                    next = now + wait.as_millis() as u64;
                 }
-                std::thread::sleep(CHECK_INTERVAL);
+                std::thread::sleep(WAKE_INTERVAL);
             }
         });
 }
