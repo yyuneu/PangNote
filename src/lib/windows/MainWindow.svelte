@@ -54,6 +54,7 @@
   import { setIconPolicy, setNoteWindowsOpen } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { queryColors, usableColors } from "../ui/colorFilter";
+  import type { Settled } from "../ipc/update";
   import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
@@ -265,6 +266,11 @@
   /** 현재 편집기의 변경이 모두 저장되었는지 확인한다. 편집기가 없으면 저장할 것도 없다. */
   async function flushCurrent(): Promise<boolean> {
     return noteEditor ? noteEditor.flush() : true;
+  }
+
+  async function settleForUpdate(): Promise<Settled> {
+    if (calendarModal) return "draft";
+    return (await flushCurrent()) ? "ready" : "unsaved";
   }
 
   /**
@@ -1324,7 +1330,7 @@
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
 <WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
-<UpdateNotice away={modalOpen} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<UpdateNotice away={modalOpen || !ready} settle={settleForUpdate} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}
   <ConfirmDialog

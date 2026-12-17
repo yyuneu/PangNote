@@ -18,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use autostart::AUTOSTART_ARG;
 use commands::NOTE_WINDOW_PREFIX;
 use storage::{BACKUP_INTERVAL, Storage};
+use update::Reopened;
 
 const DB_FILE_NAME: &str = "pangnote.db";
 /// 앱을 시작한 뒤 첫 자동 백업을 확인하기까지 기다리는 시간이다. 시작을 느리게 하지 않기 위함이다.
@@ -108,6 +109,9 @@ macro_rules! app_commands {
             commands::update::claim_update_notice,
             commands::update::finish_update_notice,
             commands::update::snooze_update,
+            commands::update::update_progress,
+            commands::update::update_settled,
+            commands::update::install_update,
             commands::update::open_update,
             commands::calendar::list_calendar,
             commands::calendar::get_event,
@@ -128,6 +132,8 @@ pub fn run() {
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
     // 시작 메뉴의 위젯·새 메모 바로가기나 작업 표시줄에 고정한 단추로 실행한 경우다. 메모 관리 창 대신 그 창을 연다.
     let launch = taskbar::launch_from_args(std::env::args());
+    // 업데이트를 마치고 다시 연 경우다. 업데이트하기 전에 열려 있던 창을 다시 연다.
+    let reopened = update::reopened_from_args(std::env::args());
     let context = tauri::generate_context!();
     // 화면을 그리는 구성 요소가 없으면 창을 하나도 만들지 못한다. 창마다 영어 오류가 뜨기 전에 한 번만 알린다.
     if tauri::webview_version().is_err() {
@@ -224,11 +230,12 @@ pub fn run() {
                             && commands::open_seneca_widget_for(app.handle(), &state).is_ok()
                     });
 
+            let any_restored = restored > 0 || widget_restored || seneca_restored;
             if let Some(launch) = launch {
                 commands::show_launch_later(app.handle(), launch);
-            } else if !autostarted {
+            } else if !autostarted && !(reopened == Reopened::Windows && any_restored) {
                 commands::show_main_window(app.handle())?;
-            } else if restored == 0 && !widget_restored && !seneca_restored {
+            } else if !any_restored {
                 // 띄워 둔 메모와 위젯이 없으면 보여 줄 창이 없으므로 종료한다.
                 app.handle().exit(0);
             }
@@ -245,6 +252,9 @@ pub fn run() {
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
             let _ = tray::setup(app);
             start_backup_schedule(app.handle().clone());
+            if reopened != Reopened::No {
+                update::mark_updated(app.handle());
+            }
             update::start(app.handle().clone());
             #[cfg(feature = "bench")]
             bench::setup(app)?;
@@ -274,9 +284,14 @@ pub fn run() {
             }
         }
         RunEvent::Exit => {
+            let pending = update::take_pending(app_handle);
             // 대기 중인 저장을 모두 처리한 뒤 종료한다.
             if let Some(storage) = app_handle.try_state::<Storage>() {
                 storage.shutdown();
+            }
+            // 저장을 모두 마쳤으므로 받아 둔 새 버전을 설치해도 된다.
+            if pending.is_some_and(|pending| pending.launch().is_err()) {
+                show_message(INSTALL_FAILED, Tone::Error);
             }
         }
         _ => {}
@@ -305,6 +320,8 @@ fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>
 const WEBVIEW_MISSING: &str = "화면을 그리는 Microsoft Edge WebView2 Runtime이 없어 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\n\
      아래 주소에서 WebView2 Runtime을 설치한 뒤 다시 실행해 주세요.\n\
      https://developer.microsoft.com/microsoft-edge/webview2";
+const INSTALL_FAILED: &str = "새 버전의 설치를 시작하지 못했어요. 메모와 설정은 그대로 있어요.\n\n\
+     pangnote를 다시 실행해 한 번 더 업데이트해 주세요.";
 const CLOSE_OTHER_APP: &str = "설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n\
      알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.";
 const OLD_APP_LEFT: &str = "메모와 설정을 모두 옮겼어요.\n\n\
