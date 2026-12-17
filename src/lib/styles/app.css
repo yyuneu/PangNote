@@ -259,6 +259,17 @@ input {
   cursor: default;
 }
 
+/* 누르는 영역: 단추 자체가 줄어들면 가장자리를 눌렀을 때 마우스가 단추를 벗어나 떨리고 클릭이 취소된다.
+   누르는 동안에만 보이지 않는 판을 더 넓게 깔아 처음의 자리를 모두 덮는다. 크기가 바뀌는 단추가 판의 기준이 된다.
+   단추를 줄이는 다른 부품도 같은 판을 둔다. */
+.pn-button-primary:active:not(:disabled)::after,
+.pn-button:active:not(:disabled)::after,
+.pn-soft-button:active:not(:disabled)::after {
+  position: absolute;
+  inset: -12%;
+  content: "";
+}
+
 .pn-kbd {
   display: inline-block;
   font-family: inherit;

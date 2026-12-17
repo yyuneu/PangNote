@@ -2522,29 +2522,48 @@
 
   /* 시안의 체크박스: 비어 있을 때는 옅은 테두리, 완료하면 메모 색으로 채우고 흰 체크 */
   .body :global(.pn-check) {
+    position: relative;
     width: 18px;
     height: 18px;
     padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  /* 네모는 단추 안에 따로 그린다. 커지고 줄어드는 것은 네모뿐이고 누르는 영역은 그대로다. 단추가 함께 줄면
+     가장자리를 눌렀을 때 마우스가 단추를 벗어나 떨리고 클릭이 취소된다. */
+  .body :global(.pn-check::before) {
+    position: absolute;
+    inset: 0;
     border: 1.5px solid var(--pn-accent-line);
     border-radius: 5px;
     background: var(--pn-surface) center / 12px no-repeat;
-    cursor: pointer;
+    content: "";
     transition:
       background-color 180ms var(--pn-ease-soft),
       border-color 180ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
   }
 
-  .body :global(.pn-check:hover) {
+  /* 네모의 바로 바깥을 눌러도 눌리게 한다. */
+  .body :global(.pn-check::after) {
+    position: absolute;
+    inset: -3px -4px;
+    content: "";
+  }
+
+  .body :global(.pn-check:hover::before) {
     border-color: var(--pn-accent);
     scale: 1.08;
   }
 
-  .body :global(.pn-check:active) {
+  .body :global(.pn-check:active::before) {
     scale: 0.9;
   }
 
-  .body :global(.pn-block[data-checked="true"] .pn-check) {
+  .body :global(.pn-block[data-checked="true"] .pn-check::before) {
     border-color: var(--pn-accent);
     background-color: var(--pn-accent);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -2586,6 +2605,15 @@
 
   .body :global(.pn-due:active) {
     scale: 0.96;
+  }
+
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .body :global(.pn-due:active::after),
+  .body :global(.pn-filelink:active .pn-filelink-name::after),
+  .body :global(.pn-copychip:active .pn-copychip-name::after) {
+    position: absolute;
+    inset: -12%;
+    content: "";
   }
 
   .body :global(.pn-due::before) {

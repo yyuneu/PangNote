@@ -558,6 +558,14 @@
     scale: 0.97;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .bleed:active::after,
+  .size:active::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .size.copied .size-icon > :global(svg) {
     animation: pop-check 380ms var(--pn-ease-spring);
   }

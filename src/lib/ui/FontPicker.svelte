@@ -288,6 +288,13 @@
     scale: 0.9;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .head-button:active:not(:disabled)::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .head-button:disabled {
     cursor: default;
   }

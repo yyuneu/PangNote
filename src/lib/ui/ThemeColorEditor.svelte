@@ -686,6 +686,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .preset:active::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .preset[aria-pressed="true"] {
     box-shadow:
       0 0 0 2px var(--pn-surface),

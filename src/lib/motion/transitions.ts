@@ -215,9 +215,10 @@ export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void
 /**
  * 켜졌을 때 스프링 곡선으로 커졌다가 돌아오는 반응이다. liquidMotion의 springScaleKeyframes를 쓴다.
  * 즐겨찾기 별, 핀, 체크박스처럼 켜고 끄는 요소에 쓴다. 끝나면 스타일이 남지 않는다.
+ * 누르는 영역을 그대로 두고 그림만 움직이려면 그림을 그리는 의사 요소를 `pseudo`로 넘긴다.
  */
-export function springPop(element: Element | null | undefined, from = 0.5): void {
+export function springPop(element: Element | null | undefined, from = 0.5, pseudo?: string): void {
   // 애니메이션을 지원하지 않는 환경(테스트의 jsdom)에서는 건너뛴다
   if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return
-  element.animate(springScaleKeyframes(from, 1, 6.5, 0.78), { duration: 520, easing: 'linear' })
+  element.animate(springScaleKeyframes(from, 1, 6.5, 0.78), { duration: 520, easing: 'linear', pseudoElement: pseudo })
 }
