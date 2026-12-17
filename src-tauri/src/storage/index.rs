@@ -238,7 +238,6 @@ fn paragraph_title(node: &Map<String, Value>) -> String {
     title.text
 }
 
-/// `YYYY-MM-DD` 형식인지 확인한다. 이 형식의 문자열은 사전순 비교가 날짜순 비교와 같다.
 #[cfg(test)]
 mod tests {
     use super::*;

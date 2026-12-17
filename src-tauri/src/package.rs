@@ -79,6 +79,32 @@ pub fn launch_exe() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+/// 같은 앱이 이미 실행 중인지다. 하나만 실행되게 하는 플러그인(tauri-plugin-single-instance)이 만드는 뮤텍스를 본다.
+/// 관리자 권한으로 실행한 앱의 뮤텍스는 열지 못하고 거절되므로 그것도 실행 중으로 본다.
+#[cfg(windows)]
+pub fn is_running(identifier: &str) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED};
+    use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+    use windows::core::HSTRING;
+
+    let name = HSTRING::from(format!("{identifier}-sim"));
+    // SAFETY: 이름은 부르는 동안 살아 있고, 연 핸들은 바로 닫는다.
+    unsafe {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name) {
+            Ok(mutex) => {
+                let _ = CloseHandle(mutex);
+                true
+            }
+            Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn is_running(_identifier: &str) -> bool {
+    false
+}
+
 /// Windows의 자동 시작으로 실행되었으면 자동 시작 인자를 붙여 다시 실행한다. 다시 실행했으면 참이고, 부른 쪽은 끝낸다.
 ///
 /// 스토어판의 자동 시작은 인자를 넘기지 않는다. 이미 실행 중인 앱은 두 번째 실행의 인자만 받으므로, 인자가 없으면
@@ -114,7 +140,7 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
     use windows::ApplicationModel::StartupTask;
     use windows::core::HSTRING;
 
-    // 결과를 기다리는 동안 창의 스레드를 막지 않게 따로 실행한다.
+    // 창의 스레드(STA)에서는 결과를 기다릴 수 없으므로 따로 실행한다. 부른 스레드는 끝날 때까지 기다린다.
     let work = std::thread::spawn(move || -> windows::core::Result<()> {
         let task = StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?.join()?;
         if enabled {

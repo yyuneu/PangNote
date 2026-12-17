@@ -7,7 +7,6 @@ use tauri::async_runtime::block_on;
 use tempfile::TempDir;
 
 const DB: &str = "pangnote.db";
-const MOVED_VERSION: i64 = 1_000_000;
 
 struct Dirs {
     _root: TempDir,
@@ -46,16 +45,28 @@ fn has_note(storage: &Storage, id: &str) -> bool {
         .any(|note| note.id == id)
 }
 
-fn versions(path: &Path) -> Vec<i64> {
+/// 공용 폴더를 모르는 이전 버전(v0.1.0~v0.2.2)이 DB를 열 때 하는 일이다. v0.3.0은 여기에 더 높은 버전을 거절하는
+/// 확인만 더한다. 열었으면 참이다.
+fn old_version_opens(path: &Path) -> bool {
     let conn = rusqlite::Connection::open(path).unwrap();
-    let mut statement = conn
-        .prepare("SELECT version FROM schema_migrations ORDER BY version")
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version     INTEGER PRIMARY KEY,
+            applied_at  TEXT    NOT NULL
+        ) STRICT;",
+    )
+    .unwrap();
+    let current: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
-    statement
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap()
+    current > 0
+        || conn
+            .execute_batch(include_str!("../migrations/0001_notes.sql"))
+            .is_ok()
 }
 
 #[test]
@@ -129,28 +140,63 @@ fn 갑자기_꺼져_wal에만_남은_내용도_옮긴다() {
 }
 
 #[test]
-fn 옮긴_원본은_이전_버전이_열지_않고_내용은_남는다() {
+fn 옮긴_원본은_이전_버전이_열지_못하고_내용은_남는다() {
     let dirs = dirs();
     let exe = dirs.open(false);
     let id = add_note(&exe);
     exe.shutdown();
     drop(exe);
+    assert!(old_version_opens(&dirs.original.join(DB)));
     dirs.resolve(true);
 
-    // v0.3.0은 자기가 아는 것보다 높은 버전의 DB를 열지 않는다.
-    assert_eq!(
-        versions(&dirs.original.join(DB)).last(),
-        Some(&MOVED_VERSION)
-    );
-    assert!(!versions(&dirs.shared.join(DB)).contains(&MOVED_VERSION));
+    assert!(!old_version_opens(&dirs.original.join(DB)));
+    assert!(old_version_opens(&dirs.shared.join(DB)));
 
-    // 공용 폴더가 없어지면 설치 파일판이 원본을 다시 연다.
+    // 공용 폴더가 없어지면 설치 파일판이 원본을 다시 연다. 이전 버전이 열려고 한 뒤여도 된다.
     std::fs::remove_dir_all(&dirs.shared).unwrap();
     let exe = dirs.open(false);
     assert!(has_note(&exe, &id));
     exe.shutdown();
     drop(exe);
-    assert!(!versions(&dirs.original.join(DB)).contains(&MOVED_VERSION));
+    assert!(old_version_opens(&dirs.original.join(DB)));
+}
+
+#[test]
+fn 다른_프로세스가_원본을_열고_있으면_옮기지_않는다() {
+    let dirs = dirs();
+    let exe = dirs.open(false);
+    let id = add_note(&exe);
+    assert!(resolve_data_dir(&dirs.shared, &dirs.original, DB, true).is_err());
+    assert!(!dirs.shared.join(DB).exists());
+    // 쓰던 앱은 그대로 쓸 수 있고, 끝난 뒤에는 옮긴다.
+    let later = add_note(&exe);
+    exe.shutdown();
+    drop(exe);
+    let store = dirs.open(true);
+    assert!(has_note(&store, &id) && has_note(&store, &later));
+}
+
+#[test]
+fn 읽기_전용_백업이_있어도_옮긴다() {
+    let dirs = dirs();
+    let exe = dirs.open(false);
+    let id = add_note(&exe);
+    let backup = block_on(exe.create_backup()).unwrap();
+    exe.shutdown();
+    drop(exe);
+    let file = dirs.original.join("backups").join(&backup.file_name);
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions.clone()).unwrap();
+
+    let store = dirs.open(true);
+    assert!(has_note(&store, &id));
+    assert_eq!(store.list_backups().unwrap(), vec![backup]);
+
+    // 임시 폴더를 지울 수 있게 되돌린다.
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&file, permissions).unwrap();
 }
 
 #[test]

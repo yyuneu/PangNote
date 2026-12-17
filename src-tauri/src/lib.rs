@@ -127,6 +127,18 @@ pub fn run() {
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
     // 시작 메뉴의 위젯·새 메모 바로가기나 작업 표시줄에 고정한 단추로 실행한 경우다. 메모 관리 창 대신 그 창을 연다.
     let launch = taskbar::launch_from_args(std::env::args());
+    let context = tauri::generate_context!();
+    // 화면을 그리는 구성 요소가 없으면 창을 하나도 만들지 못한다. 창마다 영어 오류가 뜨기 전에 한 번만 알린다.
+    if tauri::webview_version().is_err() {
+        show_message(WEBVIEW_MISSING, Tone::Error);
+        return;
+    }
+    // 스토어판을 처음 실행해 설치 파일판의 메모를 옮길 차례인지다.
+    let moving = first_store_run(&context.config().identifier);
+    if moving && !autostarted && !wait_for_other_app(&context.config().identifier) {
+        show_message(CLOSE_OTHER_APP, Tone::Info);
+        return;
+    }
 
     let builder = tauri::Builder::default()
         // 앱은 하나만 실행한다. 두 프로세스가 같은 DB에 쓰지 않게 하기 위함이다.
@@ -155,7 +167,7 @@ pub fn run() {
             let storage = match opened {
                 Ok(storage) => storage,
                 Err(error) => {
-                    show_startup_error(&startup_error_text(&error.to_string(), backup));
+                    show_message(&startup_error_text(&error.to_string(), backup), Tone::Error);
                     return Err(error);
                 }
             };
@@ -167,6 +179,12 @@ pub fn run() {
             app.manage(commands::WidgetRoom::default());
             app.manage(commands::RolledNotes::default());
             let storage = app.state::<Storage>();
+            // 다른 판에서 자동 시작을 껐으면 이 판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
+            if autostarted && !commands::autostart_enabled(&storage) {
+                let _ = autostart::apply(false);
+                app.handle().exit(0);
+                return Ok(());
+            }
             let restored = open_windows
                 .iter()
                 .filter(|state| {
@@ -215,7 +233,14 @@ pub fn run() {
             }
 
             // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
-            let _ = autostart::apply(commands::autostart_enabled(&app.state::<Storage>()));
+            // 스토어판은 Windows의 대답을 기다리므로 창이 뜨는 것을 막지 않게 따로 한다.
+            let enabled = commands::autostart_enabled(&app.state::<Storage>());
+            std::thread::spawn(move || {
+                let _ = autostart::apply(enabled);
+                if moving && autostart::is_registered() {
+                    show_message(OLD_APP_LEFT, Tone::Info);
+                }
+            });
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
             let _ = tray::setup(app);
             start_backup_schedule(app.handle().clone());
@@ -231,7 +256,7 @@ pub fn run() {
     let builder = builder.invoke_handler(app_commands![bench::bench_config, bench::bench_report]);
 
     let app = builder
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Tauri 애플리케이션 초기화 실패");
 
     app.run(|app_handle, event| match event {
@@ -275,12 +300,61 @@ fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>
     )
 }
 
-/// 메모 저장소를 열지 못해 시작하지 못했음을 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
+const WEBVIEW_MISSING: &str = "화면을 그리는 Microsoft Edge WebView2 Runtime이 없어 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\n\
+     아래 주소에서 WebView2 Runtime을 설치한 뒤 다시 실행해 주세요.\n\
+     https://developer.microsoft.com/microsoft-edge/webview2";
+const CLOSE_OTHER_APP: &str = "설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n\
+     알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.";
+const OLD_APP_LEFT: &str = "메모와 설정을 모두 옮겼어요.\n\n\
+     설치 파일로 설치한 pangnote가 남아 있어요. 이전 버전은 PC를 켤 때 오류 창을 띄울 수 있으니, \
+     Windows 설정의 앱 목록에서 제거하거나 최신 버전으로 업데이트해 주세요. 제거해도 옮긴 메모는 그대로 있어요.";
+
+/// 스토어판을 처음 실행해 설치 파일판의 데이터를 옮겨야 하는지다.
+fn first_store_run(identifier: &str) -> bool {
+    package::is_packaged()
+        && std::env::home_dir()
+            .zip(std::env::var_os("LOCALAPPDATA"))
+            .is_some_and(|(home, local)| {
+                storage::needs_move(
+                    &home.join(SHARED_DIR_NAME),
+                    &std::path::Path::new(&local).join(identifier),
+                    DB_FILE_NAME,
+                )
+            })
+}
+
+/// 실행 중인 다른 앱이 끝나거나 옮기기를 마치기를 잠시 기다린다. 이어서 시작해도 되면 참이다.
+///
+/// 설치 파일판이 켜져 있으면 이 실행은 그 앱에 넘겨지고 끝나므로 메모를 옮기지 못한다. 그대로 설치 파일판을 지우면
+/// 데이터까지 지울 수 있어, 먼저 종료하라고 알린다. 스토어판을 잇달아 두 번 실행했으면 앞의 실행이 옮기는 중이다.
+fn wait_for_other_app(identifier: &str) -> bool {
+    for _ in 0..20 {
+        if !package::is_running(identifier) || !first_store_run(identifier) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    false
+}
+
+#[derive(Clone, Copy)]
+enum Tone {
+    Info,
+    Error,
+}
+
+/// 앱의 창을 쓸 수 없을 때 Windows의 알림 창으로 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
 #[cfg(windows)]
-fn show_startup_error(text: &str) {
-    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+fn show_message(text: &str, tone: Tone) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
     use windows::core::HSTRING;
 
+    let icon = match tone {
+        Tone::Info => MB_ICONINFORMATION,
+        Tone::Error => MB_ICONERROR,
+    };
     let text = HSTRING::from(text);
     // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
     unsafe {
@@ -288,13 +362,13 @@ fn show_startup_error(text: &str) {
             None,
             &text,
             &HSTRING::from("pangnote"),
-            MB_OK | MB_ICONERROR,
+            MB_OK | MB_SETFOREGROUND | icon,
         );
     }
 }
 
 #[cfg(not(windows))]
-fn show_startup_error(_text: &str) {}
+fn show_message(_text: &str, _tone: Tone) {}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
