@@ -217,6 +217,13 @@
     translate: 1px 0;
   }
 
+  /* 옆으로 나온 만큼 왼쪽을 채운다. 없으면 왼쪽 끝에서 마우스가 항목을 벗어났다 들어오기를 반복하며 떨린다. */
+  .menu :global(.menu-item:hover:not(:disabled)::after) {
+    position: absolute;
+    inset: 0 100% 0 -6px;
+    content: "";
+  }
+
   .menu :global(.menu-item:disabled) {
     opacity: 0.45;
     cursor: default;

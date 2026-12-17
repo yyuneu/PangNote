@@ -295,7 +295,7 @@ class MetaParagraphView implements NodeView {
       // 같은 변경의 다른 문단이 읽을 수 있도록 다음 작업에서 비운다
       setTimeout(() => motion.replaced.clear(), 0);
       if (!this.dom.isConnected) return;
-      if (this.checkbox) springPop(this.checkbox, 0.4);
+      if (this.checkbox) springPop(this.checkbox, 0.4, "::before");
       if (this.dueChip) springPop(this.dueChip, 0.6);
       if (previous !== undefined && Number.isFinite(previous)) {
         slideFrom(this.contentDOM, previous - this.measureShift(false));
@@ -366,7 +366,7 @@ class MetaParagraphView implements NodeView {
     if (this.rendered) {
       // 체크박스가 새로 생기거나 완료로 바뀌면 스프링 곡선으로 커졌다가 돌아온다. 마감일이 새로 붙으면 커지며 나타난다.
       if (this.checkbox && (!hadCheckbox || (checked === true && !wasChecked))) {
-        springPop(this.checkbox, hadCheckbox ? 0.7 : 0.4);
+        springPop(this.checkbox, hadCheckbox ? 0.7 : 0.4, "::before");
       }
       if (this.dueChip && !hadDue) springPop(this.dueChip, 0.6);
       if (Number.isFinite(shiftBefore)) slideFrom(this.contentDOM, shiftBefore - this.measureShift(false));

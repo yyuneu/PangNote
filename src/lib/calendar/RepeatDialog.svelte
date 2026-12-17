@@ -328,6 +328,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .weekday:active:not(:disabled)::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .weekday:hover:not(:disabled):not([aria-pressed="true"]) {
     background: var(--pn-hover);
   }

@@ -912,6 +912,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .color:active:not(:disabled)::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .color[aria-pressed="true"] {
     border-color: var(--pn-accent);
   }

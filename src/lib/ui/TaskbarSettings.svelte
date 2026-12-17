@@ -442,6 +442,13 @@
     scale: 0.92;
   }
 
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  .swatch:active::after {
+    position: absolute;
+    inset: -14%;
+    content: "";
+  }
+
   .swatch[aria-pressed="true"] {
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--pn-text) 14%, transparent),
