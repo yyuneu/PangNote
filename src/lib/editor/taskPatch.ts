@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 
 import type { TaskPatch } from "../ipc/calendar";
 import { isValidDateString } from "./dday";
+import { isBlankParagraph } from "./blockMeta";
 
 type Found = { node: ProseMirrorNode; pos: number };
 
@@ -56,14 +57,7 @@ export function applyTaskPatch(editor: Editor, patch: TaskPatch): boolean {
     const paragraph = newParagraph(state.schema, patch.blockId, change);
     const first = state.doc.firstChild;
     // 빈 문단 하나뿐인 메모는 그 문단을 더하는 문단으로 바꾼다. 저장소와 같은 규칙이다.
-    // 체크박스나 마감일이 있는 문단은 글자가 없어도 비어 있지 않다.
-    const onlyEmpty =
-      state.doc.childCount === 1 &&
-      first !== null &&
-      first.type.name === "paragraph" &&
-      first.content.size === 0 &&
-      first.attrs.checked == null &&
-      first.attrs.due == null;
+    const onlyEmpty = state.doc.childCount === 1 && isBlankParagraph(first);
     const tr = onlyEmpty
       ? state.tr.replaceWith(0, state.doc.content.size, paragraph)
       : state.tr.insert(state.doc.content.size, paragraph);

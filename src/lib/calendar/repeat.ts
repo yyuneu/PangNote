@@ -1,4 +1,5 @@
 import { daysUntil, type DateString } from "../editor/dday";
+import { clockLabel } from "../time";
 import { MAX_REPEAT_COUNT, MAX_REPEAT_INTERVAL, type Repeat, type RepeatFreq } from "../ipc/calendar";
 import { addDays, shiftMonths, weekdayOf } from "../ui/calendar";
 
@@ -155,7 +156,6 @@ export function clampsToMonthEnd(freq: RepeatForm["freq"], date: DateString): bo
 /** 시각을 읽기 좋게 쓴다. 예: 오후 2:00 */
 export function timeLabel(time: string): string {
   const [hour, minute] = time.split(":").map(Number);
-  const period = hour < 12 ? "오전" : "오후";
-  return `${period} ${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")}`;
+  return clockLabel(hour, minute);
 }
 

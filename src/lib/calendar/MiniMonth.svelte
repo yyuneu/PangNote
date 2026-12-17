@@ -9,7 +9,7 @@
   import {
     dateAfterKey,
     DayClicks,
-    dayLabel,
+    DAY_MARK_LIMIT,
     isWithinRange,
     monthGrid,
     monthLabel,
@@ -20,7 +20,7 @@
     yearMonthOf,
     type WeekStart,
   } from "../ui/calendar";
-  import { dayItemsOf, daySummary, itemKey } from "./items";
+  import { dayAriaLabel, dayItemsOf, itemKey } from "./items";
 
   let {
     selected,
@@ -46,7 +46,6 @@
     onopen: (date: DateString) => void;
   } = $props();
 
-  const MAX_DOTS = 3;
 
   let grid: HTMLElement;
   const clicks = new DayClicks();
@@ -83,12 +82,6 @@
     grid.querySelector<HTMLButtonElement>(`[data-date="${selected}"]`)?.focus();
   }
 
-  function label(date: DateString, list: CalendarItem[]): string {
-    const summary = daySummary(list);
-    return [dayLabel(date), date === today ? "오늘" : null, summary === "" ? null : summary]
-      .filter((part) => part !== null)
-      .join(", ");
-  }
 </script>
 
 <div class="mini" class:spread={heading === "month"} class:tabbed={heading === "tab"}>
@@ -122,14 +115,14 @@
         data-date={cell.date}
         aria-pressed={cell.date === selected}
         aria-current={cell.date === today ? "date" : undefined}
-        aria-label={label(cell.date, list)}
+        aria-label={dayAriaLabel(cell.date, today, list)}
         tabindex={cell.date === selected ? 0 : -1}
         onclick={(event) => onDayClick(event, cell.date)}
         ondblclick={() => onopen(clicks.date ?? cell.date)}
       >
         <span class="num"><span class="pn-digits">{cell.day}</span></span>
         <span class="dots">
-          {#each list.slice(0, MAX_DOTS) as item (itemKey(item))}
+          {#each list.slice(0, DAY_MARK_LIMIT) as item (itemKey(item))}
             <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>
           {/each}
         </span>

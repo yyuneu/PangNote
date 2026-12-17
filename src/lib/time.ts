@@ -1,10 +1,12 @@
+/** 시와 분을 `오전/오후 h:mm`으로 쓴다. 시각 표기가 쓰는 유일한 원본이다. */
+export function clockLabel(hour: number, minute: number): string {
+  const period = hour < 12 ? "오전" : "오후";
+  return `${period} ${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")}`;
+}
+
 /** 오전/오후와 시:분으로 시각을 표시한다. 예: `오후 3:36` */
 function formatClock(date: Date): string {
-  const hours = date.getHours();
-  const period = hours < 12 ? "오전" : "오후";
-  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${period} ${hour12}:${minutes}`;
+  return clockLabel(date.getHours(), date.getMinutes());
 }
 
 function startOfDay(date: Date): number {

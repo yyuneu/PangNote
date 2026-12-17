@@ -23,7 +23,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
-  import { KEEP_DUE } from "./editor/blockMeta";
+  import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
@@ -434,8 +434,7 @@
     if (!editor) return;
     const { doc } = editor.state;
     longDoc = doc.childCount > LONG_DOC_BLOCKS;
-    const only = doc.childCount === 1 ? doc.firstChild : null;
-    bodyEmpty = only?.type.name === "paragraph" && only.content.size === 0 && only.attrs.checked == null && only.attrs.due == null;
+    bodyEmpty = doc.childCount === 1 && isBlankParagraph(doc.firstChild);
     active = {
       checkbox: editor.state.selection.$from.parent.attrs.checked != null,
       bold: editor.isActive("bold"),

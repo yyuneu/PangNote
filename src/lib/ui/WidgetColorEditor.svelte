@@ -8,7 +8,7 @@
 
   import { expand, popIn } from "../motion/transitions";
   import { contrast, hexKeys, typedHex } from "../theme/color";
-  import { currentTheme, onThemeChange, saveTheme } from "../theme/store";
+  import { currentTheme, onThemeChange, saveSavedSlot } from "../theme/store";
   import {
     APP_SAVED_LIMIT,
     appTokens,
@@ -18,7 +18,6 @@
     startColors,
     type ThemeColors,
     widgetPresets,
-    withSaved,
   } from "../theme/theme";
   import ColorPicker from "./ColorPicker.svelte";
 
@@ -168,8 +167,7 @@
     keeping = true;
     error = null;
     try {
-      const base = currentTheme();
-      await saveTheme({ ...base, saved: withSaved(base.saved, index, value) });
+      await saveSavedSlot(index, value);
     } catch (cause) {
       error = (cause as { message?: string })?.message ?? String(cause);
     } finally {

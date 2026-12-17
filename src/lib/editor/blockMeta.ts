@@ -18,6 +18,20 @@ import { slideFrom, springPop } from "../motion/transitions";
 const META_NODE = "paragraph";
 /** 체크박스나 마감일이 있는 문단의 바깥 요소에 붙는 클래스다. */
 export const META_BLOCK_CLASS = "pn-block";
+
+/**
+ * 메타 없는 빈 문단인지 확인한다. 체크박스나 마감일이 있으면 글자가 없어도 비어 있지 않다.
+ * 저장소(Rust)의 빈 문서 판정과 같은 규칙이므로, 정의가 바뀌면 저장소도 함께 고친다.
+ */
+export function isBlankParagraph(node: ProseMirrorNode | null | undefined): boolean {
+  return (
+    node != null &&
+    node.type.name === "paragraph" &&
+    node.content.size === 0 &&
+    node.attrs.checked == null &&
+    node.attrs.due == null
+  );
+}
 /** Backspace를 누르면 마감일이 지워지는 상태의 문단에 붙는 클래스다. 마감일 알약에 테를 두른다. */
 export const DUE_ARMED_CLASS = "pn-due-armed";
 /** 그 문단에서 본문이 들어가는 요소에 붙는 클래스다. */

@@ -6,6 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { slideFrom } from "../motion/transitions";
 import { contentBottom, followers, SLIDE_LIMIT, SLIDE_MILLISECONDS } from "./createEditor";
 import type { FileLinkAttrs } from "./fileLink";
+import { isBlankParagraph } from "./blockMeta";
 
 /** 끌어온 파일의 링크가 들어갈 자리다. */
 export interface DropTarget {
@@ -31,10 +32,7 @@ const LINE_EDGE = 7;
 
 /** 빈 문단인지 확인한다. 체크박스나 마감일이 있으면 사용자가 만든 할 일이므로 비어 있어도 채우지 않는다. */
 function isBlank(state: EditorState, pos: number): boolean {
-  const node = state.doc.nodeAt(pos);
-  return (
-    node?.type.name === "paragraph" && node.content.size === 0 && node.attrs.checked == null && node.attrs.due == null
-  );
+  return isBlankParagraph(state.doc.nodeAt(pos));
 }
 
 /**

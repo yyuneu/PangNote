@@ -13,6 +13,7 @@
     CATEGORIES,
     defaultValue,
     findPaper,
+    fold,
     findWeight,
     isEstimate,
     PAPERS,
@@ -66,10 +67,6 @@
     doubt: "두께 확인 필요",
     none: "두께 미확인",
   } as const;
-
-  function fold(text: string): string {
-    return text.replace(/\s+/g, "").toLowerCase();
-  }
 
   /** 카탈로그 용지의 줄이다. 평량의 목록과 두께를 확인하지 못한 용지인지를 함께 보인다. */
   function catalogRow(paper: CatalogPaper): Row {

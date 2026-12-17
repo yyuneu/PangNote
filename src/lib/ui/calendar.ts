@@ -1,4 +1,4 @@
-import type { DateString } from "../editor/dday";
+import { type DateString, monthDayLabel, WEEKDAY_LABELS } from "../editor/dday";
 import type { NoteColor } from "../ipc/notes";
 
 /** 달력 한 칸이다. */
@@ -19,7 +19,7 @@ export interface YearMonth {
 
 /** 달력에 표시하는 주의 수다. 달마다 높이가 바뀌어 아래 버튼이 밀리지 않도록 항상 6주를 그린다. */
 export const CALENDAR_WEEKS = 6;
-export const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+export { WEEKDAY_LABELS };
 /** 마감일 입력이 허용하는 연도 범위다. */
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 9999;
@@ -122,8 +122,7 @@ export function weekGrid(date: DateString, weekStart: WeekStart = 0): CalendarDa
 
 /** 날짜를 읽기 좋게 쓴다. 예: 12월 18일 (금) */
 export function dayLabel(date: DateString): string {
-  const [, month, day] = date.split("-").map(Number);
-  return `${month}월 ${day}일 (${WEEKDAY_LABELS[weekdayOf(date)]})`;
+  return monthDayLabel(date);
 }
 
 /** 연도까지 쓴다. 예: 2026년 12월 18일 (금) */
