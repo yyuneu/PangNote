@@ -407,14 +407,6 @@ input {
   }
 }
 
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-    filter: blur(6px);
-  }
-}
-
 /*
  * 원이나 칸의 가운데에 놓는 숫자다. 글꼴이 정한 줄의 높이에는 숫자 위아래의 빈 곳이 다르게 들어 있어, 줄을 가운데에
  * 두어도 숫자가 아래로 치우친다. 숫자의 윗선과 기준선까지만 남겨 숫자 자체를 가운데에 둔다. 한 글자씩 놓이므로 고정폭
@@ -424,6 +416,14 @@ input {
   display: block;
   font-variant-numeric: proportional-nums;
   text-box: trim-both cap alphabetic;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(6px);
+  }
 }
 
 /* 끌어서 순서를 바꾸는 목록이다(dragReorder.ts). 지나간 항목은 미끄러지며 비켜 서고, 끄는 항목은 포인터를 바로 따라간다. */
