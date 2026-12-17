@@ -399,6 +399,14 @@
     }, FIND_FADE);
   }
 
+  /** 제목에서 Enter나 ↓를 누르면 본문의 첫머리로 내려간다. 한글 조합이 끝나기 전에는 움직이지 않는다. */
+  function onTitleKeydown(event: KeyboardEvent): void {
+    if ((event.key !== "Enter" && event.key !== "ArrowDown") || !editor || event.isComposing) return;
+    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+    event.preventDefault();
+    editor.chain().focus("start").run();
+  }
+
   /** 본문 첫 줄에서 ↑를 누르면 머리띠의 제목으로 올라간다. */
   function onBodyKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape" && finding && !event.isComposing && dueTargetId === null) {
@@ -1162,6 +1170,7 @@
       bind:this={titleInput}
       bind:value={title}
       oninput={scheduleSave}
+      onkeydown={onTitleKeydown}
     />
   {/if}
 
