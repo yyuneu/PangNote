@@ -249,7 +249,7 @@
     try {
       const count = await purgeDeletedNotes();
       deleted = await deletedNotes();
-      message = `지운 메모 ${count}개를 완전히 삭제했어요.`;
+      message = `지운 메모 ${count}개를 완전히 지웠어요.`;
     } catch (cause) {
       report(cause);
     } finally {
@@ -516,7 +516,7 @@
                 disabled={working || deleted === null || deleted.total === 0}
                 onclick={() => (purgeAsking = true)}
               >
-                완전히 삭제
+                완전히 지우기
               </button>
             </div>
 
@@ -583,9 +583,9 @@
 
 {#if purgeAsking && deleted}
   <ConfirmDialog
-    title={`지운 메모 ${deleted.total}개를 완전히 삭제할까요?`}
+    title={`지운 메모 ${deleted.total}개를 완전히 지울까요?`}
     message="보관 중인 메모가 모두 완전히 지워져요. 되돌릴 수 없어요. 지우지 않은 메모는 그대로 남아요."
-    confirmLabel="완전히 삭제"
+    confirmLabel="완전히 지우기"
     onconfirm={() => void purgeConfirmed()}
     oncancel={() => (purgeAsking = false)}
   />

@@ -515,7 +515,7 @@
     <footer class="foot">
       {#if mode === "event"}
         <button type="button" class="pn-button danger-text" disabled={saving || loading} onclick={() => remove()}>
-          삭제
+          지우기
         </button>
       {:else if mode === "task"}
         <button
@@ -559,7 +559,7 @@
   <ConfirmDialog
     title="일정을 지울까요?"
     message={`"${original?.title ?? ""}" 일정이 지워져요. 되돌릴 수 없어요.`}
-    confirmLabel="삭제"
+    confirmLabel="지우기"
     onconfirm={() => remove()}
     oncancel={() => (confirmDelete = false)}
   />

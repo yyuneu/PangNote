@@ -480,7 +480,7 @@
           label: allChosen ? "선택 해제" : "전체 선택",
           run: () => (allChosen ? (selection = clear(selection)) : selectAllNotes()),
         },
-        { label: "고른 메모 삭제", icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
+        { label: "고른 메모 지우기", icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
         { label: "고르기 끝내기", icon: "close", run: () => setSelecting(false) },
       ],
     };
@@ -1251,7 +1251,7 @@
                         }}
                       >
                         <Trash2 size={16} />
-                        메모 삭제
+                        메모 지우기
                       </button>
                     </div>
                   {/if}
@@ -1299,7 +1299,7 @@
   <ConfirmDialog
     title={`메모 ${deleteTarget.length}개를 지울까요?`}
     message={`지운 직후에는 실행 취소로 되돌릴 수 있어요. 그 뒤에도 ${keepDays}일 동안 보관하니 설정의 백업에 있는 '지운 메모'에서 되돌릴 수 있어요.`}
-    confirmLabel={`${deleteTarget.length}개 삭제`}
+    confirmLabel={`${deleteTarget.length}개 지우기`}
     onconfirm={() => void answerDelete(true)}
     oncancel={() => void answerDelete(false)}
   />
@@ -1322,9 +1322,9 @@
 
 {#if folderTarget}
   <ConfirmDialog
-    title="폴더를 삭제할까요?"
+    title="폴더를 지울까요?"
     message={`"${folderTarget.name}" 폴더만 지워져요. 폴더에 있던 메모는 지워지지 않고 모든 메모에 남아요.`}
-    confirmLabel="폴더 삭제"
+    confirmLabel="폴더 지우기"
     onconfirm={deleteFolderConfirmed}
     oncancel={() => (folderTarget = null)}
   />
