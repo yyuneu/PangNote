@@ -5,7 +5,7 @@
  * 묶음에는 용지의 이름과 두께를 고른 때의 값으로 함께 담는다. 저장한 기록을 다시 불러오거나
  * 카탈로그가 바뀌어도 그때의 값으로 같은 결과가 나온다. 카탈로그는 용지를 고를 때에만 읽는다.
  */
-import type { CustomPaper } from "../ipc/seneca";
+import type { CustomPaper, PaperRef } from "../ipc/seneca";
 import {
   defaultValue,
   findPaper,
@@ -109,6 +109,19 @@ export function defaultState(): CalcState {
 /** 사용자 용지를 가리키는 값인지 본다. */
 export function customPaperId(paper: string | null): string | null {
   return paper?.startsWith("custom:") ? paper.slice("custom:".length) : null;
+}
+
+/**
+ * 즐겨찾기에서 같은 용지인지 본다. 카탈로그 용지는 평량마다 따로 본다.
+ * 사용자 용지는 평량이 하나이므로 보지 않는다. 평량을 고치기 전의 기록을 불러오면 묶음에 옛 평량이 남아 있다.
+ */
+export function sameFavorite(first: PaperRef, second: PaperRef): boolean {
+  return first.paper === second.paper && (first.gsm === second.gsm || customPaperId(first.paper) !== null);
+}
+
+/** 목록에 한 줄로 보일 용지만 남긴다. 옛 평량과 새 평량으로 함께 저장된 사용자 용지가 있으면 앞의 것만 남는다. */
+export function uniqueRefs(refs: readonly PaperRef[]): PaperRef[] {
+  return refs.filter((ref, at) => refs.findIndex((item) => sameFavorite(item, ref)) === at);
 }
 
 /**
