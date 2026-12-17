@@ -31,7 +31,15 @@ function oneLine(text: string): string {
   return [...text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()].slice(0, COPY_TEXT_LIMIT).join("");
 }
 
-/** 커서가 놓인 낱말의 범위다. 공백이 아닌 글자가 이어진 만큼이며, 낱말을 감싼 괄호와 문장 부호는 뺀다. */
+/** 낱말을 감싸는 괄호와 따옴표의 짝이다. */
+const PAIRS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">", '"': '"', "'": "'", "“": "”", "‘": "’", "「": "」" };
+/** 낱말이 하나도 없는, 부호만 이어진 글자다. */
+const ONLY_SIGNS = /^[\p{P}\p{S}]*$/u;
+
+/**
+ * 커서가 놓인 낱말의 범위다. 공백이 아닌 글자가 이어진 만큼이다. 아이디나 코드처럼 부호로 끝나는 값이 많으므로
+ * `!`, `?`, `.` 같은 부호도 값에 넣는다. 낱말 전체를 감싼 괄호와 따옴표, 그 뒤에 붙은 부호, 끝의 쉼표와 쌍점만 뺀다.
+ */
 function wordAt({ selection }: EditorState): { from: number; to: number } | null {
   const { parent, parentOffset, pos } = selection.$from;
   if (!parent.isTextblock) return null;
@@ -42,11 +50,20 @@ function wordAt({ selection }: EditorState): { from: number; to: number } | null
   while (from > 0 && !/\s/.test(text[from - 1])) from -= 1;
   while (to < text.length && !/\s/.test(text[to])) to += 1;
   const word = text.slice(from, to);
-  const start = /^[([{<"'“‘「]*/.exec(word)?.[0].length ?? 0;
-  const end = /[)\]}>"'”’」.,;:!?]*$/.exec(word)?.[0].length ?? 0;
-  if (start + end >= word.length) return null;
+  let start = 0;
+  let end = word.length;
+  for (;;) {
+    const close = PAIRS[word[start]];
+    const at = close === undefined ? -1 : word.lastIndexOf(close, end - 1);
+    // 닫는 짝 뒤에 다른 글자가 있으면 감싼 것이 아니라 값의 일부다.
+    if (at <= start || !/^[.,;:!?]*$/.test(word.slice(at + 1, end))) break;
+    start += 1;
+    end = at;
+  }
+  while (end > start && ",:;".includes(word[end - 1])) end -= 1;
+  if (end <= start || ONLY_SIGNS.test(word.slice(start, end))) return null;
   const base = pos - parentOffset;
-  return { from: base + from + start, to: base + to - end };
+  return { from: base + from + start, to: base + from + end };
 }
 
 /** 고른 글자가 없을 때 되돌릴 클릭 복사의 위치다. 커서에 붙어 있거나, 공백 하나를 사이에 두고 낱말이 아닌 곳에 커서가 있을 때다. */

@@ -94,6 +94,35 @@ describe("클릭 복사", () => {
     expect(inline()).toEqual(["메일: (a.b@c.com), 확인 "]);
   });
 
+  it("부호로 끝나거나 시작하는 값은 부호까지 바꾸고, 낱말을 감싼 괄호와 끝의 쉼표와 쌍점은 뺀다", () => {
+    const cases: [line: string, value: string][] = [
+      ["test1value!", "test1value!"],
+      ["test1value?!", "test1value?!"],
+      ["!@test#1$", "!@test#1$"],
+      ["v1.2.", "v1.2."],
+      ["a(b)", "a(b)"],
+      ["(a)b)", "a)b"],
+      ["(a)(b)", "a)(b"],
+      ['"test!",', "test!"],
+      ["[(test!)].", "test!"],
+      ["(test", "(test"],
+      ["test)", "test)"],
+      ["test!,", "test!"],
+    ];
+    for (const [value, chip] of cases) {
+      setup([line(text(value))]);
+      // 낱말의 앞, 안, 끝 어디에 커서가 있어도 같다.
+      for (const at of [1, 3, value.length + 1]) {
+        editor.commands.setTextSelection(at);
+        expect(toggleCopyChip(editor)).toBeNull();
+        expect(editor.state.doc.firstChild!.textContent.length).toBeLessThan(value.length);
+        expect(inline()).toContain(chip);
+        toggleCopyChip(editor);
+      }
+      editor.destroy();
+    }
+  });
+
   it("커서 옆에 낱말이 없으면 바꾸지 않는다", () => {
     setup([line(text("가  나 ...")), line(text(" "))]);
     for (const at of [3, 8, 11, 12]) {
