@@ -1,11 +1,10 @@
 import { prefersReducedMotion } from './prefersReducedMotion'
+import { EASE_SOFT } from './ease'
 
 /** 등장 애니메이션을 주는 최대 항목 수다. 긴 목록에서 뒤쪽 항목까지 애니메이션을 만들지 않는다. */
 export const ENTER_LIMIT = 10
 /** 항목 사이의 등장 간격이다. */
 const STAGGER_MILLISECONDS = 60
-
-const EASE_SOFT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 const KEYFRAMES = {
   // 아래에서 떠오른다. blur는 쓰지 않는다. 항목마다 blur를 그리면 저사양 PC에서 느려진다

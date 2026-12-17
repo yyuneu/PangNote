@@ -3,6 +3,7 @@ import { NodeSelection, TextSelection, type EditorState, type Transaction } from
 
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { markRestored } from "./chipLeave";
+import { EASE_SOFT } from "../motion/ease";
 
 /** 클릭 복사로 만들 수 있는 최대 글자 수다. 한 줄의 값을 복사하는 용도다. */
 export const COPY_TEXT_LIMIT = 500;
@@ -203,7 +204,7 @@ function wrapText(dom: HTMLElement, label: HTMLElement): void {
   const width = dom.offsetWidth;
   // 알약의 글자는 본문보다 조금 작다. 본문의 크기에서 시작해 줄어들게 한다.
   const ratio = parseFloat(getComputedStyle(dom.parentElement).fontSize) / parseFloat(getComputedStyle(dom).fontSize) || 1;
-  const timing: KeyframeAnimationOptions = { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+  const timing: KeyframeAnimationOptions = { duration: 380, easing: EASE_SOFT };
   dom.animate(
     [
       {
