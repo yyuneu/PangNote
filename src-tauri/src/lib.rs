@@ -4,6 +4,7 @@ mod bench;
 mod commands;
 mod fonts;
 mod links;
+mod package;
 mod shortcut;
 pub mod storage;
 mod taskbar;
@@ -113,6 +114,9 @@ macro_rules! app_commands {
 }
 
 pub fn run() {
+    if package::relaunch_for_startup() {
+        return;
+    }
     // PC를 켤 때 Windows가 실행한 경우다. 바탕화면에 띄워 둔 메모 창만 다시 연다.
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
     // 시작 메뉴의 위젯·새 메모 바로가기나 작업 표시줄에 고정한 단추로 실행한 경우다. 메모 관리 창 대신 그 창을 연다.
@@ -132,7 +136,7 @@ pub fn run() {
         }))
         .setup(move |app| {
             // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
-            taskbar::set_process_app_id(&app.config().identifier);
+            taskbar::set_process_app_id(&package::main_app_id(&app.config().identifier));
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
             let mut backup = None;
             let opened = data_dir(app).and_then(|dir| {
@@ -320,9 +324,25 @@ fn start_backup_schedule(app: AppHandle) {
         });
 }
 
+/// 설치 파일판과 스토어판이 함께 쓰는 데이터 폴더의 이름이다. 사용자 폴더 바로 아래에 둔다.
+/// 측정용 빌드는 사용자의 폴더를 건드리지 않도록 이름이 다르다.
+#[cfg(not(feature = "bench"))]
+const SHARED_DIR_NAME: &str = ".pangnote";
+#[cfg(feature = "bench")]
+const SHARED_DIR_NAME: &str = ".pangnote-bench";
+
+fn installed_data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    Ok(storage::resolve_data_dir(
+        &app.path().home_dir()?.join(SHARED_DIR_NAME),
+        &app.path().app_local_data_dir()?,
+        DB_FILE_NAME,
+        package::is_packaged(),
+    )?)
+}
+
 #[cfg(not(feature = "bench"))]
 fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    Ok(app.path().app_local_data_dir()?)
+    installed_data_dir(app)
 }
 
 /// 측정용 빌드는 사용자의 데이터와 분리된 디렉터리를 사용한다.
@@ -334,7 +354,7 @@ fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::
         None if bench::is_requested() => {
             Err(format!("측정을 실행하려면 {}을 지정해야 한다", bench::DATA_DIR_ENV).into())
         }
-        None => Ok(app.path().app_local_data_dir()?),
+        None => installed_data_dir(app),
     }
 }
 

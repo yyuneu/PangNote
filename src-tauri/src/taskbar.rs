@@ -18,6 +18,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+use crate::package;
 use crate::storage::Storage;
 
 /// 설정 표에서 작업 표시줄 설정을 저장하는 키다. 값은 JSON이다.
@@ -121,13 +122,13 @@ pub fn app_user_model_id(
     kind: &str,
     id: &str,
 ) -> Option<String> {
-    let by_kind = format!("{identifier}.{kind}");
+    let by_kind = package::kind_app_id(identifier, kind);
     match grouping {
         Grouping::App => None,
         Grouping::Kind => Some(by_kind),
         Grouping::Window if matches!(kind, CALENDAR_KIND | SENECA_KIND) => Some(by_kind),
         Grouping::Window => {
-            let by_window = format!("{by_kind}.{id}");
+            let by_window = format!("{identifier}.{kind}.{id}");
             let fits = by_window.chars().count() <= MAX_APP_ID_CHARS
                 && !by_window.chars().any(char::is_whitespace);
             Some(if fits { by_window } else { by_kind })
@@ -210,7 +211,7 @@ pub fn relaunch(kind: &str, note: Option<&str>, exe: &Path) -> Option<Relaunch> 
 
 /// 창의 종류에 맞는 고정 실행 정보다. 실행 파일 경로를 알 수 없으면 `None`이다.
 fn relaunch_for(kind: &str, note: Option<&str>) -> Option<Relaunch> {
-    let exe = std::env::current_exe().ok()?;
+    let exe = package::launch_exe().ok()?;
     relaunch(kind, note, &exe)
 }
 
@@ -235,7 +236,7 @@ fn set_identity(window: &WebviewWindow, app_id: Option<&str>, kind: &str, id: &s
 
 /// 창이 자기만의 단추를 갖는지(묶는 값이 `식별자.종류`보다 긴지) 여부다. 창마다 따로 묶은 메모 창이 그렇다.
 fn owns_button(identifier: &str, app_id: &str, kind: &str) -> bool {
-    app_id != format!("{identifier}.{kind}")
+    app_id != package::kind_app_id(identifier, kind)
 }
 
 /// 프로세스의 앱 사용자 모델 ID를 앱 식별자로 정한다. 창을 만들기 전에 부른다.
@@ -244,14 +245,14 @@ fn owns_button(identifier: &str, app_id: &str, kind: &str) -> bool {
 /// 그 바로가기의 ID로 묶는다. 시작 메뉴의 위젯 바로가기나 고정한 위젯 단추로 실행하면 메인 창까지 위젯 묶음에 들어갔다.
 /// 프로세스에 ID를 직접 정하면 어떤 바로가기로 실행해도 메인 창과 함께 묶는 창은 메인 앱의 묶음에 들어간다.
 /// 값은 설치 파일이 메인 앱 바로가기에 적는 ID(앱 식별자)와 같다.
-pub fn set_process_app_id(identifier: &str) {
+pub fn set_process_app_id(app_id: &str) {
     #[cfg(windows)]
     {
         // 정하지 못해도 앱은 그대로 쓴다. 실행한 바로가기에 따라 묶일 뿐이다.
-        let _ = platform::set_process_app_id(identifier);
+        let _ = platform::set_process_app_id(app_id);
     }
     #[cfg(not(windows))]
-    let _ = identifier;
+    let _ = app_id;
 }
 
 /// 새로 만든 위젯 창에 묶는 방식을 지정한다. 창이 보이기 전에 불러야 작업 표시줄 단추가 처음부터 맞게 생긴다.
