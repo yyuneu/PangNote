@@ -57,7 +57,7 @@
   role="search"
   aria-label="메모 안에서 찾기"
   in:popIn|global={{ y: -10, scale: 0.94, duration: 320, origin: "top right" }}
-  out:popOut|global={{ y: -8, scale: 0.96, duration: 180, origin: "top right" }}
+  out:popOut={{ y: -8, scale: 0.96, duration: 180, origin: "top right" }}
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="field" class:none={query !== "" && total === 0} {onkeydown}>

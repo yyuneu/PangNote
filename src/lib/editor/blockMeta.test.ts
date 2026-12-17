@@ -326,6 +326,61 @@ describe("Enter", () => {
   });
 });
 
+describe("웹 링크로 끝나는 줄의 Enter", () => {
+  const bold = { type: "bold" };
+  const link = { type: "link", attrs: { href: "https://a.com" } };
+
+  it("새 줄에 굵게는 이어지고 웹 링크는 이어지지 않는다", () => {
+    for (const attrs of [{}, { checked: false }, { due: "2026-12-30" }]) {
+      setup([{ type: "paragraph", attrs, content: [{ type: "text", text: "https://a.com", marks: [link, bold] }] }]);
+      editor.commands.focus("end");
+      expect(handles("Enter")).toBe(true);
+      editor.view.dispatch(editor.state.tr.insertText("우유"));
+      const added = editor.state.doc.child(1).firstChild;
+      expect(added?.text).toBe("우유");
+      expect(added?.marks.map((mark) => mark.type.name), JSON.stringify(attrs)).toEqual(["bold"]);
+      editor.destroy();
+    }
+  });
+});
+
+describe("제목이나 코드 블록에서 아래 블록까지 고르고 누른 Enter", () => {
+  const heading: JSONContent = { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "제목" }] };
+  const code: JSONContent = { type: "codeBlock", content: [{ type: "text", text: "제목" }] };
+  const below: JSONContent[] = [
+    { type: "bulletList", content: [{ type: "listItem", content: [paragraph("하나둘")] }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [paragraph("하나둘", { checked: false })] }] },
+    { type: "blockquote", content: [paragraph("하나둘")] },
+    paragraph("하나둘"),
+  ];
+
+  it("고른 글을 지우고 줄을 나누며, 실행 취소 한 번으로 돌아간다", () => {
+    for (const [first, block] of [heading, code].flatMap((top) => below.map((bottom) => [top, bottom]))) {
+      // 첫 글자의 앞이나 뒤에서 "하나" 뒤까지 고른다.
+      for (const from of [1, 2]) {
+        setup([first, block, paragraph("끝")]);
+        let to = 0;
+        editor.state.doc.descendants((node, pos) => {
+          if (node.text === "하나둘") to = pos + 2;
+        });
+        editor.commands.setTextSelection({ from, to });
+        const before = editor.getJSON();
+        expect(handles("Enter")).toBe(true);
+        const texts: string[] = [];
+        editor.state.doc.descendants((node) => {
+          if (node.isTextblock) texts.push(node.textContent);
+        });
+        expect(texts, `${first.type} ${block.type} ${from}`).toEqual([from === 1 ? "" : "제", "둘", "끝"]);
+        expect(editor.state.selection.$from.parentOffset).toBe(0);
+        expect(editor.state.selection.$from.parent.textContent).toBe("둘");
+        editor.commands.undo();
+        expect(editor.getJSON()).toEqual(before);
+        editor.destroy();
+      }
+    }
+  });
+});
+
 describe("Backspace", () => {
   it("체크박스 문단의 맨 앞에서 누르면 체크박스만 해제한다", () => {
     setup([paragraph("앞 문단"), paragraph("할 일", { checked: true, due: "2026-12-06" })]);

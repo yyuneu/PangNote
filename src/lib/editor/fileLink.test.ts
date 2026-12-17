@@ -106,6 +106,19 @@ describe("파일 링크 노드", () => {
     expect(chip?.contentEditable).toBe("false");
   });
 
+  it("코드 블록 안에서는 넣지 않고 문서를 그대로 둔다", () => {
+    setup([{ type: "codeBlock", content: [{ type: "text", text: "abcdef" }] }, { type: "horizontalRule" }, { type: "paragraph" }]);
+    editor.commands.setTextSelection(4);
+    const before = editor.getJSON();
+    expect(editor.chain().focus().insertFileLink(link).run()).toBe(false);
+    expect(editor.getJSON()).toEqual(before);
+    expect(editor.storage.fileLink.inserted.size).toBe(0);
+    // 구분선을 고른 자리에는 지금처럼 넣는다.
+    editor.commands.setNodeSelection(8);
+    expect(editor.commands.insertFileLink(link)).toBe(true);
+    expect(JSON.stringify(editor.getJSON())).toContain('"fileLink"');
+  });
+
   it("누르면 연다", async () => {
     setup([{ type: "paragraph", content: [{ type: "fileLink", attrs: link }] }]);
     document.querySelector<HTMLElement>(".pn-filelink")?.click();

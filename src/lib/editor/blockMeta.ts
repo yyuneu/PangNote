@@ -510,7 +510,11 @@ export const BlockMeta = Extension.create<
         if (paragraph.type.name !== META_NODE || !hasMeta(paragraph)) return false;
 
         return editor.commands.command(({ tr, state }) => {
-          const marks = state.storedMarks ?? state.selection.$to.marks();
+          // 웹 링크처럼 다음 줄로 이어지지 않는 서식은 뺀다. 기본 분할과 같다.
+          const { splittableMarks } = editor.extensionManager;
+          const marks = (state.storedMarks ?? state.selection.$to.marks()).filter((mark) =>
+            splittableMarks.includes(mark.type.name),
+          );
           if (!tr.selection.empty) tr.deleteSelection();
 
           const $cursor = tr.selection.$from;

@@ -195,8 +195,8 @@
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
   let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number } | null = null;
-  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. */
-  let dropping: DropTarget | null = null;
+  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
+  const dropping = new Set<DropTarget>();
   /** 한 번에 놓을 수 있는 항목의 수다. */
   const DROP_LIMIT = 100;
   /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
@@ -280,13 +280,28 @@
     else editor.chain().focus("end").setMeta(KEEP_DUE, true).run();
   }
 
+  /**
+   * 메모를 불러오는 사이에 사용자가 다른 입력 칸이나 대화 상자로 옮겨 갔는지다. 포커스를 가져오면 이어서 누른 키가
+   * 방금 열린 메모에 입력된다. 닫히는 중인 대화 상자(inert)와 곧 사라질 앞 메모의 칸은 세지 않는다.
+   * `left`는 사용자가 이미 떠난 것으로 보는 입력 칸이다.
+   */
+  function focusTaken(left: Element | null): boolean {
+    const active = document.activeElement;
+    if (active === null || active.closest(".note, [inert]") !== null) return false;
+    if (active.closest('[aria-modal="true"], [data-list-search]') !== null) return true;
+    return active !== left && active.matches("input, textarea, select");
+  }
+
   /** 머리띠의 제목에서 본문의 처음으로 내려간다. */
   function enterBody(): void {
     editor?.chain().focus("start").setMeta(KEEP_DUE, true).run();
   }
 
-  /** 사용자가 답해야 하는 안내가 떠 있는지 여부다. */
-  const needsView = $derived(closeBlocked || loadError !== null || saveState === "conflict" || saveState === "gone");
+  /**
+   * 사용자가 봐야 하는 안내가 떠 있는지 여부다. 저장에 실패하면 저장될 때까지 참이다.
+   * 다시 시도하는 동안에도 실패 상태가 이어지므로 시도할 때마다 바뀌지 않는다.
+   */
+  const needsView = $derived(closeBlocked || loadError !== null || saveState === "error" || stopped);
 
   $effect(() => {
     if (needsView) onneedview?.();
@@ -294,7 +309,7 @@
 
   /**
    * 창을 접기 전에 떠 있는 것을 닫고, 접은 창에 보일 이름을 돌려준다. 제목이 없으면 본문 첫 줄이다.
-   * 아직 불러오지 않았거나 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
+   * 아직 불러오지 않았거나 저장하지 못했거나, 답해야 하는 안내나 링크 추가 창이 떠 있으면 접지 않도록 `null`을 돌려준다.
    */
   export function prepareRoll(): NoteLabel | null {
     if (!editor || !loaded || needsView || linkDialog !== null) return null;
@@ -657,9 +672,9 @@
 
   async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
     const spot = { ...target };
-    dropping = spot;
+    dropping.add(spot);
     const dropped = await paths;
-    if (dropping === spot) dropping = null;
+    dropping.delete(spot);
     if (!editor || !editable) return;
     const links = (dropped ?? []).map(({ path, kind }) => ({
       path,
@@ -880,6 +895,7 @@
   async function loadNote(token: number): Promise<void> {
     // 이 뒤에 받은 변경은 불러온 내용에 들어 있지 않을 수 있으므로 모아 둔다.
     earlyPatches = [];
+    const focusedBefore = document.activeElement;
     const note = await getNote(noteId);
     // 컴포넌트가 제거되었거나 더 새로운 불러오기가 시작되었으면 이 결과는 버린다.
     if (unmounted || token !== loadToken) return;
@@ -909,7 +925,7 @@
       if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
         findInfo = { index: found.index, total: found.matches.length };
       }
-      if (dropping && transaction.docChanged) dropping.pos = transaction.mapping.map(dropping.pos);
+      if (transaction.docChanged) for (const spot of dropping) spot.pos = transaction.mapping.map(spot.pos);
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });
@@ -934,7 +950,8 @@
     onloaded?.(note);
     await tick();
     if (unmounted || token !== loadToken) return;
-    if (autofocus) focus();
+    // 폴더 이름 칸에서 Ctrl+N으로 만든 새 메모는 그 칸에 포커스가 남아 있어도 가져온다. 한 번도 저장하지 않은 메모가 새 메모다.
+    if (autofocus && !focusTaken(note.revision === 0 ? focusedBefore : null)) focus();
   }
 
   function reportLoadError(error: unknown): void {
@@ -2096,6 +2113,8 @@
   .body :global(.pn-copychip-name) {
     min-width: 0;
     overflow: hidden;
+    /* 복사되는 값과 같게 탭과 연속된 공백을 그대로 보인다. */
+    white-space: pre;
     /* 줄 높이가 글자 크기와 같으면 g, y의 아래가 잘린다. */
     line-height: 1.4;
     text-overflow: ellipsis;
