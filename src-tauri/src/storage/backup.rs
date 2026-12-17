@@ -26,6 +26,9 @@ const BEFORE_RESTORE_PREFIX: &str = "before-restore-";
 const BEFORE_UPDATE_PREFIX: &str = "before-update-";
 const BACKUP_SUFFIX: &str = ".db";
 const TEMP_SUFFIX: &str = ".tmp";
+/// 백업 파일을 읽을 때 SQLite가 옆에 만드는 파일의 이름 뒷부분이다.
+const WAL_SUFFIX: &str = "-wal";
+const SHM_SUFFIX: &str = "-shm";
 
 /// 늘 남기는 최근 정기 백업의 수다. 하루 한 번 만들므로 7일치다.
 pub const KEEP_BACKUPS: usize = 7;
@@ -61,6 +64,23 @@ pub struct BackupInfo {
     /// 만든 시각이다. 유닉스 시간의 밀리초다.
     pub created_ms: u64,
     pub size: u64,
+}
+
+/// 백업으로 되돌리지 못한 이유다.
+#[derive(Debug)]
+pub struct RestoreError {
+    /// 지금 내용을 이미 덮어쓴 뒤에 실패했는지다. 거짓이면 지금 내용은 그대로다.
+    pub overwritten: bool,
+    pub error: StorageError,
+}
+
+impl From<StorageError> for RestoreError {
+    fn from(error: StorageError) -> Self {
+        Self {
+            overwritten: false,
+            error,
+        }
+    }
 }
 
 /// 백업 파일의 이름이 이 앱이 만든 형식인지 확인한다. 경로 구분자 등이 들어간 이름은 거부한다.
@@ -204,7 +224,26 @@ fn create_copy(
 /// 지금 DB가 손상되었을 때도 되돌릴 수 있도록 복원 직전 백업은 무결성을 따지지 않는다. 그 사본을 만들지
 /// 못하면 덮어쓰지 않는다. 백업이 이전 버전의 앱에서 만들어졌을 수 있으므로 덮어쓴 뒤 마이그레이션을 적용한다.
 /// 이 앱보다 새로운 버전의 앱이 만든 백업은 되돌리지 않는다.
-pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(), StorageError> {
+pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(), RestoreError> {
+    let (path, saved) = overwrite(conn, dir, file_name)?;
+    db::migrate(conn)
+        .and_then(|()| notes::renew_purge_after_restore(conn))
+        .map_err(|error| RestoreError {
+            overwritten: true,
+            error,
+        })?;
+    // 되돌린 백업 파일과 방금 남긴 사본은 지우지 않는다. 원본을 닫은 뒤에 정리한다.
+    prune(dir, &[&path, &saved]);
+    Ok(())
+}
+
+/// 백업 파일을 확인하고 지금 내용을 덮어쓴다. 되돌린 백업 파일과 복원 직전 백업의 경로를 돌려준다.
+/// 실패하면 지금 내용은 그대로다. 덮어쓰는 중의 실패는 SQLite가 되돌린다.
+fn overwrite(
+    conn: &mut Connection,
+    dir: &Path,
+    file_name: &str,
+) -> Result<(PathBuf, PathBuf), StorageError> {
     if kind_of(file_name).is_none() {
         return Err(StorageError::Other("백업 파일을 찾을 수 없어요.".into()));
     }
@@ -213,7 +252,8 @@ pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(),
         return Err(StorageError::NotFound);
     }
     let source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    if !is_intact(&source) {
+    // 복사가 끊긴 0바이트 파일은 무결성 검사를 통과하는 빈 DB로 열린다. 구조가 없으면 손상된 것으로 본다.
+    if !is_intact(&source) || db::schema_version(&source)? < 1 {
         return Err(StorageError::Other(
             "백업 파일이 손상되어 있어요. 다른 백업을 골라 주세요.".into(),
         ));
@@ -228,12 +268,7 @@ pub fn restore(conn: &mut Connection, dir: &Path, file_name: &str) -> Result<(),
 
     let saved = create_copy(conn, dir, BEFORE_RESTORE_PREFIX, false)?;
     run_backup(&source, conn)?;
-    drop(source);
-    db::migrate(conn)?;
-    notes::renew_purge_after_restore(conn)?;
-    // 되돌린 백업 파일과 방금 남긴 사본은 지우지 않는다. 원본을 닫은 뒤에 정리한다.
-    prune(dir, &[&path, &saved]);
-    Ok(())
+    Ok((path, saved))
 }
 
 /// 업데이트한 앱이 처음 DB를 열 때 구조를 올리기 직전의 내용을 남긴다. 쓰기 연결에서 마이그레이션 전에 호출한다.
@@ -275,6 +310,25 @@ pub fn list(dir: &Path) -> Result<Vec<BackupInfo>, StorageError> {
             .then_with(|| b.file_name.cmp(&a.file_name))
     });
     Ok(backups)
+}
+
+/// DB를 열지 못했을 때 알려 줄 가장 최근 정기 백업의 시각(지역 시각)과 백업 폴더다. 없으면 `None`이다.
+pub fn latest(db_path: &Path) -> Option<(String, PathBuf)> {
+    let dir = dir_for(db_path);
+    let backup = list(&dir)
+        .ok()?
+        .into_iter()
+        .find(|backup| backup.kind == BackupKind::Regular)?;
+    let seconds = i64::try_from(backup.created_ms / 1000).ok()?;
+    let created = Connection::open_in_memory()
+        .ok()?
+        .query_row(
+            "SELECT strftime('%Y년 %m월 %d일 %H:%M', ?1, 'unixepoch', 'localtime')",
+            [seconds],
+            |row| row.get(0),
+        )
+        .ok()?;
+    Some((created, dir))
 }
 
 /// 가장 최근 정기 백업에서 지난 시간이다. 백업이 없으면 `None`이다.
@@ -334,20 +388,38 @@ fn prune(dir: &Path, protect: &[&Path]) {
 
 /// 사본을 만들다 앱이 끝나 남은 임시 파일을 지운다. 정리는 쓰기 스레드에서 사본을 다 만든 뒤에 하므로
 /// 이때 남아 있는 임시 파일은 쓰이지 않는다.
+///
+/// 되돌릴 때 백업 파일을 읽으며 생긴 `-wal`과 `-shm`도 지운다. 다른 도구로 백업을 고쳐 `-wal`에 내용이
+/// 있으면 둘 다 남긴다.
 fn remove_leftover_temps(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
         let is_temp = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(TEMP_SUFFIX))
-            .and_then(kind_of)
-            .is_some();
-        if is_temp {
+            .strip_suffix(TEMP_SUFFIX)
+            .is_some_and(|name| kind_of(name).is_some());
+        let is_unused_wal = name
+            .strip_suffix(WAL_SUFFIX)
+            .or_else(|| name.strip_suffix(SHM_SUFFIX))
+            .is_some_and(|name| {
+                kind_of(name).is_some()
+                    && is_absent_or_empty(&dir.join(format!("{name}{WAL_SUFFIX}")))
+            });
+        if is_temp || is_unused_wal {
             let _ = std::fs::remove_file(entry.path());
         }
+    }
+}
+
+fn is_absent_or_empty(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(metadata) => metadata.len() == 0,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 

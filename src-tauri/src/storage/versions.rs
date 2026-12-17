@@ -39,6 +39,8 @@ pub struct NoteVersionDetail {
 }
 
 /// 마지막 기록에서 일정 시간이 지났거나 기록이 없으면 새 버전을 남길 때다.
+///
+/// 시계가 앞서 있던 때에 남은 미래 시각의 기록이면 바로 남긴다. 그 시각까지 버전 기록이 멈추지 않게 한다.
 pub(super) fn is_due(tx: &Transaction<'_>, note_id: &str) -> Result<bool, StorageError> {
     let elapsed: Option<f64> = tx
         .query_row(
@@ -48,7 +50,7 @@ pub(super) fn is_due(tx: &Transaction<'_>, note_id: &str) -> Result<bool, Storag
             |row| row.get(0),
         )
         .optional()?;
-    Ok(elapsed.is_none_or(|seconds| seconds >= VERSION_INTERVAL_SECONDS as f64))
+    Ok(elapsed.is_none_or(|seconds| !(0.0..VERSION_INTERVAL_SECONDS as f64).contains(&seconds)))
 }
 
 /// 메모의 지금 내용을 버전으로 남긴다. 제목과 본문 글자가 모두 비어 있으면(막 만든 메모) 남기지 않는다.
