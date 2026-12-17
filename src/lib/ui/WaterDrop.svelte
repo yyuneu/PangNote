@@ -29,7 +29,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import X from "@lucide/svelte/icons/x";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
 
   import {
     advance,
@@ -79,12 +79,16 @@
     pen: CanvasRenderingContext2D;
     width: number;
     room: number;
+    /** 그림판 비트맵을 만들 때 쓴 배율이다. 창이 다른 배율의 모니터로 가면 다시 만든다. */
+    dpr: number;
     fill: string;
     line: string;
     shade: string;
     ready: boolean;
   } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** 빠지는 문구를 치우는 타이머다. 부품이 사라질 때 함께 멈춘다. */
+  const swapTimers = new Set<ReturnType<typeof setTimeout>>();
   let frame = 0;
   let last = 0;
   let towards: 1 | -1 = 1;
@@ -98,8 +102,20 @@
   /**
    * 물방울을 띄우거나 떠 있는 물방울의 문구를 바꾼다. 문구가 같고 `id`도 같으면 단추가 부를 일만 바꾸고 움직이지 않는다.
    * 문구가 같고 `id`가 다르면 같은 일을 다시 알린 것이므로 출렁인다. 문구가 다르면 알약이 새 폭으로 늘거나 준다.
+   *
+   * `$effect` 안에서 불러도 안전하도록 추적을 끊는다. 안 끊으면 여기서 읽는 안의 상태가 부른 쪽 이펙트의
+   * 의존성으로 들어가고, 여기서 그 상태를 다시 쓰므로 이펙트가 자기 자신을 끝없이 깨운다.
    */
-  export async function show(note: DropNote): Promise<void> {
+  export function show(note: DropNote): Promise<void> {
+    return untrack(() => reveal(note));
+  }
+
+  /** 흘러내리며 사라진다. `show`와 같은 까닭으로 추적을 끊는다. */
+  export function hide(): void {
+    untrack(sink);
+  }
+
+  async function reveal(note: DropNote): Promise<void> {
     const before = current;
     current = note;
     if (place === "window") measureFrame();
@@ -141,8 +157,7 @@
     if (current === note && !water) start();
   }
 
-  /** 흘러내리며 사라진다. */
-  export function hide(): void {
+  function sink(): void {
     clearTimeout(timer);
     current = null;
     held = false;
@@ -161,7 +176,11 @@
     items = [...items.filter((item) => !item.leaving).map((item) => ({ ...item, leaving: true })), { key: itemKey, note, leaving: false }];
     const leaving = itemKey;
     // 빠지는 문구는 옅어진 뒤에 치운다. 시간은 CSS의 전환 시간과 같다.
-    setTimeout(() => (items = items.filter((item) => !item.leaving || item.key > leaving)), 180);
+    const cleaner = setTimeout(() => {
+      swapTimers.delete(cleaner);
+      items = items.filter((item) => !item.leaving || item.key > leaving);
+    }, 180);
+    swapTimers.add(cleaner);
   }
 
   function restartTimer(): void {
@@ -169,8 +188,10 @@
     const note = current;
     if (!note || note.duration === null || held) return;
     timer = setTimeout(() => {
-      if (current !== note) return;
-      if (note.onexpire) note.onexpire();
+      // 같은 알림이 단추 상태만 바뀌어 다시 들어와도 시간은 이어지므로, 객체가 아니라 id로 비교한다.
+      const now = current;
+      if (!now || now.id !== note.id) return;
+      if (now.onexpire) now.onexpire();
       else hide();
     }, note.duration ?? 1500);
   }
@@ -201,6 +222,7 @@
       pen,
       width,
       room: 0,
+      dpr: 0,
       fill: color,
       line: borderTopColor,
       shade: outlineColor,
@@ -216,11 +238,12 @@
 
   /** 그림판을 `width`의 알약을 담을 만큼 넓힌다. 줄일 때는 그대로 둔다. 넓혔다 줄였다 하며 다시 만들지 않는다. */
   function size(width: number): void {
-    if (!water || !canvas || width <= water.room) return;
-    water.room = width;
-    water.outliner = createOutliner(width);
+    if (!water || !canvas || (width <= water.room && (window.devicePixelRatio || 1) === water.dpr)) return;
+    water.room = Math.max(width, water.room);
+    water.outliner = createOutliner(water.room);
     const scale = window.devicePixelRatio || 1;
-    const wide = width + DROP_SIDE * 2;
+    water.dpr = scale;
+    const wide = water.room + DROP_SIDE * 2;
     canvas.width = Math.round(wide * scale);
     canvas.height = Math.round((DROP_BOTTOM - DROP_TOP) * scale);
     canvas.style.width = `${wide}px`;
@@ -267,6 +290,8 @@
 
   function draw(): void {
     if (!water || !canvas || !stack) return;
+    // 다른 배율의 모니터로 옮겨 갔으면 그림판을 그 배율로 다시 만든다. 안 그러면 물이 흐릿하게 그려진다.
+    if ((window.devicePixelRatio || 1) !== water.dpr) size(water.width);
     const { fluid, outliner, pen, room, fill, line, shade } = water;
     const scale = canvas.height / (DROP_BOTTOM - DROP_TOP);
     const path = new Path2D();
@@ -310,7 +335,10 @@
       return;
     }
     const rect = target.getBoundingClientRect();
-    frameBox = { left: rect.left, width: rect.width, bottom: Math.max(0, window.innerHeight - rect.bottom) };
+    const next = { left: rect.left, width: rect.width, bottom: Math.max(0, window.innerHeight - rect.bottom) };
+    // 자리가 그대로면 바꾸지 않는다. 바꿀 때마다 새 객체가 되어 화면이 쓸데없이 다시 그려진다.
+    if (frameBox && frameBox.left === next.left && frameBox.width === next.width && frameBox.bottom === next.bottom) return;
+    frameBox = next;
   }
 
   function onResize(): void {
@@ -319,6 +347,8 @@
 
   onDestroy(() => {
     clearTimeout(timer);
+    for (const cleaner of swapTimers) clearTimeout(cleaner);
+    swapTimers.clear();
     stop();
   });
 </script>
