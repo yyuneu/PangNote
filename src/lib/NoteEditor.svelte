@@ -2096,6 +2096,8 @@
   .body :global(.pn-copychip-name) {
     min-width: 0;
     overflow: hidden;
+    /* 복사되는 값과 같게 탭과 연속된 공백을 그대로 보인다. */
+    white-space: pre;
     /* 줄 높이가 글자 크기와 같으면 g, y의 아래가 잘린다. */
     line-height: 1.4;
     text-overflow: ellipsis;

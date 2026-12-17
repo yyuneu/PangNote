@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { BlockMeta } from "./blockMeta";
+import { ChipToCode } from "./chipToCode";
 import { CopyChip, type CopyChipOptions } from "./copyChip";
 import { FindInNote } from "./findInNote";
 import { FileLink, type FileLinkOptions } from "./fileLink";
@@ -263,6 +264,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
+      ChipToCode,
       WebLink.configure(config.webLink ?? {}),
       FindInNote,
     ],

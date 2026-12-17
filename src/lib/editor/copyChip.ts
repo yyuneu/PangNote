@@ -25,9 +25,10 @@ declare module "@tiptap/core" {
 /** 클릭 복사로 바꿀 수 없는 이유다. `empty`는 고른 글자가 없음, `line`은 한 줄의 글자가 아님, `long`은 너무 김이다. */
 export type CopyChipIssue = "empty" | "line" | "long";
 
-/** 여러 줄과 연속된 공백을 한 칸으로 바꾼다. 붙여넣은 HTML의 값도 이 규칙으로 정리한다. */
+/** 줄바꿈과 제어 문자만 공백으로 바꾼다. 복사할 값이므로 탭과 연속된 공백은 그대로 둔다. 붙여넣은 HTML의 값도 이 규칙으로 정리한다. */
 function oneLine(text: string): string {
-  return [...text.replace(/\s+/g, " ").trim()].slice(0, COPY_TEXT_LIMIT).join("");
+  // eslint-disable-next-line no-control-regex
+  return [...text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()].slice(0, COPY_TEXT_LIMIT).join("");
 }
 
 /** 커서가 놓인 낱말의 범위다. 공백이 아닌 글자가 이어진 만큼이며, 낱말을 감싼 괄호와 문장 부호는 뺀다. */
