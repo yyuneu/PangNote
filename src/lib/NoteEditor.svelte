@@ -1461,6 +1461,22 @@
     </button>
   {/snippet}
 
+  <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 링크 추가 창이 열린다. 종류는 창의 탭에서 고른다. -->
+  {#snippet linkButton()}
+    <button
+      type="button"
+      class="pn-icon-button"
+      data-help="file-link"
+      aria-label="파일/폴더 링크"
+      title="파일/폴더 링크"
+      aria-haspopup="dialog"
+      disabled={!editable}
+      onclick={() => startLink("file")}
+    >
+      <FolderIcon size={ICON_SIZE} />
+    </button>
+  {/snippet}
+
   <footer class="toolbar" inert={toolbarTucked}>
     <div class="group">
       <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
@@ -1535,24 +1551,12 @@
     </div>
 
     <div class="group links">
-      <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 링크 추가 창이 열린다. 종류는 창의 탭에서 고른다. -->
-      <button
-        type="button"
-        class="pn-icon-button"
-        data-help="file-link"
-        aria-label="파일/폴더 링크"
-        title="파일/폴더 링크"
-        aria-haspopup="dialog"
-        disabled={!editable}
-        onclick={() => startLink("file")}
-      >
-        <FolderIcon size={ICON_SIZE} />
-      </button>
+      {@render linkButton()}
     </div>
 
     <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
     <div class="group overflow">
-      <div class="overflow-pick pn-soft">
+      <div class="overflow-pick">
         <button
           type="button"
           class="pn-icon-button"
@@ -1567,18 +1571,16 @@
           <ChevronsRight size={ICON_SIZE} />
         </button>
         <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
-          <!-- 굵게처럼 이어서 누르는 단추라서 눌러도 메뉴를 닫지 않는다. -->
+          <!-- 도구 모음에서 숨긴 단추를 같은 모양으로 이어 놓는다. 굵게처럼 이어서 누르는 단추는 눌러도 메뉴를 닫지 않는다. -->
           <div class="overflow-tools">
             <div class="overflow-row format">{@render formatButtons()}{@render copyButton()}</div>
-            <div class="overflow-row">{@render listButtons()}</div>
+            <span class="overflow-divider between" aria-hidden="true"></span>
+            <div class="overflow-row">
+              {@render listButtons()}
+              <span class="overflow-divider" aria-hidden="true"></span>
+              {@render linkButton()}
+            </div>
           </div>
-          <div class="menu-separator"></div>
-          <!-- 날짜 선택기와 같은 모양이다. 아이콘은 옅은 강조색 칸에 담고 단축키는 알약으로 보인다. -->
-          <button type="button" class="menu-item link-item" role="menuitem" onclick={() => startLink("file")}>
-            <span class="link-icon"><FolderIcon size={16} strokeWidth={2.1} /></span>
-            <span class="link-label">파일/폴더 링크…</span>
-            <kbd class="link-key">Ctrl+O</kbd>
-          </button>
         </PopoverMenu>
       </div>
     </div>
@@ -1819,19 +1821,19 @@
     margin: 0 6px 0 -9px;
   }
 
-  /* 좁은 창에서 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
+  /* 메뉴는 단추의 폭만큼만 차지하고 숨은 도구 단추 바로 위에 열린다. */
+  .overflow-pick {
+    position: relative;
+  }
+
   .overflow-pick :global(.menu) {
-    right: auto;
-    left: 8px;
     box-sizing: border-box;
-    min-width: min(264px, calc(100% - 16px));
-    max-width: calc(100% - 16px);
+    width: max-content;
+    min-width: 0;
   }
 
   .overflow-tools {
     display: flex;
-    flex-wrap: wrap;
-    gap: 2px 10px;
   }
 
   .overflow-row {
@@ -1839,59 +1841,19 @@
     gap: 2px;
   }
 
+  /* 도구 모음의 묶음 사이와 같은 구분선이다. */
+  .overflow-divider {
+    align-self: center;
+    width: 1px;
+    height: 18px;
+    margin: 0 5px;
+    background: var(--pn-border);
+  }
+
   /* 서식 단추는 도구 모음에서 숨겼을 때만 메뉴에 나온다. */
-  .overflow-row.format {
+  .overflow-row.format,
+  .overflow-divider.between {
     display: none;
-  }
-
-  .note .link-item {
-    gap: 11px;
-    height: 40px;
-    padding: 0 8px 0 6px;
-    border-radius: 12px;
-    color: var(--pn-soft-ink, var(--pn-text));
-    font-weight: 600;
-  }
-
-  .link-icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
-    background: var(--pn-soft-tint, var(--pn-accent-soft));
-    color: var(--pn-accent-strong);
-    transition:
-      background-color 200ms var(--pn-ease-soft),
-      scale 300ms var(--pn-ease-spring);
-  }
-
-  /* 올린 항목은 바탕이 옅은 강조색이 되므로 아이콘 칸은 카드 색으로 바꿔 구별한다. */
-  .link-item:hover .link-icon {
-    background: var(--pn-soft-card, var(--pn-surface));
-    scale: 1.06;
-  }
-
-  .link-label {
-    flex: 1;
-  }
-
-  .link-key {
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--pn-soft-tint, var(--pn-accent-soft));
-    color: var(--pn-accent-text);
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 20px;
-    white-space: nowrap;
-    transition: background-color 200ms var(--pn-ease-soft);
-  }
-
-  .link-item:hover .link-key {
-    background: var(--pn-soft-card, var(--pn-surface));
   }
 
   /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */
@@ -2434,6 +2396,33 @@
 
     .overflow-row.format {
       display: flex;
+    }
+
+    .overflow-divider.between {
+      display: block;
+    }
+
+    /* 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
+    .overflow-pick {
+      position: static;
+    }
+
+    .overflow-pick :global(.menu) {
+      right: auto;
+      left: 8px;
+      max-width: calc(100% - 16px);
+    }
+  }
+
+  /* 숨은 도구가 한 줄에 다 들어가지 않으면 두 줄로 나눈다. */
+  @container toolbar (max-width: 320px) {
+    .overflow-tools {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .overflow-divider.between {
+      display: none;
     }
   }
 
