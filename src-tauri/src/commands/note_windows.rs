@@ -150,19 +150,21 @@ pub fn open_note_window_for(
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
     let url = WebviewUrl::App(format!("index.html?note={note_id}").into());
-    let window = WebviewWindowBuilder::new(app, label, url)
-        .title("pangnote")
-        .inner_size(NOTE_WINDOW_SIZE.0, NOTE_WINDOW_SIZE.1)
-        .min_inner_size(NOTE_WINDOW_MIN_SIZE.0, NOTE_WINDOW_MIN_SIZE.1)
-        .decorations(false)
-        // 메모 창을 작업 표시줄에 표시할지는 설정이 정한다. 기본은 메모 관리 창과 구분해 표시하는 것이다.
-        .skip_taskbar(!policy.note)
-        .always_on_top(state.is_some_and(|state| state.pinned))
-        .visible(false)
-        .background_color(note_background(color))
-        .browser_accelerator_keys(BROWSER_KEYS)
-        .additional_browser_args(&browser_args())
-        .build()?;
+    let window = super::build_webview_window(app, &label, || {
+        WebviewWindowBuilder::new(app, &label, url.clone())
+            .title("pangnote")
+            .inner_size(NOTE_WINDOW_SIZE.0, NOTE_WINDOW_SIZE.1)
+            .min_inner_size(NOTE_WINDOW_MIN_SIZE.0, NOTE_WINDOW_MIN_SIZE.1)
+            .decorations(false)
+            // 메모 창을 작업 표시줄에 표시할지는 설정이 정한다. 기본은 메모 관리 창과 구분해 표시하는 것이다.
+            .skip_taskbar(!policy.note)
+            .always_on_top(state.is_some_and(|state| state.pinned))
+            .visible(false)
+            .background_color(note_background(color))
+            .browser_accelerator_keys(BROWSER_KEYS)
+            .additional_browser_args(&browser_args())
+            .build()
+    })?;
     // 창이 보이기 전에 작업 표시줄에서 묶이는 방식을 정한다.
     taskbar::assign(&window, policy, taskbar::NOTE_KIND, note_id);
     let _ = app.emit(NOTE_WINDOW_OPENED, note_id);
