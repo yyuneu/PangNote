@@ -780,7 +780,8 @@
 
   /** 고른 글자나 커서가 놓인 낱말을 클릭 복사로 바꾸거나 글자로 되돌린다. */
   function toggleCopy(): void {
-    if (!editor) return;
+    // 한글 조합이 진행 중이면 건드리지 않는다. 키보드 경로(CopyChipKeys)와 같은 규칙이다.
+    if (!editor || editor.view.composing) return;
     const issue = toggleCopyChip(editor);
     if (issue === "empty") showNotice("복사할 글자에 커서를 두거나 글자를 골라 주세요.");
     else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
@@ -915,12 +916,15 @@
     // 포커스가 드나들 때의 transaction은 문서도 선택 영역도 바꾸지 않으므로 건너뛴다. 포커스를 가진
     // 편집기가 화면에서 빠질 때 브라우저가 그 도중에 blur를 보내는데, 그때 상태를 바꾸면 Svelte가
     // 오류(state_unsafe_mutation)를 낸다.
-    created.on("transaction", ({ transaction }) => {
+    created.on("transaction", ({ transaction, appendedTransactions }) => {
       const found = findState(created.state);
       if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
         findInfo = { index: found.index, total: found.matches.length };
       }
-      if (transaction.docChanged) for (const spot of dropping) spot.pos = transaction.mapping.map(spot.pos);
+      // 확장이 appendTransaction으로 덧붙인 변경도 자리를 민다. 둘 다 차례대로 반영한다.
+      for (const changed of [transaction, ...appendedTransactions]) {
+        if (changed.docChanged) for (const spot of dropping) spot.pos = changed.mapping.map(spot.pos);
+      }
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });
