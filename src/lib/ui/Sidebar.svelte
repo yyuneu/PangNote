@@ -227,7 +227,7 @@
             <!-- 개수가 바뀌면 배지가 커지며 다시 나타난다. -->
             <span class="count-slot" in:popIn={{ y: 0, scale: 0.5 }} out:popOut={{ y: 0, scale: 0.6 }}>
               {#key count}
-                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}>{count}</span>
+                <span class="count" in:popIn={{ y: 0, scale: 0.7, duration: 320 }}><span class="pn-digits">{count}</span></span>
               {/key}
             </span>
           {/if}
@@ -470,10 +470,12 @@
   }
 
   .count {
-    display: inline-block;
+    display: inline-grid;
+    place-items: center;
     transition: background-color 200ms var(--pn-ease-soft);
     min-width: 22px;
-    padding: 1px 7px;
+    height: 19px;
+    padding: 0 7px;
     border-radius: 8px;
     background: var(--pn-app-badge);
     color: var(--pn-text);
