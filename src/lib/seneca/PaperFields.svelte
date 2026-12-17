@@ -428,7 +428,7 @@
     margin: 0;
     padding: 4px;
     border: 1px solid var(--pn-border);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-surface);
     list-style: none;
   }
@@ -441,7 +441,7 @@
     min-height: 40px;
     padding: 4px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: transparent;
     color: var(--pn-text);
     text-align: left;

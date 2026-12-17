@@ -482,7 +482,7 @@
     min-width: 22px;
     height: 19px;
     padding: 0 7px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-app-badge);
     color: var(--pn-text);
     font-size: 12.5px;

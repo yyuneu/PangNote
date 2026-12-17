@@ -700,7 +700,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-app-selected-list);
     opacity: 0;
     pointer-events: none;
@@ -838,7 +838,7 @@
     width: 100%;
     padding: 12px 12px 11px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: transparent;
     color: var(--pn-text);
     text-align: left;

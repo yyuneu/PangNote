@@ -133,7 +133,8 @@
                   bind:value={draft}
                   use:focusInput
                   onkeydown={(event) => {
-                    if (event.key === "Enter") commitRename(entry);
+                    // 한글 조합을 끝내는 Enter로는 이름을 확정하지 않는다.
+                    if (event.key === "Enter" && !event.isComposing) commitRename(entry);
                     else if (event.key === "Escape") {
                       event.preventDefault();
                       event.stopPropagation();

@@ -476,7 +476,7 @@
     height: 28px;
     padding: 0 12px;
     border: 1px solid var(--pn-border);
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-surface);
     color: var(--pn-text);
     font: inherit;

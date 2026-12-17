@@ -939,7 +939,7 @@
     min-width: 76px;
     height: 38px;
     padding: 0 18px;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
   }
 
   .foot .pn-button {
