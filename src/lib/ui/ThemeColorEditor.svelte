@@ -868,7 +868,7 @@
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-surface);
     color: var(--pn-text-subtle);
     font: inherit;
@@ -920,7 +920,7 @@
   /* 읽기 어려운 조합의 안내다. 글자색을 따르면 이 문구도 안 보이므로 테마와 관계없는 경고 색을 쓴다. */
   .message.warn {
     padding: 5px 9px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-warning-soft);
     color: var(--pn-warning);
   }

@@ -86,7 +86,7 @@
     flex: 0 1 auto;
     min-width: 0;
     height: 26px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     font-size: 13.5px;
     font-weight: 700;
     letter-spacing: -0.01em;

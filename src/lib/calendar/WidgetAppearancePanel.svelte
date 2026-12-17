@@ -266,7 +266,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-accent-soft);
     box-shadow: inset 0 0 0 1.5px var(--pn-accent-line);
     opacity: 0;
@@ -282,7 +282,7 @@
     min-width: 0;
     padding: 7px 2px 6px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: transparent;
     color: var(--pn-text-subtle);
     font: inherit;

@@ -765,7 +765,7 @@
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
-    border-radius: 20px;
+    border-radius: var(--pn-radius-lg);
     background: var(--pn-surface);
     box-shadow: var(--pn-shadow-sm);
   }

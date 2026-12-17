@@ -14,6 +14,7 @@
     compareYearMonth,
     dateAfterKey,
     DayClicks,
+    dayLabel,
     dayMarks,
     fullDayLabel,
     isWithinRange,
@@ -237,7 +238,7 @@
           data-date={cell.date}
           aria-pressed={cell.date === selected}
           aria-current={cell.date === today ? "date" : undefined}
-          aria-label={`${cell.date}${cell.date === today ? " 오늘" : ""}${dots ? ` 항목 ${dots.length}개` : ""}`}
+          aria-label={`${dayLabel(cell.date)}${cell.date === today ? " 오늘" : ""}${dots ? ` 항목 ${dots.length}개` : ""}`}
           tabindex={cell.date === focused ? 0 : -1}
           onfocus={() => (focused = cell.date)}
           onclick={(event) => onDayClick(event, cell.date)}

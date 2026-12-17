@@ -1113,7 +1113,7 @@
     gap: 6px;
     margin: 0 8px 8px;
     padding: 4px 4px 4px 5px;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-app-pane);
   }
 
@@ -1129,7 +1129,7 @@
     height: 30px;
     padding: 0 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     outline: 0;
     background: transparent;
     color: var(--pn-text);
@@ -1158,7 +1158,7 @@
     align-items: flex-start;
     gap: 6px;
     padding: 4px 0;
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     transition: background-color 180ms var(--pn-ease-soft);
   }
 

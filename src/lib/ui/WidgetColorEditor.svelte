@@ -151,9 +151,12 @@
 
   /** 입력을 마치면 세 자리 표기도 받는다. 올바르지 않은 값은 쓰던 색으로 되돌린다. */
   function onHexCommit(field: Field): void {
-    const hex = typedHex(texts[field]);
+    const raw = texts[field].trim();
+    const hex = typedHex(raw);
     if (hex) setColor(field, hex);
     texts[field] = hex ?? colors?.[field] ?? "";
+    // 말없이 되돌리기만 하면 화면 읽기 프로그램이 실패를 모른다. 테마 편집기와 같은 문구로 알린다.
+    error = raw !== "" && hex === null ? "#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce" : null;
   }
 
   function invalid(field: Field): boolean {
@@ -598,7 +601,7 @@
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: var(--pn-surface);
     color: var(--pn-text-subtle);
     font: inherit;

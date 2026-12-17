@@ -2030,7 +2030,7 @@
     height: 22px;
     margin: 0 2px;
     padding: 0 8px 0 7px;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: color-mix(in srgb, var(--pn-surface) 55%, transparent);
     box-shadow: inset 0 0 0 1px var(--pn-accent-line);
     color: var(--pn-accent-text);
@@ -2106,7 +2106,7 @@
    * 사라지고, 글자는 본문의 크기로 돌아온다. 만들 때와 같은 시간과 곡선이다. 끝나면 장식을 치운다(chipLeave.ts).
    */
   .body :global(.pn-chip-restored) {
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     animation: pn-chip-restored 380ms var(--pn-ease-soft);
   }
 

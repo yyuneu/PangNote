@@ -354,7 +354,7 @@
     min-height: 92px;
     padding: 10px;
     border: 1px solid var(--pn-border);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-accent-soft);
   }
 
@@ -407,7 +407,7 @@
     min-width: 0;
     padding: 10px 12px;
     border: 1px solid var(--pn-border);
-    border-radius: 12px;
+    border-radius: var(--pn-radius-md);
     background: var(--pn-surface);
   }
 
@@ -504,7 +504,7 @@
     margin: 0 -6px;
     padding: 2px 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--pn-radius-sm);
     background: transparent;
     color: var(--pn-text);
     font: inherit;
