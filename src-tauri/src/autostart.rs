@@ -70,6 +70,10 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     if !managed {
         return Ok(());
     }
+    // 스토어판이 레지스트리에 쓴 값은 Windows가 읽지 못한다. 패키지의 자동 시작 항목을 쓴다.
+    if crate::package::is_packaged() {
+        return crate::package::set_startup(enabled);
+    }
     let result = if enabled {
         register(name)
     } else {

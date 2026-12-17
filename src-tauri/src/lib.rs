@@ -114,6 +114,9 @@ macro_rules! app_commands {
 }
 
 pub fn run() {
+    if package::relaunch_for_startup() {
+        return;
+    }
     // PC를 켤 때 Windows가 실행한 경우다. 바탕화면에 띄워 둔 메모 창만 다시 연다.
     let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
     // 시작 메뉴의 위젯·새 메모 바로가기나 작업 표시줄에 고정한 단추로 실행한 경우다. 메모 관리 창 대신 그 창을 연다.
@@ -133,7 +136,7 @@ pub fn run() {
         }))
         .setup(move |app| {
             // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
-            taskbar::set_process_app_id(&app.config().identifier);
+            taskbar::set_process_app_id(&package::main_app_id(&app.config().identifier));
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
             let mut backup = None;
             let opened = data_dir(app).and_then(|dir| {

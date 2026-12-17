@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::autostart;
+use crate::package;
 use crate::shortcut;
 use crate::storage::{Storage, StorageError};
 use crate::taskbar::{self, TaskbarPolicy};
@@ -252,7 +253,13 @@ pub async fn set_app_shortcut_icon(
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| StorageError::Other("데이터 폴더를 찾지 못했어요.".into()))?;
-    let exe = std::env::current_exe().map_err(|error| StorageError::Other(error.to_string()))?;
+    // 두 판의 아이콘 폴더를 나눈다. 한 판이 다른 판의 바로가기가 쓰는 파일을 지우지 않게 한다.
+    let data_dir = if package::is_packaged() {
+        data_dir.join("store")
+    } else {
+        data_dir
+    };
+    let exe = package::launch_exe().map_err(|error| StorageError::Other(error.to_string()))?;
     tauri::async_runtime::spawn_blocking(move || {
         shortcut::apply(&data_dir, &exe, &targets, &shortcut::link_dirs())
     })
@@ -266,7 +273,7 @@ pub async fn set_app_shortcut_icon(
 #[tauri::command]
 pub async fn note_pinned(id: String) -> bool {
     tauri::async_runtime::spawn_blocking(move || {
-        let (Some(dir), Ok(exe)) = (shortcut::pinned_dir(), std::env::current_exe()) else {
+        let (Some(dir), Ok(exe)) = (shortcut::pinned_dir(), package::launch_exe()) else {
             return false;
         };
         shortcut::has_link(&dir, &exe, &format!("{}{id}", taskbar::NOTE_ARG_PREFIX))
