@@ -133,13 +133,18 @@ pub fn run() {
             // 위젯 바로가기로 실행해도 메인 창이 위젯 묶음에 들어가지 않게 창을 만들기 전에 정한다.
             taskbar::set_process_app_id(&app.config().identifier);
             // DB를 열지 못하면 앱을 시작하지 않는다. 기존 파일은 건드리지 않는다.
+            let mut backup = None;
             let opened = data_dir(app).and_then(|dir| {
-                Storage::open(&dir.join(DB_FILE_NAME)).map_err(|error| error.into())
+                let path = dir.join(DB_FILE_NAME);
+                Storage::open(&path).map_err(|error| {
+                    backup = storage::latest_backup(&path);
+                    error.into()
+                })
             });
             let storage = match opened {
                 Ok(storage) => storage,
                 Err(error) => {
-                    show_startup_error(&error.to_string());
+                    show_startup_error(&startup_error_text(&error.to_string(), backup));
                     return Err(error);
                 }
             };
@@ -238,17 +243,32 @@ pub fn run() {
     });
 }
 
+/// 시작하지 못했을 때의 안내다. 오류 문구(`detail`)에는 메모 내용이 들어가지 않는다.
+///
+/// 앱이 열리지 않으면 설정에서 백업을 볼 수 없다. 정기 백업이 있으면 최근 백업의 시각과 폴더를 알려
+/// 메모를 모두 잃은 것으로 보고 앱이나 폴더를 지우지 않게 한다.
+fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>) -> String {
+    let backup = backup
+        .map(|(created, dir)| {
+            format!(
+                "가장 최근 백업은 {created}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{}\n\n",
+                dir.display()
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{backup}{detail}"
+    )
+}
+
 /// 메모 저장소를 열지 못해 시작하지 못했음을 알린다. 배포판은 콘솔이 없어 알리지 않으면 말없이 끝난다.
-/// 오류 문구에는 메모 내용이 들어가지 않는다.
 #[cfg(windows)]
-fn show_startup_error(detail: &str) {
+fn show_startup_error(text: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::HSTRING;
 
-    let text = HSTRING::from(format!(
-        "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
-         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{detail}"
-    ));
+    let text = HSTRING::from(text);
     // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
     unsafe {
         MessageBoxW(
@@ -261,7 +281,7 @@ fn show_startup_error(detail: &str) {
 }
 
 #[cfg(not(windows))]
-fn show_startup_error(_detail: &str) {}
+fn show_startup_error(_text: &str) {}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
@@ -314,5 +334,23 @@ fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::
             Err(format!("측정을 실행하려면 {}을 지정해야 한다", bench::DATA_DIR_ENV).into())
         }
         None => Ok(app.path().app_local_data_dir()?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 시작하지_못하면_최근_백업의_시각과_폴더를_알린다() {
+        let dir = std::path::PathBuf::from(r"C:\앱\backups");
+        let text = startup_error_text("오류", Some(("2026년 12월 16일 21:30".into(), dir)));
+        assert!(text.contains("2026년 12월 16일 21:30"));
+        assert!(text.contains(r"C:\앱\backups"));
+        assert!(text.contains("앱을 지우지 말고"));
+        assert!(text.ends_with("오류"));
+
+        // 백업이 없으면 백업을 말하지 않는다.
+        assert!(!startup_error_text("오류", None).contains("백업"));
     }
 }

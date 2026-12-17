@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-pub use backup::{BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS};
+pub use backup::{
+    BACKUP_INTERVAL, BackupInfo, BackupKind, KEEP_BACKUPS, RestoreError, latest as latest_backup,
+};
 pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
@@ -208,11 +210,11 @@ impl Storage {
     }
 
     /// 백업으로 되돌린다. 지금 내용은 복원 직전 백업으로 남긴다.
-    pub async fn restore_backup(&self, file_name: String) -> Result<(), StorageError> {
+    pub async fn restore_backup(&self, file_name: String) -> Result<(), RestoreError> {
         let dir = self.backup_dir.clone();
         self.writer
-            .write(move |conn| backup::restore(conn, &dir, &file_name))
-            .await
+            .write(move |conn| Ok(backup::restore(conn, &dir, &file_name)))
+            .await?
     }
 
     pub fn count_notes(&self) -> Result<NoteCounts, StorageError> {

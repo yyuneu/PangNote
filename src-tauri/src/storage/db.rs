@@ -111,7 +111,7 @@ pub fn open_read_connection(path: &Path) -> Result<Connection, StorageError> {
 }
 
 /// DB에 적용된 구조의 버전이다. 마이그레이션을 한 번도 적용하지 않은 DB는 0이다.
-fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
+pub(super) fn schema_version(conn: &Connection) -> Result<i64, StorageError> {
     let has_table: bool = conn.query_row(
         "SELECT EXISTS (
             SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'

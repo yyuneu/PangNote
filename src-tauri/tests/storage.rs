@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pangnote_lib::storage::{
     BackupKind, KEEP_BACKUPS, ListFilter, NoteView, SaveNote, Storage, StorageError,
-    WindowGeometry, db,
+    WindowGeometry, db, latest_backup,
 };
 use tauri::async_runtime::block_on;
 use tempfile::TempDir;
@@ -1345,6 +1345,106 @@ fn 백업할_때_남은_임시_파일만_지운다() {
     assert!(!leftover.exists());
     assert!(other.exists());
     storage.shutdown();
+}
+
+#[test]
+fn 되돌릴_때_백업_옆에_생긴_파일을_지우고_내용이_있는_wal은_남긴다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    // 이전 버전의 앱이 남긴 파일과, 다른 도구로 백업을 고쳐 내용이 남은 파일이다
+    let old = "pangnote-20200101-000000-000.db";
+    let edited = "pangnote-20200102-000000-000.db";
+    std::fs::write(dir.join(format!("{old}-wal")), b"").unwrap();
+    std::fs::write(dir.join(format!("{old}-shm")), b"x").unwrap();
+    std::fs::write(dir.join(format!("{edited}-wal")), b"x").unwrap();
+    std::fs::write(dir.join(format!("{edited}-shm")), b"x").unwrap();
+
+    block_on(storage.restore_backup(made.clone())).unwrap();
+    for name in [made.as_str(), old] {
+        assert!(!dir.join(format!("{name}-wal")).exists(), "{name}");
+        assert!(!dir.join(format!("{name}-shm")).exists(), "{name}");
+    }
+    assert!(dir.join(&made).is_file());
+    assert!(dir.join(format!("{edited}-wal")).exists());
+    assert!(dir.join(format!("{edited}-shm")).exists());
+    storage.shutdown();
+}
+
+#[test]
+fn 구조가_없는_백업으로는_되돌리지_않고_지금_내용을_지킨다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    save_text(&storage, &note.id, 0, "지금", "지금 내용");
+    // 복사가 끊겨 0바이트로 남은 백업이다
+    let empty = "pangnote-20261201-000000-000.db";
+    std::fs::create_dir_all(storage.backup_dir()).unwrap();
+    std::fs::write(storage.backup_dir().join(empty), b"").unwrap();
+
+    let failure = block_on(storage.restore_backup(empty.into())).unwrap_err();
+    assert!(failure.error.to_string().contains("손상"));
+    assert!(!failure.overwritten);
+    assert_eq!(storage.get_note(&note.id).unwrap().title, "지금");
+    assert!(backup_names(&storage, BackupKind::BeforeRestore).is_empty());
+    storage.shutdown();
+}
+
+#[test]
+fn 되돌리기에_실패하면_덮어쓴_뒤인지_알린다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let missing = "pangnote-20261201-000000-000.db";
+    let failure = block_on(storage.restore_backup(missing.into())).unwrap_err();
+    assert!(!failure.overwritten);
+
+    // 마지막 구조 변경의 기록만 지운 백업이다. 무결성 검사는 통과하고 덮어쓴 뒤 구조를 올리다 실패한다
+    let made = block_on(storage.create_backup()).unwrap().file_name;
+    rusqlite::Connection::open(storage.backup_dir().join(&made))
+        .unwrap()
+        .execute(
+            "DELETE FROM schema_migrations
+             WHERE version = (SELECT MAX(version) FROM schema_migrations)",
+            [],
+        )
+        .unwrap();
+    let failure = block_on(storage.restore_backup(made)).unwrap_err();
+    assert!(failure.overwritten);
+    storage.shutdown();
+}
+
+#[test]
+fn 저장소를_열지_못해도_최근_정기_백업의_시각과_폴더를_찾는다() {
+    let (_dir, path) = temp_db();
+    assert_eq!(latest_backup(&path), None);
+    let storage = Storage::open(&path).unwrap();
+    let dir = storage.backup_dir().to_path_buf();
+    block_on(storage.create_backup()).unwrap();
+    storage.shutdown();
+    drop(storage);
+    // 더 늦게 만든 복원 직전 백업은 정기 백업이 아니다
+    let before_restore = format!("before-restore-{}.db", backup_stamp("+1 days"));
+    std::fs::write(dir.join(before_restore), b"x").unwrap();
+    std::fs::write(&path, b"broken").unwrap();
+    assert!(Storage::open(&path).is_err());
+
+    let local = |modifier: &str| -> String {
+        rusqlite::Connection::open_in_memory()
+            .unwrap()
+            .query_row(
+                "SELECT strftime('%Y년 %m월 %d일 %H:%M', 'now', ?1, 'localtime')",
+                [modifier],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let (created, found) = latest_backup(&path).unwrap();
+    assert_eq!(found, dir);
+    assert!(
+        [local("-1 minutes"), local("+0 minutes")].contains(&created),
+        "{created}"
+    );
 }
 
 #[test]

@@ -335,7 +335,8 @@ fn 더_새로운_앱이_만든_백업으로는_되돌리지_않는다() {
 
     let error =
         block_on(storage.restore_backup(made.file_name.clone())).expect_err("되돌리면 안 된다");
-    assert!(error.to_string().contains("더 새로운 버전"));
+    assert!(error.error.to_string().contains("더 새로운 버전"));
+    assert!(!error.overwritten);
     assert!(
         storage.get_note(&kept.id).is_ok(),
         "되돌리지 않았으면 지금 내용이 그대로다"
