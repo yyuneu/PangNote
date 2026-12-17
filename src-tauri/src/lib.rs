@@ -100,6 +100,7 @@ macro_rules! app_commands {
             commands::settings::set_taskbar_policy,
             commands::settings::set_taskbar_icon,
             commands::settings::set_app_shortcut_icon,
+            commands::settings::note_pinned,
             commands::calendar::list_calendar,
             commands::calendar::get_event,
             commands::calendar::create_event,
