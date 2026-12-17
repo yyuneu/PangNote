@@ -38,6 +38,24 @@ describe("planBoard", () => {
     expect(planBoard(size(700, 1000)).layout).toBe("stack");
   });
 
+  it("아래에 두면 칸이 납작해지는 창은 목록을 옆에 둔다", () => {
+    // 메인 창 1100×720의 캘린더 화면과 같은 크기다.
+    const board = { width: 867, height: 675, bodyWidth: 827, bodyHeight: 560, weekdays: 29, month: true };
+    const { width, height, layout } = cell(board);
+    expect(layout).toBe("side");
+    expect(height / width).toBeGreaterThan(0.9);
+  });
+
+  it("목록을 아래에 둔 월 보기의 칸은 납작하지 않다", () => {
+    for (let width = 640; width <= 2400; width += 40) {
+      for (let height = 460; height <= 1600; height += 40) {
+        const board = size(width, height);
+        const { width: w, height: h, layout } = cell(board);
+        if (layout === "stack") expect(h / w, `${width}×${height}`).toBeGreaterThanOrEqual(0.55 - 0.01);
+      }
+    }
+  });
+
   it("넓고 낮은 창은 목록을 넓혀 칸이 덜 납작하다", () => {
     const plan = planBoard(size(1500, 560));
     expect(plan.layout).toBe("side");

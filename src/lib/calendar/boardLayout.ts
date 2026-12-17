@@ -2,7 +2,8 @@
  * 캘린더 화면의 배치를 정한다. 월 보기의 칸이 창의 크기를 따라 세로로 길어지거나 납작해지지 않게 한다.
  *
  * 칸의 높이는 폭을 넘지 않는다. 날짜 목록을 옆에 두면 칸이 길어지는 창에서는 목록을 아래로 내리고, 남는 높이는 목록이
- * 받는다. 칸이 너무 납작해지는 넓은 창에서는 옆의 목록을 넓혀 칸의 폭을 줄인다.
+ * 받는다. 다만 내렸을 때 칸이 납작해지면 내리지 않는다. 옆에 둔 채 칸을 정사각형에 두고 아래를 조금 비우는 편이 낫다.
+ * 칸이 너무 납작해지는 넓은 창에서는 옆의 목록을 넓혀 칸의 폭을 줄인다.
  */
 
 export type BoardLayout = "side" | "stack" | "mini";
@@ -35,6 +36,9 @@ export const STACK_MIN_HEIGHT = 460;
 /** 칸 사이의 틈과 달력과 목록 사이의 틈이다. CSS와 같은 값이다. */
 export const GRID_GAP = 4;
 const SIDE_GAP = 14;
+/** 목록을 아래에 둘 때의 틈과, 달력과 목록이 높이를 나누는 비율이다. CSS의 flex 값과 같다. */
+const STACK_GAP = 10;
+const STACK_MONTH_SHARE = 1.35 / 2.35;
 const WEEKS = 6;
 /** 옆 목록의 폭이다. 가장 좁을 때도 더하기 줄의 "Todo 더하기"가 잘리지 않는다. 칸이 납작하면 넓은 쪽까지 넓힌다. */
 const PANEL_MIN = 256;
@@ -54,8 +58,10 @@ export function planBoard(size: BoardSize): BoardPlan {
   if (width >= SIDE_MIN_WIDTH) {
     let panel = Math.min(PANEL_MAX, Math.max(PANEL_MIN, bodyWidth * PANEL_SHARE));
     const cellWidth = cellOf(bodyWidth - SIDE_GAP - panel, 7);
-    // 옆에 두면 칸이 길어진다. 아래에 둘 수 있으면 아래에 둔다.
-    if (!(month && canStack && cellHeight > cellWidth * TALLEST)) {
+    // 옆에 두면 칸이 길어진다. 아래에 둘 수 있고 아래에서 칸이 납작하지 않으면 아래에 둔다.
+    const stackCell = cellOf((bodyHeight - STACK_GAP) * STACK_MONTH_SHARE - weekdays, WEEKS);
+    const stackFits = stackCell >= cellOf(bodyWidth, 7) * FLATTEST;
+    if (!(month && canStack && stackFits && cellHeight > cellWidth * TALLEST)) {
       if (month && cellHeight < cellWidth * FLATTEST) {
         const gridWidth = 7 * (cellHeight / FLATTEST) + GRID_GAP * 6;
         panel = Math.min(PANEL_WIDE, Math.max(panel, bodyWidth - SIDE_GAP - gridWidth));
