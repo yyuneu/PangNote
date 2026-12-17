@@ -2156,17 +2156,47 @@
     }
   }
 
-  /* 글자로 되돌리면 알약의 바탕이 옅어지며 글자만 남는다. */
+  /*
+   * 글자로 되돌리면 알약이 만들어질 때를 거꾸로 움직인다. 테와 바탕은 글자 쪽으로 좁혀지며 옅어지고, 아이콘은 작아지며
+   * 사라지고, 글자는 본문의 크기로 돌아온다. 만들 때와 같은 시간과 곡선이다. 끝나면 장식을 치운다(chipLeave.ts).
+   */
   .body :global(.pn-chip-restored) {
     border-radius: 8px;
-    animation: pn-chip-restored 420ms var(--pn-ease-soft);
+    animation: pn-chip-restored 380ms var(--pn-ease-soft);
+  }
+
+  .body :global(.pn-chip-restored::before) {
+    display: inline-block;
+    width: 0;
+    height: 12px;
+    background: currentColor;
+    content: "";
+    mask: var(--pn-icon-copy) center / contain no-repeat;
+    opacity: 0;
+    vertical-align: -1px;
+    animation: pn-chip-restored-icon 380ms var(--pn-ease-soft);
   }
 
   @keyframes -global-pn-chip-restored {
     from {
-      background-color: var(--pn-accent-soft);
-      box-shadow: 0 0 0 3px var(--pn-accent-soft);
+      margin: 0 2px;
+      padding: 3px 8px 3px 7px;
+      background-color: color-mix(in srgb, var(--pn-surface) 55%, transparent);
+      box-shadow: inset 0 0 0 1px var(--pn-accent-line);
       color: var(--pn-accent-text);
+      font-size: 12.5px;
+    }
+  }
+
+  @keyframes -global-pn-chip-restored-icon {
+    from {
+      width: 12px;
+      margin-right: 5px;
+      opacity: 1;
+    }
+
+    to {
+      scale: 0.2;
     }
   }
 
