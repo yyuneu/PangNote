@@ -203,8 +203,10 @@ fn index_paragraph(node: &Map<String, Value>, attrs: &Value, index: &mut DocInde
     if checked == Some(true) {
         return;
     }
+    // 캘린더 색인(위의 tasks)과 같은 기준으로 실제로 있는 날짜만 받는다. 형식만 보면
+    // 2026-02-30처럼 없는 날짜가 '예정된 항목' 집계에만 들어가 캘린더와 어긋난다.
     if let Some(due) = due
-        && is_date(due)
+        && Date::parse(due).is_some()
         && index
             .next_due
             .as_deref()
@@ -237,15 +239,6 @@ fn paragraph_title(node: &Map<String, Value>) -> String {
 }
 
 /// `YYYY-MM-DD` 형식인지 확인한다. 이 형식의 문자열은 사전순 비교가 날짜순 비교와 같다.
-fn is_date(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 10
-        && bytes.iter().enumerate().all(|(i, b)| match i {
-            4 | 7 => *b == b'-',
-            _ => b.is_ascii_digit(),
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +361,8 @@ mod tests {
                 ("c", "", "2026-12-25", None),
             ]
         );
+        // 없는 날짜(2026-02-30)는 가장 이르지만 next_due로 고르지 않는다.
+        assert_eq!(index.next_due.as_deref(), Some("2026-12-01"));
     }
 
     #[test]
