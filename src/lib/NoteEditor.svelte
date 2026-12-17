@@ -2607,12 +2607,13 @@
     scale: 0.96;
   }
 
-  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
+  /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). 줄 끝의 긴 알약에서 판이 본문의 여백을
+     넘으면 가로 스크롤바가 생기므로 좌우는 여백 안의 길이로 둔다. */
   .body :global(.pn-due:active::after),
   .body :global(.pn-filelink:active .pn-filelink-name::after),
   .body :global(.pn-copychip:active .pn-copychip-name::after) {
     position: absolute;
-    inset: -12%;
+    inset: -12% -12px;
     content: "";
   }
 
