@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
+import { uiGlyphs } from "./scripts/uiGlyphs.mjs";
+
 // Tauri는 고정 포트의 개발 서버를 사용한다.
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), uiGlyphs()],
   clearScreen: false,
   server: {
     port: 1420,
