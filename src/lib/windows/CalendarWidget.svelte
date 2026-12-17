@@ -50,6 +50,7 @@
   import { setIconPolicy, setWidgetIconColors } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { dayLabel, monthGrid, shortDayLabel, yearMonthOf } from "../ui/calendar";
+  import { EASE_SOFT } from "../motion/ease";
   import { dragRegion } from "../ui/dragRegion";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
   import { revealWhenReady } from "./reveal";
@@ -77,7 +78,7 @@
   const SWITCH_OUT = 140;
   const SWITCH_IN = 300;
   /** app.css의 --pn-ease-soft와 같은 곡선이다. */
-  const SOFT_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+  const SOFT_EASING = EASE_SOFT;
 
   const appWindow = getCurrentWindow();
   // 창이 투명하므로 문서의 바탕을 칠하지 않는다. 바탕은 위젯이 불투명도와 함께 칠한다.

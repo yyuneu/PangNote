@@ -9,6 +9,7 @@
   import { formatDday, type DateString } from "../editor/dday";
   import type { CalendarItem } from "../ipc/calendar";
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { EASE_SOFT } from "../motion/ease";
   import { popIn } from "../motion/transitions";
   import {
     compareYearMonth,
@@ -153,7 +154,7 @@
         { opacity: 0, transform: `translateX(${direction * 16}px)` },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      { duration: 260, easing: EASE_SOFT },
     );
   }
 

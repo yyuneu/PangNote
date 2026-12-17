@@ -1,8 +1,9 @@
 import { prefersReducedMotion } from './prefersReducedMotion'
+import { EASE_SOFT } from './ease'
 
 /** 높이가 바뀌는 시간과 곡선이다. 펼침(expand)과 같은 느낌이 되도록 맞춘다. */
 const DURATION = 280
-const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const EASING = EASE_SOFT
 
 /**
  * 안의 내용이 늘거나 줄면 요소의 높이가 한 번에 바뀌지 않고 미끄러지듯 따라간다.

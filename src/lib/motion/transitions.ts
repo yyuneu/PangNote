@@ -5,6 +5,7 @@ import type { TransitionConfig } from 'svelte/transition'
 
 import { springScaleKeyframes } from './liquidMotion'
 import { prefersReducedMotion } from './prefersReducedMotion'
+import { EASE_SOFT, EASE_SPRING } from './ease'
 
 /**
  * 화면 요소의 등장과 퇴장이다. Svelte의 전환은 Web Animations API로 실행되므로
@@ -155,7 +156,7 @@ export function slideFrom(element: Element | null | undefined, dx: number, dy = 
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
   element.animate(
     [{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` }, { transform: 'none' }],
-    { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    { duration, easing: EASE_SOFT },
   )
 }
 
@@ -169,13 +170,13 @@ export function drawLine(element: Element | null | undefined, delay = 0): void {
     duration: 560,
     delay,
     fill: 'backwards',
-    easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+    easing: EASE_SPRING,
   })
   element.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: 240,
     delay,
     fill: 'backwards',
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    easing: EASE_SOFT,
   })
 }
 
@@ -205,7 +206,7 @@ export function eraseLine(host: HTMLElement, rect: LineBox, color: string): void
       { transform: `${place} scaleX(1)`, opacity: 1 },
       { transform: `${place} scaleX(0.08)`, opacity: 0 },
     ],
-    { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    { duration: 220, easing: EASE_SOFT, fill: 'forwards' },
   )
   const remove = () => ghost.remove()
   animation.finished.then(remove, remove)

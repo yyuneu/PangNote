@@ -2,6 +2,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+import { EASE_SOFT } from "../motion/ease";
 
 /** 링크가 줄어드는 시간이다. */
 const LEAVE_MILLISECONDS = 240;
@@ -24,7 +25,7 @@ function leavingChip(chip: HTMLElement, width: number, onEnd: () => void): HTMLE
   ghost.removeAttribute("role");
   ghost.setAttribute("aria-hidden", "true");
   const { marginLeft, marginRight, paddingLeft, paddingRight } = getComputedStyle(chip);
-  const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
+  const easing = EASE_SOFT;
   ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_MILLISECONDS * 0.6, easing, fill: "forwards" });
   const shrink = ghost.animate(
     [
