@@ -53,6 +53,7 @@
   import { EASE_SOFT } from "../motion/ease";
   import { dragRegion } from "../ui/dragRegion";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
   let {
@@ -541,6 +542,8 @@
       />
     </section>
   {/if}
+
+  <UpdateNotice away={modal || roomy || panelOpen || helpOpen} />
 </div>
 
 <!-- 둥근 모서리 밖의 투명한 자리까지 잡히도록 틀 밖에 둔다. -->

@@ -11,6 +11,7 @@ pub mod note_windows;
 pub mod notes;
 pub mod seneca;
 pub mod settings;
+pub mod update;
 pub mod widgets;
 pub mod windows;
 

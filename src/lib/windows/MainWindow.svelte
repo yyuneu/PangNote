@@ -54,6 +54,7 @@
   import { setIconPolicy, setNoteWindowsOpen } from "../theme/icons";
   import { currentTheme } from "../theme/store";
   import { queryColors, usableColors } from "../ui/colorFilter";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
   import FontMenuItem from "../ui/FontMenuItem.svelte";
@@ -1319,6 +1320,7 @@
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
 <WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<UpdateNotice away={helpOpen} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}
   <ConfirmDialog

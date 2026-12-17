@@ -20,12 +20,14 @@
     deletedNotes,
     describeError,
     getAutostart,
+    getSetting,
     getTaskbarPolicy,
     listBackups,
     purgeDeletedNotes,
     restoreBackup,
     restoreDeletedNotes,
     setAutostart,
+    setSetting,
     setTaskbarPolicy,
     type AppInfo,
     type BackupInfo,
@@ -33,6 +35,7 @@
     type FontFamily,
     type TaskbarPolicy,
   } from "../ipc/notes";
+  import { availableUpdate, checkUpdate, openUpdate, UPDATE_NOTIFY_KEY, updateLabel, type Update } from "../ipc/update";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
@@ -61,6 +64,11 @@
   let info = $state<AppInfo | null>(null);
   let autostart = $state<boolean | null>(null);
   let taskbar = $state<TaskbarPolicy | null>(null);
+  /** 새 버전을 확인하고 알릴지 여부다. */
+  let updateNotify = $state<boolean | null>(null);
+  /** 받을 수 있는 새 버전이다. */
+  let update = $state<Update | null>(null);
+  let checking = $state(false);
   let backups = $state<BackupInfo[] | null>(null);
   let working = $state(false);
   let message = $state<string | null>(null);
@@ -145,6 +153,37 @@
     } catch (cause) {
       autostart = before;
       report(cause);
+    }
+  }
+
+  async function toggleUpdateNotify(next: boolean): Promise<void> {
+    const before = updateNotify;
+    updateNotify = next;
+    error = null;
+    try {
+      await setSetting(UPDATE_NOTIFY_KEY, next ? "1" : "0");
+    } catch (cause) {
+      updateNotify = before;
+      report(cause);
+    }
+  }
+
+  /** 새 버전을 찾았으면 받는 곳을 열고, 아직 모르면 지금 확인한다. */
+  async function updateOrCheck(): Promise<void> {
+    if (checking) return;
+    checking = true;
+    error = null;
+    message = null;
+    try {
+      if (update) await openUpdate();
+      else {
+        update = await checkUpdate();
+        if (!update) message = "지금 쓰는 버전이 최신이에요.";
+      }
+    } catch (cause) {
+      report(cause);
+    } finally {
+      checking = false;
     }
   }
 
@@ -289,8 +328,17 @@
     dialog.focus();
     window.addEventListener("keydown", onKeydown, true);
     // 하나를 읽지 못해도 나머지는 보인다.
-    void Promise.allSettled([appInfo(), getAutostart(), listBackups(), getTaskbarPolicy()]).then((results) => {
-      const [nextInfo, nextAutostart, nextBackups, nextTaskbar] = results;
+    void Promise.allSettled([
+      appInfo(),
+      getAutostart(),
+      listBackups(),
+      getTaskbarPolicy(),
+      getSetting(UPDATE_NOTIFY_KEY),
+      availableUpdate(),
+    ]).then((results) => {
+      const [nextInfo, nextAutostart, nextBackups, nextTaskbar, nextNotify, nextUpdate] = results;
+      if (nextNotify.status === "fulfilled") updateNotify = nextNotify.value !== "0";
+      if (nextUpdate.status === "fulfilled") update = nextUpdate.value;
       if (nextInfo.status === "fulfilled") info = nextInfo.value;
       if (nextAutostart.status === "fulfilled") autostart = nextAutostart.value;
       if (nextBackups.status === "fulfilled") backups = nextBackups.value;
@@ -399,12 +447,24 @@
             </div>
             <div class="row" use:enter={{ index: 1 }}>
               <div class="label">
+                <strong>새 버전 알림</strong>
+                <span>하루에 한 번 새 버전이 있는지 확인하고 알려 드려요. 메모 내용은 보내지 않아요.</span>
+              </div>
+              <Toggle
+                checked={updateNotify ?? false}
+                disabled={updateNotify === null}
+                label="새 버전 알림"
+                onchange={(next) => void toggleUpdateNotify(next)}
+              />
+            </div>
+            <div class="row" use:enter={{ index: 2 }}>
+              <div class="label">
                 <strong>자동 저장</strong>
                 <span>입력하는 내용을 바로 저장해요. 끌 수 없어요.</span>
               </div>
               <span class="always">항상 켜짐</span>
             </div>
-            <div class="row" use:enter={{ index: 2 }}>
+            <div class="row" use:enter={{ index: 3 }}>
               <div class="label">
                 <strong>기본 글꼴</strong>
                 <span>메모 본문에 쓰는 글꼴이에요. 이 PC에 설치된 글꼴에서 골라요. 메모마다 다른 글꼴은 메모의 더보기 메뉴에서 골라요.</span>
@@ -532,17 +592,26 @@
               <strong>pangnote</strong>
               <span class="muted">버전 {info?.version ?? ""}</span>
             </div>
-            <p class="text" use:enter={{ index: 1 }}>
-              모든 메모는 이 PC에만 저장돼요. 인터넷에 연결하지 않고, 어디로도 보내지 않아요.
+            <div class="row" use:enter={{ index: 1 }}>
+              <div class="label">
+                <strong>업데이트</strong>
+                <span>{update ? `${updateLabel(update)}. 메모와 설정은 그대로 이어져요.` : "새 버전이 있는지 확인해요."}</span>
+              </div>
+              <button type="button" class="pn-button" disabled={checking} onclick={() => void updateOrCheck()}>
+                {update ? "업데이트" : checking ? "확인하는 중" : "확인하기"}
+              </button>
+            </div>
+            <p class="text" use:enter={{ index: 2 }}>
+              모든 메모는 이 PC에만 저장되고 어디로도 보내지 않아요. 인터넷은 새 버전이 있는지 확인할 때만 써요.
             </p>
-            <div class="block" use:enter={{ index: 2 }}>
+            <div class="block" use:enter={{ index: 3 }}>
               <strong class="block-title">백업 위치</strong>
               <div class="path">
                 <Folder size={16} />
                 <span>{info?.backupDir ?? ""}</span>
               </div>
             </div>
-            <div class="row license-row" use:enter={{ index: 3 }}>
+            <div class="row license-row" use:enter={{ index: 4 }}>
               <div class="label">
                 <strong>라이선스</strong>
                 <span>pangnote는 MIT 라이선스의 무료 오픈소스예요. 함께 쓰는 오픈소스의 라이선스도 볼 수 있어요.</span>

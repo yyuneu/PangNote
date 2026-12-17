@@ -44,6 +44,7 @@
   import PopoverMenu from "../ui/PopoverMenu.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
   import type { NoteLabel } from "../ui/noteLabel";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { ROLL_MILLISECONDS, rolledWidth } from "../ui/rollUp";
 
   let {
@@ -395,6 +396,7 @@
     rolled={editorSize && { ...editorSize, hidden: rolled !== null }}
     {strip}
   />
+  <UpdateNotice away={rolled !== null || helpOpen} />
 </div>
 
 <!-- 변은 창의 테두리가 잡아 준다. 대각선으로 끌 수 있게 모서리에만 손잡이를 둔다. -->
@@ -533,6 +535,11 @@
 {/snippet}
 
 <style>
+  /* 메모 안의 물방울과 같은 높이에서 솟아 도구 모음을 가리지 않게 한다. */
+  .sticky {
+    --drop-bottom: 71px;
+  }
+
   /* 메모 창이 열리면 내용이 부드럽게 떠오른다. 머리띠는 위에서 내려온다. */
   .sticky {
     animation: rise-soft 0.5s var(--pn-ease-soft) backwards;

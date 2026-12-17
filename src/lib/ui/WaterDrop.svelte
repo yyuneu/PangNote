@@ -14,7 +14,7 @@
     id: string | number;
     text: string;
     /** 글자 앞의 아이콘이다. 기본은 체크다. */
-    icon?: "check" | "info" | "warn" | "none";
+    icon?: "check" | "info" | "warn" | "new" | "none";
     actions?: DropAction[];
     /** 보이는 시간이다. 단위는 밀리초다. `null`이면 숨길 때까지 떠 있다. 마우스를 올리거나 포커스가 있는 동안에는 세지 않는다. */
     duration?: number | null;
@@ -26,6 +26,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import Info from "@lucide/svelte/icons/info";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import X from "@lucide/svelte/icons/x";
@@ -50,16 +51,22 @@
     type Outliner,
   } from "../motion/fluidDrop";
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
+  import { enterDrop, leaveDrop } from "./dropTurn.svelte";
 
   let {
     place = "inside",
     anchor = null,
+    yields = false,
   }: {
     /** `inside`는 가장 가까운 위치 지정 부모의 아래에서, `window`는 창의 아래에서 솟는다. */
     place?: "inside" | "window";
     /** `window`일 때 이 요소의 아래 가운데에서 솟는다. 없으면 창의 가운데다. */
     anchor?: (() => HTMLElement | null) | null;
+    /** 다른 물방울에 자리를 내주는 알림인지다. 이 값이 없으면 떠 있는 동안 자리를 쓰고 있다고 표시한다. */
+    yields?: boolean;
   } = $props();
+
+  const turn = Symbol("drop");
 
   /** 화면에 있는 문구들이다. 바뀌면 앞의 문구는 옅어지며 빠지고 새 문구가 같은 자리에 나타난다. */
   let items = $state<{ key: number; note: DropNote; leaving: boolean }[]>([]);
@@ -116,6 +123,7 @@
   }
 
   async function reveal(note: DropNote): Promise<void> {
+    if (!yields) enterDrop(turn);
     const before = current;
     current = note;
     if (place === "window") measureFrame();
@@ -325,6 +333,8 @@
     cancelAnimationFrame(frame);
     frame = 0;
     water = null;
+    // 다 흘러내렸다. 새 알림을 띄우기 직전에 부른 것이면 자리를 그대로 둔다.
+    if (current === null) leaveDrop(turn);
   }
 
   /** 창 기준으로 놓일 자리를 잰다. 기준 요소가 있으면 그 아래 가운데다. */
@@ -349,6 +359,7 @@
     clearTimeout(timer);
     for (const cleaner of swapTimers) clearTimeout(cleaner);
     swapTimers.clear();
+    current = null;
     stop();
   });
 </script>
@@ -389,6 +400,8 @@
               <span class="icon"><Check size={14} strokeWidth={3} /></span>
             {:else if icon === "info"}
               <span class="icon"><Info size={14} strokeWidth={2.4} /></span>
+            {:else if icon === "new"}
+              <span class="icon new"><Sparkles size={14} strokeWidth={2.4} /></span>
             {:else if icon === "warn"}
               <span class="icon warn"><TriangleAlert size={14} strokeWidth={2.4} /></span>
             {/if}
@@ -516,6 +529,25 @@
     display: inline-flex;
     flex: none;
     color: var(--pn-accent);
+  }
+
+  /* 물이 다 퍼질 즈음 한 번 반짝인다. 계속 움직이지 않는다. */
+  .icon.new {
+    animation: drop-sparkle 900ms var(--pn-ease-spring) 620ms backwards;
+  }
+
+  @keyframes drop-sparkle {
+    from {
+      opacity: 0;
+      scale: 0.3;
+      rotate: -50deg;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .icon.new {
+      animation: none;
+    }
   }
 
   .icon.warn {

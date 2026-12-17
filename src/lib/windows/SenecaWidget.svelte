@@ -97,6 +97,7 @@
   import Segmented from "../ui/Segmented.svelte";
   import WaterDrop from "../ui/WaterDrop.svelte";
   import Toggle from "../ui/Toggle.svelte";
+  import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
 
   /** 창을 옮기거나 크기를 바꾼 뒤 위치를 저장하기까지 기다리는 시간이다. 메모 창과 같다. */
@@ -1093,6 +1094,7 @@
   {/if}
 
   <WaterDrop bind:this={drop} place="window" />
+  <UpdateNotice away={sheet !== null || confirm !== null || helpOpen} />
 
   {#if confirm}
     {@const pending = confirm}

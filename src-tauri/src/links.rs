@@ -423,6 +423,11 @@ pub fn open_web(url: &str) -> Result<(), String> {
     shell::open(url).map_err(|_| NO_BROWSER.into())
 }
 
+/// Microsoft Store 앱의 화면을 연다. 메모의 링크가 아니라 앱이 정한 주소에만 쓴다.
+pub fn open_store(url: &str) -> Result<(), String> {
+    shell::open(url).map_err(|_| "Microsoft Store를 열지 못했어요.".into())
+}
+
 /// 파일이나 폴더를 고르는 Windows 기본 선택 창을 띄운다. 고르지 않고 닫으면 `None`이다.
 /// `owner`는 선택 창이 앞에 놓일 창의 핸들이다. 선택 창을 닫을 때까지 돌아오지 않는다.
 pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String> {
