@@ -78,6 +78,22 @@ describe("웹 링크", () => {
     expect(updates).toBe(0);
   });
 
+  it("편집이 꺼져 있어도 브라우저가 주소로 이동하지 않게 막는다", () => {
+    const link = setup();
+    const press = (target: Element): boolean => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    for (const editable of [true, false]) {
+      editor.setEditable(editable);
+      expect(press(link)).toBe(true);
+      expect(press(link.closest("p")!)).toBe(false);
+    }
+    expect(click(link)).toBe(true);
+    expect(opened).toEqual(["https://example.com/docs"]);
+  });
+
   it("링크 밖과 Shift를 누른 클릭은 열지 않는다", () => {
     const link = setup();
     expect(click(link.closest("p")!)).toBe(false);

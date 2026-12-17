@@ -76,6 +76,11 @@ export const WebLink = Extension.create<WebLinkOptions>({
               hover(null);
               return false;
             },
+            // 편집이 꺼진 본문에서는 브라우저가 링크의 주소로 화면을 옮긴다. 여는 일은 handleClick이 맡는다.
+            click(view, event) {
+              if (linkAt(view.dom, event.target)) event.preventDefault();
+              return false;
+            },
             // 가운데 단추로 누르면 WebView가 새 창을 열려고 한다.
             auxclick(view, event) {
               if (linkAt(view.dom, event.target)) event.preventDefault();

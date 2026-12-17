@@ -195,8 +195,8 @@
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
   let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number } | null = null;
-  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. */
-  let dropping: DropTarget | null = null;
+  /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
+  const dropping = new Set<DropTarget>();
   /** 한 번에 놓을 수 있는 항목의 수다. */
   const DROP_LIMIT = 100;
   /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
@@ -657,9 +657,9 @@
 
   async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
     const spot = { ...target };
-    dropping = spot;
+    dropping.add(spot);
     const dropped = await paths;
-    if (dropping === spot) dropping = null;
+    dropping.delete(spot);
     if (!editor || !editable) return;
     const links = (dropped ?? []).map(({ path, kind }) => ({
       path,
@@ -909,7 +909,7 @@
       if (found.index !== findInfo.index || found.matches.length !== findInfo.total) {
         findInfo = { index: found.index, total: found.matches.length };
       }
-      if (dropping && transaction.docChanged) dropping.pos = transaction.mapping.map(dropping.pos);
+      if (transaction.docChanged) for (const spot of dropping) spot.pos = transaction.mapping.map(spot.pos);
       if (transaction.getMeta("focus") || transaction.getMeta("blur")) return;
       refreshActive();
     });

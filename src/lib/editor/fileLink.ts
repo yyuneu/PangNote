@@ -106,7 +106,10 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: Set<string> }>(
     return {
       insertFileLink:
         (attrs) =>
-        ({ commands }) => {
+        ({ commands, tr }) => {
+          // 코드 블록처럼 링크를 받지 않는 글에 넣으면 그 글이 둘로 나뉜다.
+          const { $from } = tr.selection;
+          if ($from.parent.isTextblock && !$from.parent.canReplaceWith($from.index(), $from.index(), this.type)) return false;
           this.storage.inserted.clear();
           this.storage.inserted.add(attrs.path);
           return commands.insertContent([
