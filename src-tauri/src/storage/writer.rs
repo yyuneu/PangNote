@@ -68,7 +68,15 @@ impl Writer {
 fn run(mut conn: Connection, receiver: mpsc::Receiver<Request>) {
     for request in receiver {
         match request {
-            Request::Run(job) => job(&mut conn),
+            Request::Run(job) => {
+                // 작업 하나가 패닉해도 저장 스레드는 계속 돈다. 스레드가 끝나면 앱을 다시 켤 때까지 아무것도 저장하지 못한다.
+                // 그 작업의 호출자는 대답을 받지 못해 오류로 안다. 끝내지 못한 트랜잭션은 되돌린다.
+                let outcome =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut conn)));
+                if outcome.is_err() && !conn.is_autocommit() {
+                    let _ = conn.execute_batch("ROLLBACK");
+                }
+            }
             Request::Shutdown { reply } => {
                 checkpoint(&conn);
                 let _ = reply.send(());
@@ -82,4 +90,34 @@ fn run(mut conn: Connection, receiver: mpsc::Receiver<Request>) {
 
 fn checkpoint(conn: &Connection) {
     let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_job_does_not_stop_the_writer() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (v INTEGER)").unwrap();
+        let writer = Writer::spawn(conn).unwrap();
+
+        let broken =
+            tauri::async_runtime::block_on(writer.write(|conn| -> Result<(), StorageError> {
+                conn.execute_batch("BEGIN; INSERT INTO t VALUES (1)")?;
+                panic!("job failed");
+            }));
+        assert!(matches!(broken, Err(StorageError::WriterStopped)));
+
+        // 끝내지 못한 트랜잭션은 되돌려지고, 다음 작업은 평소처럼 저장된다.
+        let count = tauri::async_runtime::block_on(writer.write(|conn| {
+            let before: i64 = conn.query_row("SELECT count(*) FROM t", [], |row| row.get(0))?;
+            conn.execute("INSERT INTO t VALUES (2)", [])?;
+            let after: i64 = conn.query_row("SELECT count(*) FROM t", [], |row| row.get(0))?;
+            Ok((before, after))
+        }))
+        .unwrap();
+        assert_eq!(count, (0, 1));
+        writer.shutdown();
+    }
 }
