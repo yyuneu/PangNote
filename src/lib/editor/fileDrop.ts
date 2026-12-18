@@ -6,6 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { slideFrom } from "../motion/transitions";
 import { contentBottom, followers, SLIDE_LIMIT, SLIDE_MILLISECONDS } from "./createEditor";
 import type { FileLinkAttrs } from "./fileLink";
+import { imageRoom, startWidth } from "./imageStart";
 import { isBlankParagraph } from "./blockMeta";
 
 /** 끌어온 파일의 링크가 들어갈 자리다. */
@@ -24,6 +25,8 @@ export interface DroppedImage {
   id: string;
   width: number;
   height: number;
+  /** 보이는 폭이다. 넣을 때 정한다. */
+  w?: number | null;
 }
 
 /** 끌어와 넣는 것 하나다. 이미지이거나 파일·폴더 링크다. */
@@ -140,7 +143,7 @@ export function insertLinkLines(state: EditorState, target: DropTarget, links: D
   if (links.length === 0) return null;
   // 링크 뒤의 공백은 이어서 쓸 자리다(insertFileLink와 같다). 이미지 뒤에는 공백을 두지 않는다.
   const nodesOf = (item: DropItem) =>
-    isImage(item) ? [image.create({ ...item, w: null })] : [fileLink.create(item), state.schema.text(" ")];
+    isImage(item) ? [image.create({ w: null, ...item })] : [fileLink.create(item), state.schema.text(" ")];
   if (target.place === "text" && target.pos <= state.doc.content.size) {
     const $at = state.doc.resolve(target.pos);
     if ($at.parent.isTextblock && $at.parent.canReplaceWith($at.index(), $at.index(), fileLink)) {
@@ -174,7 +177,10 @@ export function insertLinkLines(state: EditorState, target: DropTarget, links: D
 /** 놓은 자리에 링크를 넣는다. 링크는 튀어나오고 아래 글은 이전 자리에서 미끄러져 내려간다. */
 export function dropLinks(editor: Editor, target: DropTarget, links: DropItem[]): boolean {
   const { view } = editor;
-  const tr = insertLinkLines(editor.state, target, links);
+  // 이미지는 마지막으로 정한 크기로 넣는다.
+  const room = imageRoom(view.dom);
+  const sized = links.map((link) => (isImage(link) ? { ...link, w: startWidth(room, link) } : link));
+  const tr = insertLinkLines(editor.state, target, sized);
   if (!tr) return false;
   const inserted = editor.storage.fileLink.inserted;
   const images = editor.storage.image.inserted;
