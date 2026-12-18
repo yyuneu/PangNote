@@ -26,6 +26,9 @@
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { looksLikeImage, startImageFile } from "./editor/image";
+  import { settleImages } from "./editor/imageStore";
+  import { probeImageFile, type ImageProbe } from "./ipc/images";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
@@ -194,12 +197,16 @@
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
   /** `time`은 본문을 넘긴 앞선 화면의 시각이고 `carry`는 1픽셀이 안 되어 다음으로 넘긴 거리다. 넘기지 않는 동안에는 0이다. */
-  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number; time: number; carry: number } | null =
+  let drag: { total: number; paths: Promise<DroppedEntry[] | null>; x: number; y: number; frame: number; time: number; carry: number } | null =
     null;
   /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
   const dropping = new Set<DropTarget>();
   /** 한 번에 놓을 수 있는 항목의 수다. */
   const DROP_LIMIT = 100;
+  /** 한 번에 이미지로 넣는 파일 수의 한도다. 나머지 이미지 파일은 링크로 넣는다. */
+  const IMAGE_DROP_LIMIT = 10;
+  /** 끌어온 경로다. 이미지 파일이면 넣었을 때의 식별자와 크기가 있다. 너무 커서 이미지로 넣지 못하면 `tooBig`이다. */
+  type DroppedEntry = DroppedPath & { image?: ImageProbe; tooBig?: boolean };
   /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
   const DROP_SCROLL_EDGE = 28;
   /** 본문을 넘기는 속도다. 초당 픽셀이다. 화면의 주사율과 관계없이 같다. */
@@ -268,6 +275,8 @@
    * `false`이면 저장하지 못한 변경이 남아 있다.
    */
   export async function flush(): Promise<boolean> {
+    // 넣은 이미지의 저장이 끝난 뒤에 문서를 저장한다. 문서만 남고 이미지가 없는 상태로 닫지 않는다.
+    await settleImages();
     return client ? client.flush() : true;
   }
 
@@ -681,7 +690,7 @@
       endDrag();
       hideWebTip();
       if (!editable) return;
-      const paths = inspectDroppedPaths(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
+      const paths = inspectDrop(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
       drag = { total: event.paths.length, paths, x, y, frame: 0, time: 0, carry: 0 };
     }
     if (!drag) return;
@@ -697,19 +706,43 @@
     if (drag.frame === 0) drag.frame = requestAnimationFrame(showDropLine);
   }
 
-  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
+  /** 끌어온 경로가 파일인지 폴더인지, 이미지 파일인지 확인한다. 이미지인지는 놓기 전에 미리 알아 둔다. */
+  async function inspectDrop(paths: string[]): Promise<DroppedEntry[]> {
+    const dropped = await inspectDroppedPaths(paths);
+    let budget = IMAGE_DROP_LIMIT;
+    return Promise.all(
+      dropped.map(async (entry): Promise<DroppedEntry> => {
+        if (entry.kind !== "file" || !looksLikeImage(entry.path) || budget <= 0) return entry;
+        budget -= 1;
+        try {
+          const image = await probeImageFile(entry.path);
+          return image ? { ...entry, image } : entry;
+        } catch {
+          return { ...entry, tooBig: true };
+        }
+      }),
+    );
+  }
+
+  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedEntry[] | null>): Promise<void> {
     const spot = { ...target };
     dropping.add(spot);
     const dropped = await paths;
     dropping.delete(spot);
     if (!editor || !editable) return;
-    const links = (dropped ?? []).map(({ path, kind }) => ({
-      path,
-      name: defaultLinkName(path),
-      kind: kind ?? guessLinkKind(path),
-    }));
+    const entries = dropped ?? [];
+    const links = entries.map(({ path, kind, image }) =>
+      image ? image : { path, name: defaultLinkName(path), kind: kind ?? guessLinkKind(path) },
+    );
+    const tooBig = entries.filter((entry) => entry.tooBig).length;
     if (!dropLinks(editor, spot, links)) {
       showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
+      return;
+    }
+    // 문서에는 이미 들어갔다. 줄이고 저장하는 일은 뒤에서 한다.
+    for (const { path, image } of entries) if (image) startImageFile(image.id, path);
+    if (tooBig > 0) {
+      showNotice(`너무 큰 이미지 ${tooBig}개는 링크로 넣었어요.`);
     } else if (total > DROP_LIMIT) {
       showNotice(`한 번에 ${DROP_LIMIT}개까지 넣을 수 있어요. 앞의 ${links.length}개를 넣었어요.`);
     } else if (links.length < total) {
@@ -937,6 +970,7 @@
         onPick: startLink,
       },
       copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
+      image: { onError: (message) => showNotice(message, true) },
       scrollInset,
       webLink: {
         onOpen: (href) => void openWeb(href),
@@ -2227,6 +2261,92 @@
     white-space: pre;
     pointer-events: none;
     user-select: none;
+  }
+
+  /* 이미지: 글자처럼 줄 안에 놓인다. 폭과 비율은 문서의 값으로 미리 정해 두어 읽는 동안 글이 밀리지 않는다.
+     본문보다 넓으면 본문 폭에 맞추고, 세로로 긴 그림은 높이 한도에 맞춰 폭을 줄인다. */
+  .body :global(.pn-image) {
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: min(100%, calc(var(--pn-image-max-height, 440px) * var(--pn-image-ratio, 1)));
+    margin: 2px 1px;
+    overflow: hidden;
+    border-radius: var(--pn-radius-sm);
+    background: color-mix(in srgb, var(--pn-text) 5%, transparent);
+    vertical-align: bottom;
+    line-height: 0;
+    cursor: default;
+    user-select: none;
+  }
+
+  .body :global(.pn-image img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-image[data-state="ready"]) {
+    background: none;
+  }
+
+  .body :global(.pn-image.selected) {
+    box-shadow:
+      0 0 0 2px var(--pn-accent),
+      0 0 0 4px var(--pn-accent-soft);
+  }
+
+  /* 큰 이미지를 줄여 저장하는 동안과 읽는 동안에는 바탕에 빛이 천천히 지나간다. */
+  .body :global(.pn-image[data-state="storing"]::after) {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--pn-surface) 55%, transparent) 50%, transparent 70%);
+    background-size: 220% 100%;
+    animation: pn-image-storing 1400ms var(--pn-ease-soft) infinite;
+  }
+
+  @keyframes -global-pn-image-storing {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+
+  /* 저장소에 없는 이미지는 자리와 이유만 보인다. 사용자가 지울 수 있다. */
+  .body :global(.pn-image[data-state="missing"]) {
+    min-width: 132px;
+    min-height: 44px;
+    border: 1px dashed var(--pn-border);
+  }
+
+  .body :global(.pn-image[data-state="missing"] img) {
+    visibility: hidden;
+  }
+
+  .body :global(.pn-image[data-state="missing"]::after) {
+    content: "이미지를 찾을 수 없어요";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--pn-text-subtle);
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .note.sticky .body :global(.pn-image) {
+    --pn-image-max-height: 300px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .body :global(.pn-image[data-state="storing"]::after) {
+      animation: none;
+    }
   }
 
   /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */

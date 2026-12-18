@@ -14,6 +14,7 @@ import { CopyChip, CopyChipKeys, type CopyChipOptions } from "./copyChip";
 import { FindInNote } from "./findInNote";
 import { FollowScroll } from "./followScroll";
 import { FileLink, type FileLinkOptions } from "./fileLink";
+import { Image, type ImageOptions } from "./image";
 import { PointerSelection } from "./pointerSelection";
 import { WebLink, type WebLinkOptions } from "./webLink";
 
@@ -285,6 +286,8 @@ export interface NoteEditorConfig {
   /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   fileLink?: Partial<FileLinkOptions>;
   copyChip?: Partial<CopyChipOptions>;
+  /** 이미지를 넣지 못한 이유를 알리고, 크게 보고, 메뉴를 띄우는 화면 쪽 처리다. */
+  image?: Partial<ImageOptions>;
   /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   webLink?: Partial<WebLinkOptions>;
   /** 본문의 위아래에서 가려지는 높이다. 없으면 위아래 8픽셀이다. */
@@ -320,6 +323,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       ScrollInsets.configure({ inset: config.scrollInset ?? null }),
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
+      Image.configure(config.image ?? {}),
       CopyChipKeys,
       ChipToCode,
       WebLink.configure(config.webLink ?? {}),

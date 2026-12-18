@@ -19,6 +19,20 @@ export interface DropTarget {
   place: "text" | "line" | "item";
 }
 
+/** 끌어온 이미지 파일이다. 링크가 아니라 이미지로 넣는다. */
+export interface DroppedImage {
+  id: string;
+  width: number;
+  height: number;
+}
+
+/** 끌어와 넣는 것 하나다. 이미지이거나 파일·폴더 링크다. */
+export type DropItem = FileLinkAttrs | DroppedImage;
+
+function isImage(item: DropItem): item is DroppedImage {
+  return "id" in item;
+}
+
 /** 놓일 자리에 그을 선의 화면 위치다. `height`가 있으면 글 옆에 세우는 선이고, 없으면 줄 사이에 눕히는 선이다. */
 export interface DropLine {
   left: number;
@@ -121,22 +135,24 @@ export function dropTargetAt(view: EditorView, x: number, y: number): { target: 
  * 빈 문단에 놓으면 그 문단을 채운다.
  * 놓은 뒤 문서가 바뀌어 그 자리에 넣을 수 없으면 문서의 끝에 넣는다.
  */
-export function insertLinkLines(state: EditorState, target: DropTarget, links: FileLinkAttrs[]): Transaction | null {
-  const { paragraph, listItem, fileLink } = state.schema.nodes;
+export function insertLinkLines(state: EditorState, target: DropTarget, links: DropItem[]): Transaction | null {
+  const { paragraph, listItem, fileLink, image } = state.schema.nodes;
   if (links.length === 0) return null;
-  // 링크 뒤의 공백은 이어서 쓸 자리다(insertFileLink와 같다).
+  // 링크 뒤의 공백은 이어서 쓸 자리다(insertFileLink와 같다). 이미지 뒤에는 공백을 두지 않는다.
+  const nodesOf = (item: DropItem) =>
+    isImage(item) ? [image.create({ ...item, w: null })] : [fileLink.create(item), state.schema.text(" ")];
   if (target.place === "text" && target.pos <= state.doc.content.size) {
     const $at = state.doc.resolve(target.pos);
     if ($at.parent.isTextblock && $at.parent.canReplaceWith($at.index(), $at.index(), fileLink)) {
-      const inline = links.flatMap((attrs) => [fileLink.create(attrs), state.schema.text(" ")]);
+      const inline = links.flatMap(nodesOf);
       // 뒤에 이미 공백이 있으면 공백을 겹쳐 넣지 않는다.
-      if ($at.nodeAfter?.isText && /^\s/.test($at.nodeAfter.text ?? "")) inline.pop();
+      if (!isImage(links[links.length - 1]) && $at.nodeAfter?.isText && /^\s/.test($at.nodeAfter.text ?? "")) inline.pop();
       const tr = state.tr.insert(target.pos, inline);
       const size = inline.reduce((sum, node) => sum + node.nodeSize, 0);
       return tr.setSelection(TextSelection.create(tr.doc, target.pos + size));
     }
   }
-  const lines = links.map((attrs) => paragraph.create(null, [fileLink.create(attrs), state.schema.text(" ")]));
+  const lines = links.map((item) => paragraph.create(null, nodesOf(item)));
 
   const { tr, doc } = state;
   let from = Math.min(target.pos, doc.content.size);
@@ -156,15 +172,20 @@ export function insertLinkLines(state: EditorState, target: DropTarget, links: F
 }
 
 /** 놓은 자리에 링크를 넣는다. 링크는 튀어나오고 아래 글은 이전 자리에서 미끄러져 내려간다. */
-export function dropLinks(editor: Editor, target: DropTarget, links: FileLinkAttrs[]): boolean {
+export function dropLinks(editor: Editor, target: DropTarget, links: DropItem[]): boolean {
   const { view } = editor;
   const tr = insertLinkLines(editor.state, target, links);
   if (!tr) return false;
   const inserted = editor.storage.fileLink.inserted;
-  for (const link of links) inserted.add(link.path);
+  const images = editor.storage.image.inserted;
+  for (const link of links) {
+    if (isImage(link)) images.add(link.id);
+    else inserted.add(link.path);
+  }
   const bottom = contentBottom(view.dom);
   view.dispatch(tr);
   inserted.clear();
+  images.clear();
 
   const delta = contentBottom(view.dom) - bottom;
   const { $from } = editor.state.selection;
