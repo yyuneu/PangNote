@@ -32,6 +32,13 @@
   const FALLBACK_BAR = 44;
   /** 단추 줄과 글씨 사이에 비워 두는 간격이다. */
   const DOCK_GAP = 8;
+  /** 단추 줄의 높이다. 스타일의 값과 같다. */
+  const DOCK_HEIGHT = 30;
+  /**
+   * 제목 줄에 자리가 없을 때 단추 줄을 제목 줄 아래로 내리는 거리다. 제목 줄에 있는 대상의 글씨와 화살표가 놓일
+   * 높이만큼 내려, 화살표가 단추 줄을 지나지 않게 한다.
+   */
+  const DOCK_DROP = 104;
   /** 단추 줄과 창의 왼쪽, 오른쪽 끝 사이에 남기는 간격이다. */
   const DOCK_MARGIN = 8;
   /** 요소가 창이나 스크롤 영역의 가장자리를 이만큼 넘어도 보이는 것으로 본다. 소수점 아래의 어긋남을 무시한다. */
@@ -277,7 +284,7 @@
 
     // offset 값은 등장 애니메이션의 변형과 가운데 맞춤의 translate를 빼고 잰다.
     // 단추 줄은 제목 줄의 가운데에 둔다. 대상과 겹치면 옆으로 비키고, 그래도 겹치면 글자를 줄이고, 그래도 자리가 없으면
-    // (메모 창의 가운데 제목) 제목 줄 바로 아래의 가운데로 내린다. 줄인 폭으로 다시 넓힐지 정하면 오락가락하므로
+    // (메모 창의 가운데 제목) 제목 줄 대상의 글씨 아래 가운데로 내린다. 줄인 폭으로 다시 넓힐지 정하면 오락가락하므로
     // 넓은 폭은 따로 기억해 두고 그 폭으로 정한다.
     if (!dockCompact) dockWideWidth = dock.offsetWidth;
     const seat = (width: number): { center: number; hit: boolean } => {
@@ -295,7 +302,8 @@
     }
     const dockBox = {
       left: nextDockCenter - dock.offsetWidth / 2 - DOCK_GAP,
-      top: dock.offsetTop - DOCK_GAP,
+      // 자리는 스타일과 같은 식으로 구한다. 화면에서 읽으면 방금 정한 자리가 아직 반영되지 않은 값이다.
+      top: (nextDockBelow ? nextBar.bottom + DOCK_DROP : Math.max(4, (nextBar.bottom - DOCK_HEIGHT) / 2)) - DOCK_GAP,
       width: dock.offsetWidth + DOCK_GAP * 2,
       height: dock.offsetHeight + DOCK_GAP * 2,
     };
@@ -456,6 +464,7 @@
   aria-label="사용법"
   tabindex="-1"
   style:--bar-bottom="{bar.bottom}px"
+  style:--dock-drop="{DOCK_DROP}px"
   bind:this={root}
   out:fadeSoft={{ duration: 200 }}
 >
@@ -800,8 +809,9 @@
     animation: fade 300ms var(--pn-ease-out) backwards;
   }
 
+  /* 제목 줄에 자리가 없으면 제목 줄에 있는 대상의 글씨 아래로 내린다. */
   .dock.below {
-    top: calc(var(--bar-bottom) + 4px);
+    top: calc(var(--bar-bottom) + var(--dock-drop));
   }
 
   /* 버튼 설명과 단축키 목록을 고르는 탭이다. 고른 탭 아래로 밑줄이 미끄러진다. */
@@ -891,8 +901,8 @@
 
   /* 단추 줄이 제목 줄 아래로 내려와 있으면 목록도 그만큼 내린다. */
   .dock.below ~ .sheet {
-    top: calc(var(--bar-bottom) + 40px);
-    max-height: calc(100vh - var(--bar-bottom) - 52px);
+    top: calc(var(--bar-bottom) + var(--dock-drop) + 36px);
+    max-height: calc(100vh - var(--bar-bottom) - var(--dock-drop) - 48px);
   }
 
   /* 키보드로 들어오면 방향키로 굴릴 수 있다는 것을 테로 알린다. */
