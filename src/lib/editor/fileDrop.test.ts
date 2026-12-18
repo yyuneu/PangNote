@@ -76,6 +76,21 @@ describe("끌어온 파일의 링크", () => {
     expect(editor.getJSON().content?.[1].attrs?.checked).toBe(false);
   });
 
+  it("이미지 파일은 이미지로 넣고 뒤에 공백을 두지 않는다", () => {
+    setup(text("가나"));
+    const image = { id: "ab".repeat(32), width: 40, height: 30 };
+    expect(dropLinks(editor, { pos: 2, place: "text" }, [image, LINKS[0]])).toBe(true);
+    const inline = editor.getJSON().content?.[0].content?.map((node) => node.type);
+    expect(inline).toEqual(["text", "image", "fileLink", "text"]);
+    expect((editor.getJSON().content?.[0].content?.[1] as JSONContent).attrs).toEqual({ ...image, w: null, fold: false });
+    // 줄 사이에 놓으면 이미지도 한 줄을 쓴다.
+    editor.destroy();
+    setup(text("가"), text("나"));
+    dropAt("가", true);
+    dropLinks(editor, { pos: 3, place: "line" }, [image]);
+    expect(editor.getJSON().content?.map((node) => node.content?.[0].type)).toContain("image");
+  });
+
   it("글 옆에 넣을 수 없게 되면 문서의 끝에 넣는다", () => {
     setup({ type: "codeBlock", content: [{ type: "text", text: "code" }] });
     dropLinks(editor, { pos: 2, place: "text" }, [LINKS[0]]);

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::MAIN_WINDOW;
+use crate::commands::{IMAGE_WINDOW, MAIN_WINDOW};
 use crate::storage::{Storage, StorageError};
 use crate::{links, package, tray};
 use installer::Installer;
@@ -322,7 +322,12 @@ pub fn install(app: &AppHandle, label: &str) -> Result<(), String> {
 
 /// 알림 영역의 메뉴에서 업데이트를 골랐다. 진행과 실패를 볼 수 있게 열린 창 하나가 업데이트를 시작한다.
 pub fn request(app: &AppHandle) {
-    let mut windows: Vec<_> = app.webview_windows().into_values().collect();
+    let mut windows: Vec<_> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| label != IMAGE_WINDOW)
+        .map(|(_, window)| window)
+        .collect();
     // 보이는 창을 먼저 고르고, 그중에서는 메모 관리 창을 먼저 고른다.
     windows.sort_by_key(|window| {
         let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true);
@@ -340,7 +345,12 @@ fn settle(app: &AppHandle) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel();
     let updates = app.state::<Updates>();
     updates.lock().replies = Some(sender);
-    let mut waiting: HashSet<String> = app.webview_windows().into_keys().collect();
+    // 이미지 창은 저장할 것이 없어 대답하지 않는다.
+    let mut waiting: HashSet<String> = app
+        .webview_windows()
+        .into_keys()
+        .filter(|label| label != IMAGE_WINDOW)
+        .collect();
     let _ = app.emit(UPDATE_SAVE_NOW, ());
     let deadline = Instant::now() + SETTLE_TIMEOUT;
     let result = loop {

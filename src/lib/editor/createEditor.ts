@@ -1,16 +1,20 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import type { Fragment } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
+import { Arrow } from "./arrow";
 import { BlockMeta } from "./blockMeta";
+import { CaretGlide } from "./caretGlide";
 import { ChipToCode } from "./chipToCode";
 import { CopyChip, CopyChipKeys, type CopyChipOptions } from "./copyChip";
 import { FindInNote } from "./findInNote";
+import { FollowScroll } from "./followScroll";
 import { FileLink, type FileLinkOptions } from "./fileLink";
+import { Image, type ImageOptions } from "./image";
 import { PointerSelection } from "./pointerSelection";
 import { WebLink, type WebLinkOptions } from "./webLink";
 
@@ -236,6 +240,41 @@ const DividerMotion = Extension.create<Record<string, never>, DividerMotionStora
   },
 });
 
+/** 본문의 위아래에서 다른 것에 가려지는 높이다. 단위는 픽셀이다. */
+export interface ScrollInset {
+  top: number;
+  bottom: number;
+}
+
+const DEFAULT_INSET: ScrollInset = { top: 8, bottom: 8 };
+
+/**
+ * 커서가 보이도록 본문을 넘길 때 위아래에서 가려지는 높이만큼 안쪽에 오게 한다. 메모 창의 도구 모음은 본문 위에 겹쳐
+ * 있어서, 이 값이 없으면 마지막 줄에서 Enter를 누를 때 새 줄이 도구 모음 뒤에 놓인다.
+ * ProseMirror는 속성을 플러그인을 만들 때 한 번만 읽고 각 변의 값은 넘길 때마다 읽는다. 그래서 변마다 읽는 함수를 둔다.
+ * 찾기 줄처럼 열고 닫히는 것도 따라간다.
+ */
+const ScrollInsets = Extension.create<{ inset: (() => ScrollInset) | null }>({
+  name: "scrollInsets",
+  addOptions() {
+    return { inset: null };
+  },
+  addProseMirrorPlugins() {
+    const inset = (): ScrollInset => this.options.inset?.() ?? DEFAULT_INSET;
+    const sides = {
+      get top() {
+        return inset().top;
+      },
+      get bottom() {
+        return inset().bottom;
+      },
+      left: 0,
+      right: 0,
+    };
+    return [new Plugin({ props: { scrollThreshold: sides, scrollMargin: sides } })];
+  },
+});
+
 export interface NoteEditorConfig {
   element: HTMLElement;
   content: JSONContent;
@@ -244,8 +283,12 @@ export interface NoteEditorConfig {
   /** 파일·폴더 링크를 열고, 메뉴를 띄우고, 고르는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   fileLink?: Partial<FileLinkOptions>;
   copyChip?: Partial<CopyChipOptions>;
+  /** 이미지를 넣지 못한 이유를 알리고, 크게 보고, 메뉴를 띄우는 화면 쪽 처리다. */
+  image?: Partial<ImageOptions>;
   /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   webLink?: Partial<WebLinkOptions>;
+  /** 본문의 위아래에서 가려지는 높이다. 없으면 위아래 8픽셀이다. */
+  scrollInset?: () => ScrollInset;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -270,9 +313,14 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
       DividerMotion,
+      Arrow,
       PointerSelection,
+      CaretGlide,
+      FollowScroll,
+      ScrollInsets.configure({ inset: config.scrollInset ?? null }),
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
+      Image.configure(config.image ?? {}),
       CopyChipKeys,
       ChipToCode,
       WebLink.configure(config.webLink ?? {}),

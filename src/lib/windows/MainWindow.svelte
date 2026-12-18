@@ -664,6 +664,10 @@
     orderChanges += 1;
     try {
       await setSetting(NOTE_ORDER_KEY, next);
+    } catch (cause) {
+      report(cause);
+    }
+    try {
       await refresh(true);
     } catch (cause) {
       report(cause);
@@ -697,14 +701,24 @@
     notes = applyOrder(notes, ids);
     try {
       await reorderNotes(ids, from);
+    } catch (cause) {
+      notes = before;
+      report(cause);
+      return;
+    }
+    // 순서는 저장되었다. 뒤의 일이 실패해도 화면을 이전 순서로 되돌리지 않는다.
+    try {
       if (from.order !== "manual") {
         noteOrder = "manual";
         await setSetting(NOTE_ORDER_KEY, "manual");
         showToast("직접 정렬로 바꿨어요");
       }
+    } catch (cause) {
+      report(cause);
+    }
+    try {
       await refresh(true);
     } catch (cause) {
-      notes = before;
       report(cause);
     }
   }
@@ -1329,7 +1343,7 @@
 {/if}
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
-<WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<WaterDrop bind:this={drop} place="window" scale={1.2} strong anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 <UpdateNotice away={modalOpen || !ready} settle={settleForUpdate} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}

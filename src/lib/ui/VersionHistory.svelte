@@ -69,7 +69,8 @@
   }
 
   async function restore(): Promise<void> {
-    if (selectedId === null || restoring) return;
+    // 미리보기에 보이는 버전과 고른 버전이 같을 때만 되돌린다. 읽는 중이거나 읽지 못했으면 앞의 버전이 보이고 있다.
+    if (selectedId === null || restoring || detail?.id !== selectedId) return;
     restoring = true;
     error = null;
     try {
@@ -228,7 +229,7 @@
       <button
         type="button"
         class="pn-button-primary restore"
-        disabled={selectedId === null || restoring}
+        disabled={selectedId === null || restoring || detail?.id !== selectedId}
         onclick={restore}
       >
         <RotateCcw size={15} />

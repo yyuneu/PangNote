@@ -58,6 +58,8 @@
     place = "inside",
     anchor = null,
     yields = false,
+    scale = 1,
+    strong = false,
   }: {
     /** `inside`는 가장 가까운 위치 지정 부모의 아래에서, `window`는 창의 아래에서 솟는다. */
     place?: "inside" | "window";
@@ -65,6 +67,10 @@
     anchor?: (() => HTMLElement | null) | null;
     /** 다른 물방울에 자리를 내주는 알림인지다. 이 값이 없으면 떠 있는 동안 자리를 쓰고 있다고 표시한다. */
     yields?: boolean;
+    /** 물방울의 크기다. 1이 기본이다. 고르고 지우는 단추가 든 물방울처럼 눈에 띄어야 할 때 키운다. */
+    scale?: number;
+    /** 테두리를 강조색으로 굵게 그리고 그림자를 짙게 한다. */
+    strong?: boolean;
   } = $props();
 
   const turn = Symbol("drop");
@@ -269,11 +275,12 @@
     if (!water || !canvas || (width <= water.room && (window.devicePixelRatio || 1) === water.dpr)) return;
     water.room = Math.max(width, water.room);
     water.outliner = createOutliner(water.room);
-    const scale = window.devicePixelRatio || 1;
-    water.dpr = scale;
+    water.dpr = window.devicePixelRatio || 1;
+    // 키운 물방울은 그만큼 촘촘하게 그려야 흐릿하지 않다.
+    const pixels = water.dpr * scale;
     const wide = water.room + DROP_SIDE * 2;
-    canvas.width = Math.round(wide * scale);
-    canvas.height = Math.round((DROP_BOTTOM - DROP_TOP) * scale);
+    canvas.width = Math.round(wide * pixels);
+    canvas.height = Math.round((DROP_BOTTOM - DROP_TOP) * pixels);
     canvas.style.width = `${wide}px`;
   }
 
@@ -321,20 +328,20 @@
     // 다른 배율의 모니터로 옮겨 갔으면 그림판을 그 배율로 다시 만든다. 안 그러면 물이 흐릿하게 그려진다.
     if ((window.devicePixelRatio || 1) !== water.dpr) size(water.width);
     const { fluid, outliner, pen, room, fill, line, shade } = water;
-    const scale = canvas.height / (DROP_BOTTOM - DROP_TOP);
+    const ratio = canvas.height / (DROP_BOTTOM - DROP_TOP);
     const path = new Path2D();
     trace(path, outline(fluid, outliner));
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.clearRect(0, 0, canvas.width, canvas.height);
-    pen.setTransform(scale, 0, 0, scale, (room / 2 + DROP_SIDE) * scale, -DROP_TOP * scale);
+    pen.setTransform(ratio, 0, 0, ratio, (room / 2 + DROP_SIDE) * ratio, -DROP_TOP * ratio);
     pen.shadowColor = shade;
-    pen.shadowBlur = 16 * scale;
-    pen.shadowOffsetY = 5 * scale;
+    pen.shadowBlur = (strong ? 22 : 16) * ratio;
+    pen.shadowOffsetY = (strong ? 7 : 5) * ratio;
     pen.fillStyle = fill;
     pen.fill(path);
     pen.shadowColor = "transparent";
     pen.strokeStyle = line;
-    pen.lineWidth = 1;
+    pen.lineWidth = strong ? 1.5 : 1;
     pen.stroke(path);
 
     // 글자는 물이 글자를 담을 만큼 퍼졌을 때만 보이고 물을 따라 오르내린다. 한 번 다 솟은 뒤에 폭이 바뀔 때는 그대로 보인다.
@@ -391,6 +398,8 @@
 <div
   class="slot"
   class:window={place === "window"}
+  class:strong
+  style:scale={scale === 1 ? null : scale}
   style:left={frameBox ? `${frameBox.left}px` : null}
   style:width={frameBox ? `${frameBox.width}px` : null}
   style:--frame-bottom={frameBox ? `${frameBox.bottom}px` : null}
@@ -464,6 +473,11 @@
     justify-content: center;
     height: 30px;
     pointer-events: none;
+    /* 물이 솟는 면(도구 모음)이 내려가면 같은 시간과 곡선으로 함께 내려간다. */
+    translate: 0 var(--drop-shift, 0px);
+    transition: translate 380ms var(--pn-ease-soft);
+    /* 키울 때는 솟는 자리(아래 가운데)를 기준으로 커진다. */
+    transform-origin: 50% 100%;
   }
 
   /* 창의 아래에서 솟는다. 물이 창의 아래 가장자리 밖에서 올라온다. */
@@ -486,6 +500,16 @@
     outline: 0 solid var(--pn-shadow-ink);
     color: var(--pn-surface);
     translate: -50% 0;
+  }
+
+  /* 강조한 물방울은 테두리가 강조색이고 그림자가 짙다. 흰 목록 위에서도 가장자리가 보인다. */
+  .slot.strong canvas {
+    border-color: color-mix(in srgb, var(--pn-accent) 70%, var(--pn-surface));
+    outline-color: color-mix(in srgb, var(--pn-accent) 34%, var(--pn-shadow-ink));
+  }
+
+  .slot.strong .text {
+    font-weight: 700;
   }
 
   /* 문구는 같은 자리에 겹쳐 놓여, 바뀔 때 앞의 문구가 빠지고 새 문구가 나타난다. 가운데가 맞는다. */
