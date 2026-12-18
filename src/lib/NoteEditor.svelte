@@ -5,7 +5,11 @@
   import ChevronsRight from "@lucide/svelte/icons/chevrons-right";
   import Copy from "@lucide/svelte/icons/copy";
   import Calendar from "@lucide/svelte/icons/calendar";
+  import Download from "@lucide/svelte/icons/download";
   import ExternalLink from "@lucide/svelte/icons/external-link";
+  import ImageIcon from "@lucide/svelte/icons/image";
+  import Maximize2 from "@lucide/svelte/icons/maximize-2";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -26,6 +30,10 @@
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
+  import { looksLikeImage, startImageFile, type ImageAttrs } from "./editor/image";
+  import { settleImages } from "./editor/imageStore";
+  import { pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
+  import ImageViewer from "./ui/ImageViewer.svelte";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
@@ -174,6 +182,13 @@
   /** 클릭 복사를 오른쪽 클릭해 연 메뉴다. */
   let copyMenu = $state<{ pos: number; text: string; left: number; top: number } | null>(null);
   let copyMenuOpen = $state(false);
+  /** 오른쪽 클릭한 이미지의 메뉴다. */
+  let imageMenu = $state<{ pos: number; attrs: ImageAttrs; left: number; top: number } | null>(null);
+  let imageMenuOpen = $state(false);
+  /** 크게 보는 이미지의 식별자다. */
+  let viewing = $state<string | null>(null);
+  /** 이미지 파일을 고르는 창이 떠 있는지다. 두 번 띄우지 않는다. */
+  let pickingImage = false;
   /** 복사했다고 메모 아래에 잠깐 떠오르는 방울이다. */
   let copyDrop = $state<WaterDrop | null>(null);
   /** 찾기 줄이 열려 있는지 여부다. */
@@ -194,12 +209,16 @@
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
   /** `time`은 본문을 넘긴 앞선 화면의 시각이고 `carry`는 1픽셀이 안 되어 다음으로 넘긴 거리다. 넘기지 않는 동안에는 0이다. */
-  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number; time: number; carry: number } | null =
+  let drag: { total: number; paths: Promise<DroppedEntry[] | null>; x: number; y: number; frame: number; time: number; carry: number } | null =
     null;
   /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
   const dropping = new Set<DropTarget>();
   /** 한 번에 놓을 수 있는 항목의 수다. */
   const DROP_LIMIT = 100;
+  /** 한 번에 이미지로 넣는 파일 수의 한도다. 나머지 이미지 파일은 링크로 넣는다. */
+  const IMAGE_DROP_LIMIT = 10;
+  /** 끌어온 경로다. 이미지 파일이면 넣었을 때의 식별자와 크기가 있다. 너무 커서 이미지로 넣지 못하면 `tooBig`이다. */
+  type DroppedEntry = DroppedPath & { image?: ImageProbe; tooBig?: boolean };
   /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
   const DROP_SCROLL_EDGE = 28;
   /** 본문을 넘기는 속도다. 초당 픽셀이다. 화면의 주사율과 관계없이 같다. */
@@ -268,6 +287,13 @@
    * `false`이면 저장하지 못한 변경이 남아 있다.
    */
   export async function flush(): Promise<boolean> {
+    // 넣은 이미지의 저장이 끝난 뒤에 문서를 저장한다. 문서만 남고 이미지가 없는 상태로 닫지 않는다.
+    // 이 메모에 든 이미지만 기다린다. 다른 메모에서 줄이고 있는 이미지 때문에 늦어지지 않는다.
+    const ids = new Set<string>();
+    editor?.state.doc.descendants((node) => {
+      if (node.type.name === "image") ids.add(String(node.attrs.id));
+    });
+    await settleImages(ids);
     return client ? client.flush() : true;
   }
 
@@ -319,6 +345,8 @@
     overflowMenuOpen = false;
     chipMenuOpen = false;
     copyMenuOpen = false;
+    imageMenuOpen = false;
+    viewing = null;
     hideWebTip();
     copyDrop?.hide();
     closeFind();
@@ -681,7 +709,7 @@
       endDrag();
       hideWebTip();
       if (!editable) return;
-      const paths = inspectDroppedPaths(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
+      const paths = inspectDrop(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
       drag = { total: event.paths.length, paths, x, y, frame: 0, time: 0, carry: 0 };
     }
     if (!drag) return;
@@ -697,19 +725,44 @@
     if (drag.frame === 0) drag.frame = requestAnimationFrame(showDropLine);
   }
 
-  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedPath[] | null>): Promise<void> {
+  /** 끌어온 경로가 파일인지 폴더인지, 이미지 파일인지 확인한다. 이미지인지는 놓기 전에 미리 알아 둔다. */
+  async function inspectDrop(paths: string[]): Promise<DroppedEntry[]> {
+    const dropped = await inspectDroppedPaths(paths);
+    let budget = IMAGE_DROP_LIMIT;
+    return Promise.all(
+      dropped.map(async (entry): Promise<DroppedEntry> => {
+        if (entry.kind !== "file" || !looksLikeImage(entry.path) || budget <= 0) return entry;
+        budget -= 1;
+        try {
+          const image = await probeImageFile(entry.path);
+          return image ? { ...entry, image } : entry;
+        } catch {
+          return { ...entry, tooBig: true };
+        }
+      }),
+    );
+  }
+
+  async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedEntry[] | null>): Promise<void> {
     const spot = { ...target };
     dropping.add(spot);
     const dropped = await paths;
     dropping.delete(spot);
     if (!editor || !editable) return;
-    const links = (dropped ?? []).map(({ path, kind }) => ({
-      path,
-      name: defaultLinkName(path),
-      kind: kind ?? guessLinkKind(path),
-    }));
+    const entries = dropped ?? [];
+    const links = entries.map(({ path, kind, image }) =>
+      image ? image : { path, name: defaultLinkName(path), kind: kind ?? guessLinkKind(path) },
+    );
+    const tooBig = entries.filter((entry) => entry.tooBig).length;
+    // 문서에 넣기 전에 저장을 시작한다. 넣는 순간 화면이 저장 중인 이미지로 알아보고 끝나기를 기다린다.
+    // 줄이고 저장하는 일은 뒤에서 한다.
+    for (const { path, image } of entries) if (image) startImageFile(image.id, path);
     if (!dropLinks(editor, spot, links)) {
       showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
+      return;
+    }
+    if (tooBig > 0) {
+      showNotice(`너무 큰 이미지 ${tooBig}개는 링크로 넣었어요.`);
     } else if (total > DROP_LIMIT) {
       showNotice(`한 번에 ${DROP_LIMIT}개까지 넣을 수 있어요. 앞의 ${links.length}개를 넣었어요.`);
     } else if (links.length < total) {
@@ -839,6 +892,85 @@
     linkDialog = { mode: attrs.kind, path: attrs.path, name: attrs.name, editPos: pos };
   }
 
+  function openImageMenu(pos: number, attrs: ImageAttrs, x: number, y: number): void {
+    imageMenu = { pos, attrs, ...menuSpot(x, y) };
+    imageMenuOpen = true;
+  }
+
+  /** 메뉴를 연 뒤 글이 바뀌어 그 자리에 같은 이미지가 없으면 `false`다. */
+  function isImageAt(pos: number, id: string): boolean {
+    const node = editor?.state.doc.nodeAt(pos);
+    return node?.type.name === "image" && node.attrs.id === id;
+  }
+
+  /** 이미지를 클립보드에 복사한다. 다른 프로그램이 받을 수 있게 PNG로 넣는다. */
+  async function copyImage(id: string): Promise<void> {
+    try {
+      const bytes = new Uint8Array(await readImage(id));
+      let blob = new Blob([bytes], { type: "image/png" });
+      const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      if (!isPng) {
+        const bitmap = await createImageBitmap(new Blob([bytes]));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        blob = await canvas.convertToBlob({ type: "image/png" });
+      }
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    } catch {
+      showNotice("복사하지 못했어요. 다시 해 주세요.", true);
+      return;
+    }
+    void copyDrop?.show({ id: ++dropCount, text: "이미지 복사됨", duration: COPIED_MILLISECONDS });
+  }
+
+  async function saveImage(id: string): Promise<void> {
+    try {
+      if (await saveImageAs(id)) void copyDrop?.show({ id: ++dropCount, text: "저장됨", duration: COPIED_MILLISECONDS });
+    } catch (cause) {
+      showNotice(describeError(cause), true);
+    }
+  }
+
+  function changeImage(change: "reset" | "remove"): void {
+    if (!imageMenu || !editor || !editable) return;
+    const { pos, attrs } = imageMenu;
+    if (!isImageAt(pos, attrs.id)) {
+      showNotice("글이 바뀌어 이미지의 자리를 찾지 못했어요. 다시 해 주세요.", true);
+      return;
+    }
+    if (change === "reset") editor.chain().focus().setImageWidth(pos, null).run();
+    else editor.chain().focus().removeImage(pos).run();
+  }
+
+  function closeViewer(): void {
+    viewing = null;
+    editor?.view.focus();
+  }
+
+  /** Windows 선택 창으로 이미지 파일을 골라 커서 자리에 넣는다. */
+  async function pickImage(): Promise<void> {
+    if (!editor || !editable || pickingImage) return;
+    overflowMenuOpen = false;
+    pickingImage = true;
+    try {
+      const path = await pickImageFile();
+      if (path === null || !editor || !editable) return;
+      const image = await probeImageFile(path);
+      if (!editor || !editable) return;
+      if (image === null) {
+        showNotice("넣을 수 없는 이미지 형식이에요.", true);
+        return;
+      }
+      startImageFile(image.id, path);
+      editor.chain().focus().insertImage(image).run();
+    } catch (cause) {
+      showNotice(describeError(cause), true);
+    } finally {
+      pickingImage = false;
+    }
+  }
+
   function removeChip(): void {
     if (!chipMenu || !editor || !editable) return;
     if (!isLinkAt(chipMenu.pos, chipMenu.attrs.path)) {
@@ -937,6 +1069,11 @@
         onPick: startLink,
       },
       copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
+      image: {
+        onError: (message) => showNotice(message, true),
+        onOpen: (attrs) => (viewing = attrs.id),
+        onMenu: openImageMenu,
+      },
       scrollInset,
       webLink: {
         onOpen: (href) => void openWeb(href),
@@ -1306,6 +1443,41 @@
     </div>
   {/if}
 
+  {#if imageMenu}
+    {@const target = imageMenu}
+    <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
+      <PopoverMenu bind:open={imageMenuOpen} label="이미지 메뉴">
+        <button type="button" class="menu-item" role="menuitem" onclick={() => (viewing = target.attrs.id)}>
+          <Maximize2 size={16} />
+          크게 보기
+        </button>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyImage(target.attrs.id)}>
+          <Copy size={16} />
+          이미지 복사
+        </button>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void saveImage(target.attrs.id)}>
+          <Download size={16} />
+          다른 이름으로 저장…
+        </button>
+        <div class="menu-separator"></div>
+        {#if target.attrs.w !== null}
+          <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeImage("reset")}>
+            <RotateCcw size={16} />
+            원래 크기로
+          </button>
+        {/if}
+        <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeImage("remove")}>
+          <Trash2 size={16} />
+          지우기
+        </button>
+      </PopoverMenu>
+    </div>
+  {/if}
+
+  {#if viewing}
+    <ImageViewer id={viewing} onclose={closeViewer} />
+  {/if}
+
   {#if linkDialog}
     <FileLinkDialog
       mode={linkDialog.mode}
@@ -1455,6 +1627,17 @@
       onclick={() => startLink("file")}
     >
       <FolderIcon size={ICON_SIZE} />
+    </button>
+    <button
+      type="button"
+      class="pn-icon-button"
+      aria-label="이미지 넣기"
+      title="이미지 넣기"
+      aria-haspopup="dialog"
+      disabled={!editable}
+      onclick={() => void pickImage()}
+    >
+      <ImageIcon size={ICON_SIZE} />
     </button>
   {/snippet}
 
@@ -2229,6 +2412,113 @@
     user-select: none;
   }
 
+  /* 이미지: 글자처럼 줄 안에 놓인다. 폭과 비율은 문서의 값으로 미리 정해 두어 읽는 동안 글이 밀리지 않는다.
+     본문보다 넓으면 본문 폭에 맞추고, 세로로 긴 그림은 높이 한도에 맞춰 폭을 줄인다. */
+  .body :global(.pn-image) {
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: min(100%, calc(var(--pn-image-max-height, 440px) * var(--pn-image-ratio, 1)));
+    margin: 2px 1px;
+    overflow: hidden;
+    border-radius: var(--pn-radius-sm);
+    background: color-mix(in srgb, var(--pn-text) 5%, transparent);
+    vertical-align: bottom;
+    line-height: 0;
+    cursor: default;
+    user-select: none;
+  }
+
+  .body :global(.pn-image img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-image[data-state="ready"]) {
+    background: none;
+  }
+
+  .body :global(.pn-image.selected) {
+    box-shadow:
+      0 0 0 2px var(--pn-accent),
+      0 0 0 4px var(--pn-accent-soft);
+  }
+
+  /* 고른 이미지의 오른쪽 아래에 폭을 바꾸는 손잡이가 보인다. 읽기 전용에서는 보이지 않는다. */
+  .body :global(.pn-image-grip) {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    display: none;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--pn-surface);
+    border-radius: 50%;
+    background: var(--pn-accent);
+    box-shadow: var(--pn-shadow-sm);
+    cursor: nwse-resize;
+    touch-action: none;
+  }
+
+  .body :global(.ProseMirror[contenteditable="true"] .pn-image.selected .pn-image-grip),
+  .body :global(.pn-image.resizing .pn-image-grip) {
+    display: block;
+  }
+
+  /* 큰 이미지를 줄여 저장하는 동안과 읽는 동안에는 바탕에 빛이 천천히 지나간다. */
+  .body :global(.pn-image[data-state="storing"]::after) {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--pn-surface) 55%, transparent) 50%, transparent 70%);
+    background-size: 220% 100%;
+    animation: pn-image-storing 1400ms var(--pn-ease-soft) infinite;
+  }
+
+  @keyframes -global-pn-image-storing {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+
+  /* 저장소에 없는 이미지는 자리와 이유만 보인다. 사용자가 지울 수 있다. */
+  .body :global(.pn-image[data-state="missing"]) {
+    min-width: 132px;
+    min-height: 44px;
+    border: 1px dashed var(--pn-border);
+  }
+
+  .body :global(.pn-image[data-state="missing"] img) {
+    visibility: hidden;
+  }
+
+  .body :global(.pn-image[data-state="missing"]::after) {
+    content: "이미지를 찾을 수 없어요";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--pn-text-subtle);
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .note.sticky .body :global(.pn-image) {
+    --pn-image-max-height: 300px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .body :global(.pn-image[data-state="storing"]::after) {
+      animation: none;
+    }
+  }
+
   /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
   .body :global(.pn-filelink.leaving),
   .body :global(.pn-copychip.leaving) {
@@ -2389,8 +2679,8 @@
 
   /* 독립 메모 창처럼 더 좁은 창에서는 목록과 링크 묶음을, 그다음에는 서식 묶음을 숨긴다.
      숨긴 묶음은 숨은 도구 단추의 메뉴에서 쓴다. 기준은 남은 묶음이 한 줄에 다 들어가는 너비다.
-     묶음을 모두 보이려면 457px, 서식까지 보이려면 374px, 그보다 좁으면 223px가 든다. */
-  @container toolbar (max-width: 464px) {
+     묶음을 모두 보이려면 491px, 서식까지 보이려면 374px, 그보다 좁으면 223px가 든다. */
+  @container toolbar (max-width: 498px) {
     .group.lists,
     .group.links {
       display: none;

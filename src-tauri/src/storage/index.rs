@@ -59,6 +59,9 @@ pub fn index_doc(doc: &str) -> DocIndex {
     index
 }
 
+/// 목록의 미리보기에서 이미지가 있는 자리에 적는 글자다.
+const IMAGE_MARK: &str = "[이미지]";
+
 /// 미리보기와 검색용 본문을 한 번 훑으며 함께 만든다.
 struct Texts {
     preview: Preview,
@@ -154,6 +157,8 @@ fn walk(node: &Value, index: &mut DocIndex, preview: &mut Texts) {
         }
         // 클릭 복사로 만든 글자도 보통 글자처럼 미리보기와 검색에 들어간다.
         "copyChip" => preview.push(copy_text(object)),
+        // 이미지는 목록의 미리보기에 자리만 표시한다. 검색하는 글자에는 넣지 않는다.
+        "image" => preview.preview.push(IMAGE_MARK),
         "paragraph" => {
             if let Some(attrs) = object.get("attrs") {
                 index_paragraph(object, attrs, index);
@@ -304,6 +309,15 @@ mod tests {
         assert_eq!(index.preview, "코드: PANG-2026 확인");
         assert_eq!(index.text, "코드: PANG-2026 확인");
         assert_eq!(index.tasks[0].title, "코드: PANG-2026 확인");
+    }
+
+    #[test]
+    fn 이미지는_미리보기에만_자리를_표시한다() {
+        let doc = r#"{"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"화면"},{"type":"image","attrs":{"id":"aa","width":10,"height":10}},{"type":"text","text":"설명"}]}]}"#;
+        let index = index_doc(doc);
+        assert_eq!(index.preview, "화면[이미지]설명");
+        assert_eq!(index.text, "화면설명");
     }
 
     #[test]

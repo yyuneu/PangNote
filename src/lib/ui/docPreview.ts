@@ -25,6 +25,8 @@ function textOf(node: DocNode): string {
   if (node.type === "hardBreak") return "\n";
   if (node.type === "fileLink") return `[${String(node.attrs?.name || node.attrs?.path || "")}]`;
   if (node.type === "copyChip") return String(node.attrs?.text ?? "");
+  // 버전 기록의 미리보기는 글자만 보인다. 이미지는 자리만 표시한다.
+  if (node.type === "image") return "[이미지]";
   return (node.content ?? []).map(textOf).join("");
 }
 

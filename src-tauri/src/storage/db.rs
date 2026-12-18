@@ -86,6 +86,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../../migrations/0013_note_position.sql"),
         after: None,
     },
+    Migration {
+        version: 14,
+        sql: include_str!("../../migrations/0014_images.sql"),
+        after: None,
+    },
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);

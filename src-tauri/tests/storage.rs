@@ -1888,3 +1888,129 @@ fn 더한_기본_색의_열을_더해도_기존_메모의_색과_내용은_그�
     assert_eq!(second.updated_at, "u");
     storage.shutdown();
 }
+
+fn sample_image(seed: u8) -> pangnote_lib::image::Prepared {
+    pangnote_lib::image::Prepared {
+        bytes: vec![seed; 64],
+        mime: "image/png",
+        width: 8,
+        height: 4,
+    }
+}
+
+fn image_doc(id: &str) -> String {
+    format!(
+        r#"{{"type":"doc","content":[{{"type":"paragraph","content":[{{"type":"image","attrs":{{"id":"{id}","width":8,"height":4}}}}]}}]}}"#
+    )
+}
+
+/// 정리 대상으로 표시한 시각을 며칠 전으로 옮긴다.
+fn age_unused(path: &std::path::Path, days: u32) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute(
+        "UPDATE images SET unused_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)
+         WHERE unused_since IS NOT NULL",
+        [format!("-{days} days")],
+    )
+    .unwrap();
+}
+
+#[test]
+fn 같은_이미지는_한_번만_저장하고_내용을_바꾸지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let id = "ab".repeat(32);
+
+    let first = block_on(storage.store_image(id.clone(), sample_image(1))).unwrap();
+    assert_eq!((first.width, first.height, first.bytes), (8, 4, 64));
+    let again = block_on(storage.store_image(id.clone(), sample_image(2))).unwrap();
+    assert_eq!(again, first);
+    let stored = storage.read_image(&id).unwrap().unwrap();
+    assert_eq!(
+        (stored.mime.as_str(), stored.data),
+        ("image/png", vec![1; 64])
+    );
+    let usage = storage.image_usage().unwrap();
+    assert_eq!((usage.count, usage.bytes), (1, 64));
+
+    // 식별자 모양이 아니면 읽지도 저장하지도 않는다.
+    assert!(storage.read_image("../pangnote.db").is_err());
+    assert!(block_on(storage.store_image("zz".into(), sample_image(1))).is_err());
+    assert_eq!(storage.read_image(&"cd".repeat(32)).unwrap(), None);
+    storage.shutdown();
+}
+
+#[test]
+fn 쓰지_않는_이미지는_보관_기간이_지난_뒤에만_지운다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let used = "11".repeat(32);
+    let unused = "22".repeat(32);
+    block_on(storage.store_image(used.clone(), sample_image(1))).unwrap();
+    block_on(storage.store_image(unused.clone(), sample_image(2))).unwrap();
+    let note = block_on(storage.create_note(None)).unwrap();
+    block_on(storage.save_note(SaveNote {
+        id: note.id.clone(),
+        base_revision: note.revision,
+        title: String::new(),
+        doc: image_doc(&used),
+    }))
+    .unwrap();
+
+    // 처음 확인했을 때는 표시만 한다.
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    assert!(storage.image_meta(&unused).unwrap().is_some());
+    // 보관 기간이 지나기 전에는 지우지 않는다.
+    age_unused(&path, pangnote_lib::storage::KEEP_UNUSED_DAYS - 1);
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    age_unused(&path, pangnote_lib::storage::KEEP_UNUSED_DAYS + 1);
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 1);
+    assert_eq!(storage.image_meta(&unused).unwrap(), None);
+    assert!(storage.image_meta(&used).unwrap().is_some());
+    storage.shutdown();
+}
+
+#[test]
+fn 다시_쓰거나_버전_기록에_남은_이미지는_지우지_않는다() {
+    let (_dir, path) = temp_db();
+    let storage = Storage::open(&path).unwrap();
+    let id = "33".repeat(32);
+    block_on(storage.store_image(id.clone(), sample_image(3))).unwrap();
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    age_unused(&path, pangnote_lib::storage::KEEP_UNUSED_DAYS + 1);
+
+    // 표시된 뒤에 메모가 다시 쓰면 표시를 지운다.
+    let note = block_on(storage.create_note(None)).unwrap();
+    let saved = block_on(storage.save_note(SaveNote {
+        id: note.id.clone(),
+        base_revision: note.revision,
+        title: String::new(),
+        doc: image_doc(&id),
+    }))
+    .unwrap();
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    assert!(storage.image_meta(&id).unwrap().is_some());
+
+    // 메모에서 뺐어도 버전 기록에 남아 있으면 쓰는 것이다.
+    block_on(storage.save_note(SaveNote {
+        id: note.id.clone(),
+        base_revision: saved.revision,
+        title: String::new(),
+        doc: r#"{"type":"doc","content":[{"type":"paragraph"}]}"#.into(),
+    }))
+    .unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let versions: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM note_versions WHERE instr(doc, ?1) > 0",
+            [&id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    drop(conn);
+    let expected = usize::from(versions == 0);
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    age_unused(&path, pangnote_lib::storage::KEEP_UNUSED_DAYS + 1);
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), expected);
+    storage.shutdown();
+}

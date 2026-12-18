@@ -9,6 +9,7 @@ pub mod db;
 mod error;
 mod events;
 mod folders;
+mod images;
 mod index;
 mod location;
 mod notes;
@@ -35,6 +36,7 @@ pub use calendar::{CalendarItem, ItemKind};
 pub use error::StorageError;
 pub use events::{Event, EventInput, Repeat, Scope};
 pub use folders::Folder;
+pub use images::{ImageData, ImageMeta, ImageUsage, KEEP_UNUSED_DAYS, valid_id as valid_image_id};
 pub use location::{needs_move, resolve as resolve_data_dir};
 pub use notes::{
     CUSTOM_COLORS, DeletedNotes, EXTRA_COLORS, KEEP_DELETED_DAYS, ListFilter, Note, NoteCounts,
@@ -509,6 +511,42 @@ impl Storage {
         self.writer
             .write(move |conn| seneca::delete_history(conn, &id))
             .await
+    }
+
+    /// 준비한 이미지를 저장한다. 같은 이미지가 이미 있으면 그 정보를 준다.
+    pub async fn store_image(
+        &self,
+        id: String,
+        image: crate::image::Prepared,
+    ) -> Result<ImageMeta, StorageError> {
+        self.writer
+            .write(move |conn| images::insert(conn, &id, &image))
+            .await
+    }
+
+    /// 이미 저장된 이미지를 다시 쓰는 것으로 표시하고 그 정보를 준다.
+    pub async fn keep_image(&self, id: String) -> Result<ImageMeta, StorageError> {
+        self.writer.write(move |conn| images::keep(conn, &id)).await
+    }
+
+    pub fn image_meta(&self, id: &str) -> Result<Option<ImageMeta>, StorageError> {
+        let reader = self.lock_reader()?;
+        images::meta(&reader, id)
+    }
+
+    pub fn read_image(&self, id: &str) -> Result<Option<ImageData>, StorageError> {
+        let reader = self.lock_reader()?;
+        images::read(&reader, id)
+    }
+
+    pub fn image_usage(&self) -> Result<ImageUsage, StorageError> {
+        let reader = self.lock_reader()?;
+        images::usage(&reader)
+    }
+
+    /// 어디에서도 쓰지 않는 이미지를 정리하고 지운 수를 준다.
+    pub async fn sweep_images(&self) -> Result<usize, StorageError> {
+        self.writer.write(images::sweep).await
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
