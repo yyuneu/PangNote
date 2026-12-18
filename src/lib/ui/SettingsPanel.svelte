@@ -280,7 +280,8 @@
 
   function onKeydown(event: KeyboardEvent): void {
     // 확인 창이 열려 있으면 그 창이 Esc를 받는다.
-    if (event.key === "Escape" && restoreTarget === null && !purgeAsking) {
+    // 패치노트 창도 Esc를 스스로 받는다.
+    if (event.key === "Escape" && restoreTarget === null && !purgeAsking && !document.querySelector("[data-patch-notes]")) {
       event.preventDefault();
       event.stopPropagation();
       // 글꼴을 고르는 화면에서는 일반 항목으로 돌아간다.

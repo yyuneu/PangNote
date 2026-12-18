@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/nanum-pen-script':
+        specifier: 5.3.1
+        version: 5.3.1
       '@lucide/svelte':
         specifier: 1.84.0
         version: 1.84.0(svelte@5.59.2)
@@ -68,6 +71,9 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource/nanum-pen-script@5.3.1':
+    resolution: {integrity: sha512-rEj1lFM1bwsXuwNIg7ZIsJq9vQWoNillCEbnlH3ZD0vjreNGswMngKA+bYtxJQLrf7Kx4LjyByxhy232EfOkhA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -940,6 +946,8 @@ packages:
 snapshots:
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource/nanum-pen-script@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
