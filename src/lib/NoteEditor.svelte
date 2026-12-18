@@ -2148,7 +2148,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px 28px 16px;
+    --body-pad-top: 6px;
+    --body-pad-side: 28px;
+    padding: var(--body-pad-top) var(--body-pad-side) 16px;
   }
 
   .find-slot {
@@ -2199,7 +2201,9 @@
   /* 도구 모음은 본문 위에 겹쳐 아래에 붙는다. 본문의 끝에는 늘 그 높이만큼 자리를 둔다.
      자리를 바꾸지 않으므로 도구 모음이 오르내려도 글자는 움직이지 않고, 끝까지 내려도 마지막 줄이 가려지지 않는다. */
   .note.sticky .body {
-    padding: 14px 20px 58px;
+    --body-pad-top: 14px;
+    --body-pad-side: 20px;
+    padding: var(--body-pad-top) var(--body-pad-side) 58px;
     /* 화살표 키로 커서를 옮길 때 브라우저가 넘기는 자리도 도구 모음 위에 오게 한다. 값은 scrollInset과 같다. */
     scroll-padding-bottom: 58px;
   }
@@ -3178,6 +3182,10 @@
   /* 편집기 본문 */
   .body :global(.ProseMirror) {
     min-height: 100%;
+    /* 본문 옆과 위의 여백까지 편집기가 덮는다. 글의 자리는 그대로다. 여백을 눌러도 그 줄에 입력 막대가 놓이고,
+       여백에서 끌어 글을 고를 수 있다. 덮지 않으면 여백을 누를 때 막대가 사라진다. */
+    margin: calc(-1 * var(--body-pad-top)) calc(-1 * var(--body-pad-side)) 0;
+    padding: var(--body-pad-top) var(--body-pad-side) 0;
     outline: 0;
     color: var(--pn-text);
     /* 설정에서 고른 기본 글꼴이다. 고르지 않았으면 앱의 글꼴이다. */
