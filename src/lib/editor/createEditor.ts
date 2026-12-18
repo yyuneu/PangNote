@@ -251,7 +251,8 @@ const DEFAULT_INSET: ScrollInset = { top: 8, bottom: 8 };
 /**
  * 커서가 보이도록 본문을 넘길 때 위아래에서 가려지는 높이만큼 안쪽에 오게 한다. 메모 창의 도구 모음은 본문 위에 겹쳐
  * 있어서, 이 값이 없으면 마지막 줄에서 Enter를 누를 때 새 줄이 도구 모음 뒤에 놓인다.
- * 값은 넘길 때마다 읽으므로 찾기 줄처럼 열고 닫히는 것도 따라간다.
+ * ProseMirror는 속성을 플러그인을 만들 때 한 번만 읽고 각 변의 값은 넘길 때마다 읽는다. 그래서 변마다 읽는 함수를 둔다.
+ * 찾기 줄처럼 열고 닫히는 것도 따라간다.
  */
 const ScrollInsets = Extension.create<{ inset: (() => ScrollInset) | null }>({
   name: "scrollInsets",
@@ -259,22 +260,18 @@ const ScrollInsets = Extension.create<{ inset: (() => ScrollInset) | null }>({
     return { inset: null };
   },
   addProseMirrorPlugins() {
-    const sides = () => {
-      const { top, bottom } = this.options.inset?.() ?? DEFAULT_INSET;
-      return { top, bottom, left: 0, right: 0 };
+    const inset = (): ScrollInset => this.options.inset?.() ?? DEFAULT_INSET;
+    const sides = {
+      get top() {
+        return inset().top;
+      },
+      get bottom() {
+        return inset().bottom;
+      },
+      left: 0,
+      right: 0,
     };
-    return [
-      new Plugin({
-        props: {
-          get scrollThreshold() {
-            return sides();
-          },
-          get scrollMargin() {
-            return sides();
-          },
-        },
-      }),
-    ];
+    return [new Plugin({ props: { scrollThreshold: sides, scrollMargin: sides } })];
   },
 });
 

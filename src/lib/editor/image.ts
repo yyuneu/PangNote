@@ -82,6 +82,8 @@ const FOLD_MIN_WIDTH = 36;
 const FOLD_MAX_WIDTH = 120;
 /** 접고 펴는 시간이다. */
 const FOLD_MILLISECONDS = 280;
+/** 접은 이미지를 눌러 편 뒤 이 시간 안의 두 번 누르기는 같은 동작으로 본다. */
+const DOUBLE_CLICK_MILLISECONDS = 600;
 /** 한 번에 그림을 남기는 지운 이미지 수의 한도다. */
 const LEAVE_LIMIT = 3;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
@@ -201,7 +203,7 @@ function notify(editor: Editor, message: string): void {
 }
 
 /** 문서에서 식별자가 `id`인 이미지를 모두 뺀다. 저장하지 못한 이미지를 치울 때 쓴다. 뺀 수를 준다. */
-function dropImages(editor: Editor, id: string): number {
+export function dropImages(editor: Editor, id: string): number {
   const found: number[] = [];
   editor.state.doc.descendants((node, pos) => {
     if (node.type.name === IMAGE && node.attrs.id === id) found.push(pos);
@@ -667,15 +669,21 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       }
 
       // 접은 이미지는 누르면 펴진다. 고칠 수 없는 메모에서는 크게 본다.
+      // 두 번 누른 것의 둘째 누름은 다루지 않는다. 한 번 누른 일이 두 번 일어나지 않는다.
+      let unfoldedAt = -Infinity;
       dom.addEventListener("click", (event) => {
-        if (!current.fold || event.button !== 0) return;
+        if (!current.fold || event.button !== 0 || event.detail > 1) return;
         const pos = getPos();
         if (typeof pos !== "number") return;
-        if (this.editor.isEditable) this.editor.commands.setImageFold(pos, false);
-        else this.options.onOpen?.(current);
+        if (this.editor.isEditable) {
+          unfoldedAt = performance.now();
+          this.editor.commands.setImageFold(pos, false);
+        } else this.options.onOpen?.(current);
       });
       dom.addEventListener("dblclick", (event) => {
         event.preventDefault();
+        // 접은 이미지를 두 번 누른 것은 첫 누름이 이미 펴거나 크게 보았다. 창까지 따로 열지 않는다.
+        if (current.fold || performance.now() - unfoldedAt < DOUBLE_CLICK_MILLISECONDS) return;
         this.options.onOpen?.(current);
       });
       dom.addEventListener("contextmenu", (event) => {

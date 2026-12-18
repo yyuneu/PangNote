@@ -48,6 +48,7 @@ macro_rules! app_commands {
             commands::images::pick_image_file,
             commands::images::save_image_as,
             commands::images::open_image_window,
+            commands::images::image_window_target,
             commands::folders::list_folders,
             commands::folders::create_folder,
             commands::folders::rename_folder,
@@ -195,6 +196,7 @@ pub fn run() {
             app.manage(update::Updates::default());
             app.manage(commands::WidgetRoom::default());
             app.manage(commands::RolledNotes::default());
+            app.manage(commands::images::ImageWindowTarget::default());
             let storage = app.state::<Storage>();
             // 다른 판에서 자동 시작을 껐으면 이 판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
             if autostarted && !commands::autostart_enabled(&storage) {

@@ -83,7 +83,7 @@ export const FollowScroll = Extension.create({
 
           const step = (now: number): void => {
             if (!motion) return;
-            const seconds = Math.min(now - motion.time, FRAME_LIMIT_MILLISECONDS) / 1000;
+            const seconds = Math.max(0, Math.min(now - motion.time, FRAME_LIMIT_MILLISECONDS)) / 1000;
             motion.time = now;
             // 빈 자리를 둔 동안에는 본문이 더 짧아져도 브라우저가 위치를 줄이지 않는다. 빈 자리를 뺀 끝을 넘지 않게 목표를 고친다.
             if (spacer) {

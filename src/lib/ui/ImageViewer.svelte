@@ -25,10 +25,20 @@
   const CLICK_SLOP = 4;
 
   let root: HTMLElement;
+  let picture: HTMLImageElement;
   let scale = $state(1);
   let x = $state(0);
   let y = $state(0);
   let drag: { pointer: number; fromX: number; fromY: number; x: number; y: number; moved: boolean } | null = null;
+
+  /**
+   * 누른 자리가 그림 위인지다. 누르는 동안 포인터를 이 화면이 잡고 있어 이벤트의 대상은 그림이 아니다.
+   * 그래서 자리로 판단한다.
+   */
+  function overPicture(event: MouseEvent): boolean {
+    const box = picture.getBoundingClientRect();
+    return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+  }
 
   onMount(() => root.focus());
 
@@ -79,11 +89,11 @@
     const moved = drag.moved;
     drag = null;
     // 그림 밖을 누르면 닫는다. 그림을 누른 것은 닫지 않는다.
-    if (!standalone && !moved && !(event.target instanceof HTMLImageElement)) onclose();
+    if (!standalone && !moved && !overPicture(event)) onclose();
   }
 
   function onDoubleClick(event: MouseEvent): void {
-    if (!(event.target instanceof HTMLImageElement)) return;
+    if (!overPicture(event)) return;
     if (scale > 1) {
       scale = 1;
       x = 0;
@@ -99,7 +109,8 @@
     if (event.key === "Escape") {
       event.preventDefault();
       onclose();
-    } else if (event.key === "Tab") {
+    } else if (event.key === "Tab" && !standalone) {
+      // 메모를 덮은 화면에서는 포커스가 뒤로 나가지 않게 한다. 따로 뜬 창에서는 창의 단추로 갈 수 있어야 한다.
       event.preventDefault();
     }
   }
@@ -124,6 +135,7 @@
   onkeydown={onKeydown}
 >
   <img
+    bind:this={picture}
     src={imageUrl(id)}
     alt=""
     draggable="false"

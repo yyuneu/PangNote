@@ -118,6 +118,8 @@
   let ready = false;
   /** 마지막으로 저장한 값이다. 같은 값은 다시 저장하지 않는다. */
   let saved = serializeAppearance(DEFAULT_APPEARANCE);
+  /** 저장된 모양을 읽었는지다. 읽지 못한 채 저장하면 저장해 둔 색을 기본값으로 덮어쓴다. */
+  let appearanceLoaded = false;
   let appearanceTimer: ReturnType<typeof setTimeout> | undefined;
   let geometryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -195,6 +197,10 @@
   });
 
   async function persist(json: string): Promise<void> {
+    if (!appearanceLoaded) {
+      error = "위젯 모양을 불러오지 못해 바꾼 모양을 저장하지 않았어요. 위젯을 다시 열어 주세요.";
+      return;
+    }
     try {
       await setSetting(WIDGET_KEY, json);
       saved = json;
@@ -214,7 +220,7 @@
   async function settleForUpdate(): Promise<Settled> {
     if (modal) return "draft";
     await flushAppearance();
-    return "ready";
+    return !ready || serializeAppearance(appearance) === saved ? "ready" : "unsaved";
   }
 
   /** 모양을 바꾼다. 고른 종류는 판에 바로 표시되고, 화면은 움직임과 함께 따라 바뀐다. */
@@ -366,6 +372,7 @@
         if (disposed) return;
         const stored = parseAppearance(value);
         saved = serializeAppearance(stored);
+        appearanceLoaded = true;
         // 새로 띄운 위젯은 기본형으로 시작한다. 창도 기본형의 크기로 열려 있다. 투명도와 색은 그대로 둔다.
         appearance = fresh ? { ...stored, type: DEFAULT_APPEARANCE.type } : stored;
         type = appearance.type;

@@ -33,10 +33,10 @@
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
-  import { IMAGE_MIN_WIDTH, looksLikeImage, RESIZE_EVENT, selectedImage, startImageFile, type ImageAttrs } from "./editor/image";
+  import { dropImages, IMAGE_MIN_WIDTH, looksLikeImage, RESIZE_EVENT, selectedImage, startImageFile, type ImageAttrs } from "./editor/image";
   import { IMAGE_SIZES, imageRoom, refreshImageShare, widestImage, widthForShare } from "./editor/imageStart";
-  import { settleImages } from "./editor/imageStore";
-  import { openImageWindow, pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
+  import { forgetFailedImage, settleImages } from "./editor/imageStore";
+  import { getImageMeta, openImageWindow, pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
   import ImageSizePanel from "./ui/ImageSizePanel.svelte";
   import ImageViewer from "./ui/ImageViewer.svelte";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
@@ -319,7 +319,15 @@
     editor?.state.doc.descendants((node) => {
       if (node.type.name === "image") ids.add(String(node.attrs.id));
     });
-    await settleImages(ids);
+    const failed = await settleImages(ids);
+    // 저장하지 못한 이미지는 문서를 저장하기 전에 뺀다. 그림이 없는 자리만 남은 문서로 닫지 않는다.
+    // 같은 이미지가 전부터 저장되어 있었으면 문서의 것은 멀쩡하므로 둔다. 확인하지 못하면 건드리지 않는다.
+    for (const [id, message] of failed) {
+      const meta = await getImageMeta(id).catch(() => undefined);
+      if (meta === undefined) continue;
+      forgetFailedImage(id);
+      if (meta === null && editor && !editor.isDestroyed && dropImages(editor, id) > 0) showNotice(message, true);
+    }
     return client ? client.flush() : true;
   }
 
@@ -528,6 +536,8 @@
     };
     const picked = selectedImage(editor.state);
     if (picked?.pos !== imageSel?.pos || picked?.attrs.id !== imageSel?.attrs.id || picked?.attrs.w !== imageSel?.attrs.w || picked?.attrs.fold !== imageSel?.attrs.fold) {
+      // 크기를 바꾸거나 접는 도중에 그 이미지가 없어지면 끝났다는 알림이 오지 않는다. 막대가 계속 숨지 않게 푼다.
+      if (picked?.pos !== imageSel?.pos || picked?.attrs.id !== imageSel?.attrs.id) resizingImage = false;
       imageSel = picked;
     }
     if (!picked) sizePanelOpen = false;
@@ -698,7 +708,7 @@
 
   /** 커서가 있는 문단을 본문이나 제목으로 바꾼다. 같은 단계를 다시 고르면 바꾸지 않는다. */
   function setTextStyle(level: 0 | 1 | 2 | 3): void {
-    if (!editor || level === active.heading) {
+    if (!editor || !editable || level === active.heading) {
       editor?.commands.focus();
       return;
     }
@@ -869,8 +879,15 @@
   async function insertDropped(target: DropTarget, total: number, paths: Promise<DroppedEntry[] | null>): Promise<void> {
     const spot = { ...target };
     dropping.add(spot);
-    const dropped = await paths;
-    dropping.delete(spot);
+    try {
+      await placeDropped(spot, total, await paths);
+    } finally {
+      // 넣을 때까지 자리를 지킨다. 기다리는 사이에 앞에 친 글만큼 자리가 따라 옮겨진다.
+      dropping.delete(spot);
+    }
+  }
+
+  async function placeDropped(spot: DropTarget, total: number, dropped: DroppedEntry[] | null): Promise<void> {
     if (!editor || !editable) return;
     const entries = dropped ?? [];
     const links = entries.map(({ path, kind, image }) =>
@@ -927,7 +944,8 @@
   function submitLink(attrs: FileLinkAttrs): void {
     const target = linkDialog;
     linkDialog = null;
-    if (!editor || target === null) return;
+    // 창을 연 뒤에 편집이 막혔으면(충돌, 삭제) 문서를 바꾸지 않는다.
+    if (!editor || !editable || target === null) return;
     if (target.editPos !== null) {
       if (!isLinkAt(target.editPos, target.path)) {
         showNotice(LINK_MOVED, true);
@@ -1073,9 +1091,12 @@
 
   /** 이미지를 따로 뜨는 창에서 크게 본다. 창을 열지 못하면 이 메모 안에서 보여 준다. */
   function viewImage(id: string): void {
-    openImageWindow(id).catch(() => {
-      viewing = id;
-    });
+    // 저장하는 중인 이미지는 끝난 뒤에 연다. 저장소에 아직 없으면 창이 열리지 않는다.
+    settleImages(new Set([id]))
+      .then(() => openImageWindow(id))
+      .catch(() => {
+        viewing = id;
+      });
   }
 
   function closeViewer(): void {
@@ -1148,7 +1169,7 @@
   }
 
   function applyDueDate(value: string | null): void {
-    if (!editor || dueTargetId === null) return;
+    if (!editor || !editable || dueTargetId === null) return;
     if (value !== null && !isValidDateString(value)) return;
     const pos = findParagraphById(dueTargetId);
     if (pos !== null) {

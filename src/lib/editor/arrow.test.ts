@@ -130,3 +130,13 @@ describe("화살표의 움직임에 쓰는 판정", () => {
     expect(restoredSource(editor.state.tr.delete(3, 4))).toBeNull();
   });
 });
+
+describe("조합이 끝난 뒤", () => {
+  it("커서 앞에 이미 있던 ->는 바꾸지 않는다", () => {
+    setup([paragraph("a->")]);
+    editor.commands.setTextSelection(4);
+    editor.view.dom.dispatchEvent(new Event("compositionend"));
+    vi.runOnlyPendingTimers();
+    expect(text()).toBe("a->");
+  });
+});
