@@ -170,6 +170,8 @@
     inset: 0;
     z-index: 95;
     display: grid;
+    /* 줄의 높이를 창 안으로 묶는다. 묶지 않으면 긴 글과 이미지의 높이만큼 줄이 커져 창이 화면 아래로 밀린다. */
+    grid-template-rows: minmax(0, 1fr);
     place-items: center;
     padding: 24px;
     background: var(--pn-scrim);
@@ -263,6 +265,7 @@
   /* 바뀐 화면을 보여 주는 이미지다. 창의 폭을 넘지 않는다. */
   .picture {
     display: block;
+    box-sizing: border-box;
     max-width: 100%;
     height: auto;
     margin: 10px 0 14px;
