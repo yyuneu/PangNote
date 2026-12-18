@@ -7,9 +7,11 @@
 export interface HelpItem {
   target: string;
   name: string;
-  /** 이름 위에 작게 표시하는 한 줄 설명이다. */
+  /** 한 장에 함께 보이는 묶음이다. 1은 메모와 창 다루기, 2는 글쓰기, 3은 그 밖이다. 묶음의 차례대로 장을 나눈다. */
+  topic: 1 | 2 | 3;
+  /** 이름 아래에 작게 표시하는 한 줄 설명이다. */
   description: string;
-  /** 함께 표시할 단축키다. */
+  /** 이 기능의 단축키다. 단축키 목록에 있는지 테스트로 확인한다. 안내에는 적지 않는다. */
   keys?: string;
   /** 버튼 하나가 아니라 여러 버튼의 묶음이면 점선 테두리로 표시한다. */
   group?: boolean;
@@ -18,14 +20,14 @@ export interface HelpItem {
 }
 
 /**
- * 안내 항목이다. 차례가 중요도다. 창이 작아 이름만 보여도 설명 글이 만나면 뒤의 항목부터 뺀다.
- * 설명 글이 차례로 나타나는 순서도 이 차례다.
+ * 안내 항목이다. 같은 묶음 안에서는 이 차례대로 장에 놓인다. 설명 글이 차례로 나타나는 순서도 이 차례다.
  */
 export const HELP_ITEMS: HelpItem[] = [
   {
     // 메모 관리 창의 버튼이다. 바로 아래에 보기 묶음이 있으므로 설명을 옆에 둔다.
     target: "new-note",
-    name: "새 메모",
+    topic: 1,
+    name: "새 메모 쓰기",
     description: "빈 메모를 새로 만들어요",
     keys: "Ctrl+N",
     group: true,
@@ -34,24 +36,28 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     // 독립 메모 창의 머리띠에 있는 버튼이다.
     target: "new-sticky",
-    name: "새 메모",
+    topic: 1,
+    name: "새 메모 쓰기",
     description: "메모 창을 하나 더 열어요",
     keys: "Ctrl+N",
   },
   {
     target: "checkbox",
-    name: "체크박스",
+    topic: 2,
+    name: "할 일로 만들기",
     description: "문단을 할 일로 바꿔요",
     keys: "Ctrl+Shift+C",
   },
   {
     target: "due",
-    name: "마감일",
+    topic: 2,
+    name: "마감일 설정",
     description: "남은 날을 D-Day로 보여줘요",
     keys: "Ctrl+Shift+D",
   },
   {
     target: "views",
+    topic: 1,
     name: "보기",
     description: "할 일, 예정, 캘린더, 즐겨찾기를 골라 봐요",
     group: true,
@@ -60,23 +66,27 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     // 캘린더 화면과 캘린더 위젯의 버튼이다. 위젯의 오늘 중심형에서는 목록 아래의 글자 버튼이다.
     target: "cal-add",
+    topic: 1,
     name: "일정 추가",
     description: "고른 날에 Todo나 일정을 더해요",
   },
   {
     target: "cal-nav",
+    topic: 1,
     name: "넘기기",
     description: "달력을 앞뒤로 넘겨요",
     group: true,
   },
   {
     target: "cal-views",
+    topic: 1,
     name: "캘린더 보기",
     description: "월, 주, 일, 목록으로 바꿔요",
     group: true,
   },
   {
     target: "cal-quick",
+    topic: 1,
     name: "바로 더하기",
     description: "종류를 고르고 제목을 쳐요",
     keys: "Enter",
@@ -84,137 +94,162 @@ export const HELP_ITEMS: HelpItem[] = [
   },
   {
     target: "cal-widget",
+    topic: 3,
     name: "캘린더 위젯",
     description: "바탕화면에 캘린더를 띄워요",
   },
   {
     target: "widget-more",
+    topic: 1,
     name: "위젯 모양",
     description: "종류, 투명도, 색을 바꿔요",
   },
   {
     // 세네카 계산기의 첫째 내지의 용지 버튼이다.
     target: "seneca-paper",
+    topic: 1,
     name: "용지 선택",
     description: "용지와 평량을 고르면 두께가 채워져요",
   },
   {
     target: "seneca-basis",
+    topic: 1,
     name: "기준 인쇄소",
     description: "맡길 인쇄소의 두께와 보정을 먼저 써요",
   },
   {
     target: "seneca-mixed",
+    topic: 1,
     name: "혼합 내지",
     description: "용지가 다른 내지를 함께 계산해요",
   },
   {
     target: "seneca-method",
+    topic: 1,
     name: "계산 방법",
     description: "계산식과 용지 두께의 출처를 봐요",
   },
   {
     target: "seneca-more",
+    topic: 1,
     name: "더보기",
     description: "계산 기록, 용지 관리, 프리셋, 색상",
   },
   {
     target: "search",
-    name: "검색",
+    topic: 1,
+    name: "메모 찾기",
     description: "제목과 본문에서 찾아요",
     keys: "Ctrl+K",
   },
   {
     target: "text-style",
+    topic: 2,
     name: "글자 크기",
     description: "본문과 제목 1 · 2 · 3",
     keys: "Ctrl+Alt+0~3",
   },
   {
     target: "format",
-    name: "글자 서식",
+    topic: 2,
+    name: "글자 꾸미기",
     description: "굵게 · 기울임 · 밑줄 · 취소선",
     keys: "Ctrl+B / I / U",
     group: true,
   },
   {
     target: "file-link",
-    name: "파일/폴더 링크",
+    topic: 2,
+    name: "파일·폴더 연결",
     description: "파일, 폴더, NAS 경로를 메모에 연결해요",
     keys: "Ctrl+O",
   },
   {
     target: "copy-chip",
+    topic: 2,
     name: "클릭 복사",
     description: "고른 글자나 커서가 있는 낱말을 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
   },
   {
     target: "pin",
+    topic: 1,
     name: "항상 위에",
     description: "다른 창 위에 고정해요",
   },
   {
     target: "detach",
+    topic: 1,
     name: "바탕화면에 띄우기",
     description: "메모를 바탕화면에 붙여 둬요",
   },
   {
     target: "folders",
-    name: "폴더",
+    topic: 1,
+    name: "폴더 만들기",
     description: "메모를 묶어 둬요. +로 만들고 …로 바꿔요",
     side: true,
   },
   {
     target: "favorite",
+    topic: 1,
     name: "즐겨찾기",
     description: "자주 보는 메모에 별을 달아요",
   },
   {
     // 메모 관리 창의 더보기다. 독립 메모 창의 더보기는 메뉴가 달라 따로 둔다.
     target: "more",
+    topic: 3,
     name: "더보기",
     description: "메모 색상, 글꼴, 버전 기록, 지우기",
   },
   {
     target: "sticky-more",
+    topic: 3,
     name: "더보기",
     description: "메모 색상, 글꼴, 메모 목록 열기",
   },
   {
     target: "help",
+    topic: 3,
     name: "사용법",
     description: "언제든 다시 볼 수 있어요",
     keys: "F1 / Ctrl+/",
   },
   {
     target: "lists",
+    topic: 2,
     name: "목록",
     description: "글머리 기호와 번호 목록",
     group: true,
   },
   {
     target: "folder-pick",
+    topic: 3,
     name: "폴더 옮기기",
     description: "메모를 다른 폴더로 옮겨요",
   },
   {
     target: "settings",
+    topic: 3,
     name: "설정",
     description: "테마, 작업표시줄, 단축키, 백업",
   },
   {
     target: "seneca",
+    topic: 3,
     name: "세네카 계산기",
     description: "책등 두께를 계산해요",
   },
   {
     // 창이 좁아 도구를 숨겼을 때만 보인다.
     target: "toolbar-more",
+    topic: 2,
     name: "숨은 도구",
     description: "좁아서 숨은 도구를 열어요",
   },
   {
     target: "save-status",
+    topic: 3,
     name: "자동 저장",
     description: "입력하는 즉시 저장돼요",
     keys: "Ctrl+S",
