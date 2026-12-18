@@ -540,6 +540,11 @@
     --drop-bottom: 71px;
   }
 
+  /* 도구 모음이 내려가 있으면 새 버전 알림도 그만큼 내려와 창의 아래 끝에서 솟는다. */
+  .sticky:has(:global(.note.sticky.tucked)) {
+    --drop-shift: 45px;
+  }
+
   /* 메모 창이 열리면 내용이 부드럽게 떠오른다. 머리띠는 위에서 내려온다. */
   .sticky {
     animation: rise-soft 0.5s var(--pn-ease-soft) backwards;

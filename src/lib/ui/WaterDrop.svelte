@@ -464,6 +464,9 @@
     justify-content: center;
     height: 30px;
     pointer-events: none;
+    /* 물이 솟는 면(도구 모음)이 내려가면 같은 시간과 곡선으로 함께 내려간다. */
+    translate: 0 var(--drop-shift, 0px);
+    transition: translate 380ms var(--pn-ease-soft);
   }
 
   /* 창의 아래에서 솟는다. 물이 창의 아래 가장자리 밖에서 올라온다. */

@@ -1832,6 +1832,11 @@
     --drop-bottom: 71px;
   }
 
+  /* 도구 모음이 내려가면 물방울도 그 높이만큼 함께 내려가, 물이 창의 아래 끝에서 솟는다. */
+  .note.sticky.tucked {
+    --drop-shift: 45px;
+  }
+
   /* 끌어온 파일이 놓일 자리다. 줄 사이에서는 눕고 글 옆에서는 선다. 포인터를 따라 모양을 바꾸며 미끄러진다. */
   .drop-line {
     position: absolute;
@@ -2034,6 +2039,7 @@
 
   /* 클릭 복사: 시안처럼 옅은 바탕에 가는 테를 두른 둥근 네모다. 높이와 글자 크기는 파일 링크와 같다. */
   .body :global(.pn-copychip) {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -2056,6 +2062,13 @@
       background-color 200ms var(--pn-ease-soft),
       box-shadow 200ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
+  }
+
+  /* 위아래의 틈과 둥근 모서리를 눌러도 복사한다. 좌우의 틈은 그대로 커서가 놓이는 자리다. */
+  .body :global(.pn-copychip::after) {
+    position: absolute;
+    inset: -3px 0;
+    content: "";
   }
 
   .body :global(.pn-copychip::before) {
