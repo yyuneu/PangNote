@@ -2157,6 +2157,39 @@
     }
   }
 
+  /*
+   * `->`를 치면 화살표가 왼쪽에서 뻗어 나온다. 되돌린 `->`도 같은 움직임으로 돌아온다. 끝나면 장식을 치운다(arrow.ts).
+   * transform은 줄 안의 글자에 적용되지 않으므로 움직이는 동안만 inline-block으로 둔다. 글자의 폭은 그대로다.
+   */
+  .body :global(.pn-arrow-in) {
+    display: inline-block;
+    transform-origin: 0 55%;
+    animation: pn-arrow-in 360ms var(--pn-ease-spring);
+  }
+
+  @keyframes -global-pn-arrow-in {
+    from {
+      opacity: 0;
+      transform: translateX(-0.3em) scaleX(0.2);
+    }
+
+    /* 투명도에 넘치는 곡선을 쓰면 깜빡이므로 앞에서 다 드러낸다. */
+    45% {
+      opacity: 1;
+    }
+  }
+
+  /* 지운 화살표의 그림은 제자리에서 폭이 줄어든다. 줄바꿈과 선택에 끼어들지 않는다. */
+  .body :global(.pn-arrow-out) {
+    display: inline-block;
+    overflow: hidden;
+    transform-origin: 0 55%;
+    vertical-align: bottom;
+    white-space: pre;
+    pointer-events: none;
+    user-select: none;
+  }
+
   /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
   .body :global(.pn-filelink.leaving),
   .body :global(.pn-copychip.leaving) {
