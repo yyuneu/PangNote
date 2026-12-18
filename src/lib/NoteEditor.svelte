@@ -288,7 +288,12 @@
    */
   export async function flush(): Promise<boolean> {
     // 넣은 이미지의 저장이 끝난 뒤에 문서를 저장한다. 문서만 남고 이미지가 없는 상태로 닫지 않는다.
-    await settleImages();
+    // 이 메모에 든 이미지만 기다린다. 다른 메모에서 줄이고 있는 이미지 때문에 늦어지지 않는다.
+    const ids = new Set<string>();
+    editor?.state.doc.descendants((node) => {
+      if (node.type.name === "image") ids.add(String(node.attrs.id));
+    });
+    await settleImages(ids);
     return client ? client.flush() : true;
   }
 
@@ -749,12 +754,13 @@
       image ? image : { path, name: defaultLinkName(path), kind: kind ?? guessLinkKind(path) },
     );
     const tooBig = entries.filter((entry) => entry.tooBig).length;
+    // 문서에 넣기 전에 저장을 시작한다. 넣는 순간 화면이 저장 중인 이미지로 알아보고 끝나기를 기다린다.
+    // 줄이고 저장하는 일은 뒤에서 한다.
+    for (const { path, image } of entries) if (image) startImageFile(image.id, path);
     if (!dropLinks(editor, spot, links)) {
       showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
       return;
     }
-    // 문서에는 이미 들어갔다. 줄이고 저장하는 일은 뒤에서 한다.
-    for (const { path, image } of entries) if (image) startImageFile(image.id, path);
     if (tooBig > 0) {
       showNotice(`너무 큰 이미지 ${tooBig}개는 링크로 넣었어요.`);
     } else if (total > DROP_LIMIT) {

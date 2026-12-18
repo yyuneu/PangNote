@@ -75,7 +75,8 @@ function jpegSize(bytes: Uint8Array): ImageSize | null {
     }
     const length = view.getUint16(at + 2);
     if (length < 2) return null;
-    if (marker === 0xe1) orientation = exifOrientation(view, at + 4, length - 2);
+    // EXIF 뒤에 오는 다른 APP1(XMP)이 읽은 방향을 지우지 않게 한다.
+    if (marker === 0xe1 && orientation === 1) orientation = exifOrientation(view, at + 4, length - 2);
     // 크기가 적힌 표시(SOF)다. 허프만 표(C4), 산술 부호(CC), JPG(C8)는 아니다.
     const frame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (frame) {

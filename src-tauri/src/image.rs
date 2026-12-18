@@ -259,6 +259,10 @@ mod platform {
     impl Opened {
         /// 저장할 크기다. 방향을 반영하기 전이다.
         fn fitted(&self) -> (u32, u32) {
+            // 움직이는 그림은 줄이지 않는다.
+            if self.kind == Kind::Gif {
+                return (self.width, self.height);
+            }
             fit(self.width, self.height)
         }
 
@@ -296,6 +300,13 @@ mod platform {
         let frame = unsafe { decoder.GetFrame(0) }.map_err(|_| ImageError::Unsupported)?;
         let (mut width, mut height) = (0, 0);
         unsafe { frame.GetSize(&mut width, &mut height) }.map_err(failed)?;
+        // 움직이는 그림은 첫 장면이 전체보다 작을 수 있다. 화면은 머리말에 적힌 전체 크기로 그린다.
+        if kind == Kind::Gif && bytes.len() >= 10 {
+            let side = |at: usize| u32::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+            if side(6) > 0 && side(8) > 0 {
+                (width, height) = (side(6), side(8));
+            }
+        }
         if width == 0 || height == 0 {
             return Err(ImageError::Unsupported);
         }

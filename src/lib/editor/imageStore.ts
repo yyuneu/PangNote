@@ -22,7 +22,7 @@ interface Entry extends PendingImage {
 }
 
 const entries = new Map<string, Entry>();
-const running = new Set<Promise<void>>();
+const running = new Map<string, Promise<void>>();
 const failureListeners = new Set<(id: string, message: string) => void>();
 
 /** 저장하는 중이거나 방금 저장한 이미지의 상태다. 모르는 이미지는 `null`이고 저장된 주소로 읽으면 된다. */
@@ -65,26 +65,40 @@ export function startImage(id: string, store: () => Promise<ImageMeta>, preview:
   if (entries.has(id)) return;
   const entry: Entry = { stored: false, preview: preview ? URL.createObjectURL(preview) : null, listeners: new Set() };
   entries.set(id, entry);
-  const task = store().then(
-    (meta) => {
+  const task = (async () => {
+    try {
+      const meta = await store();
+      // 넣는 사이에 파일의 내용이 바뀌면 다른 이미지가 저장된다. 문서의 식별자와 맞지 않으므로 실패로 다룬다.
       if (meta.id !== id) throw new Error("이미지를 넣지 못했어요. 다시 해 주세요.");
       entry.stored = true;
       for (const listener of [...entry.listeners]) listener();
       setTimeout(() => release(id, entry), RELEASE_MILLISECONDS);
-    },
-    (cause: unknown) => {
+    } catch (cause) {
+      // 기다리던 화면은 저장된 주소로 다시 읽는다. 같은 이미지가 전부터 저장되어 있었으면 그대로 보인다.
+      const waiting = [...entry.listeners];
       release(id, entry);
+      for (const listener of waiting) listener();
       const message = messageOf(cause);
       for (const listener of [...failureListeners]) listener(id, message);
-    },
-  );
-  running.add(task);
-  void task.finally(() => running.delete(task));
+    }
+  })();
+  running.set(id, task);
+  const done = (): void => {
+    if (running.get(id) === task) running.delete(id);
+  };
+  task.then(done, done);
 }
 
-/** 저장하는 중인 이미지가 모두 끝날 때까지 기다린다. 창을 닫거나 업데이트하기 전에 부른다. */
-export async function settleImages(): Promise<void> {
-  while (running.size > 0) await Promise.allSettled([...running]);
+/**
+ * 저장하는 중인 이미지가 끝날 때까지 기다린다. `ids`를 주면 그 이미지만 기다린다.
+ * 문서를 저장하거나 창을 닫기 전에 부른다.
+ */
+export async function settleImages(ids?: ReadonlySet<string>): Promise<void> {
+  for (;;) {
+    const tasks = [...running].filter(([id]) => !ids || ids.has(id)).map(([, task]) => task);
+    if (tasks.length === 0) return;
+    await Promise.allSettled(tasks);
+  }
 }
 
 /** 내용의 SHA-256을 소문자 16진수로 준다. 이미지의 식별자다. */

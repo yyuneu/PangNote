@@ -3,7 +3,7 @@ import type { Fragment, Node as ProseNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
-import { imageUrl, importImageFile, storeImage } from "../ipc/images";
+import { getImageMeta, imageUrl, importImageFile, storeImage } from "../ipc/images";
 import { EASE_OUT, EASE_SOFT } from "../motion/ease";
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { slideFrom } from "../motion/transitions";
@@ -139,7 +139,8 @@ export async function addImageFiles(editor: Editor, files: File[]): Promise<void
       }
       if (size) {
         const id = await imageId(bytes);
-        const fitted = fitImage(size.width, size.height);
+        // 움직이는 그림은 줄이지 않고 그대로 저장한다.
+        const fitted = size.type === "gif" ? size : fitImage(size.width, size.height);
         // 줄이지 않는 이미지는 받은 내용을 그대로 저장하므로 그 내용을 바로 보여 준다.
         // 줄여야 하는 큰 이미지는 화면에서 펼치지 않고 저장이 끝난 것을 보여 준다.
         const preview = fitted.width === size.width ? new Blob([bytes], { type: `image/${size.type}` }) : null;
@@ -325,7 +326,13 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
   onCreate() {
     const { editor, storage } = this;
     storage.stopFailures = onImageFailed((id, message) => {
-      if (!editor.isDestroyed && dropImages(editor, id) > 0) this.options.onError?.(message);
+      // 같은 이미지가 전부터 저장되어 있으면 문서의 것은 멀쩡하다. 저장소에 없다고 확인된 때에만 뺀다.
+      getImageMeta(id).then(
+        (meta) => {
+          if (meta === null && !editor.isDestroyed && dropImages(editor, id) > 0) this.options.onError?.(message);
+        },
+        () => {},
+      );
     });
     // 이미지를 넣고 지울 때 아래 글이 한 번에 건너뛰지 않게 한다. 변경 직전에 내용의 아래 끝과 지워질 이미지를 재 둔다.
     storage.before = ({ transaction }) => {

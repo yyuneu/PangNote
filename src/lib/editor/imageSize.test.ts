@@ -36,6 +36,9 @@ describe("readImageSize", () => {
     expect(readImageSize(jpeg(4000, 3000))).toEqual({ width: 4000, height: 3000, type: "jpeg" });
     expect(readImageSize(jpeg(4000, 3000, exif(6)))).toEqual({ width: 3000, height: 4000, type: "jpeg" });
     expect(readImageSize(jpeg(4000, 3000, exif(3)))).toEqual({ width: 4000, height: 3000, type: "jpeg" });
+    // EXIF 뒤에 XMP가 든 APP1이 와도 읽은 방향이 남는다.
+    const xmp = [0xff, 0xe1, 0x00, 0x08, 0x68, 0x74, 0x74, 0x70, 0x3a, 0x2f];
+    expect(readImageSize(jpeg(4000, 3000, [...exif(6), ...xmp]))).toEqual({ width: 3000, height: 4000, type: "jpeg" });
   });
 
   it("GIF와 WebP의 크기를 읽는다", () => {

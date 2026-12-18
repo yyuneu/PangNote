@@ -62,3 +62,8 @@ export function pickImageFile(): Promise<string | null> {
 export function saveImageAs(id: string): Promise<boolean> {
   return invoke<boolean>("save_image_as", { id });
 }
+
+/** 저장된 이미지의 정보다. 저장소에 없으면 `null`이다. */
+export function getImageMeta(id: string): Promise<ImageMeta | null> {
+  return invoke<ImageMeta | null>("image_meta", { id });
+}

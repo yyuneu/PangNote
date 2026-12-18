@@ -6,6 +6,7 @@ vi.mock("../ipc/images", () => ({
   imageUrl: (id: string) => `http://pnimg.localhost/${id}`,
   storeImage: vi.fn(),
   importImageFile: vi.fn(),
+  getImageMeta: vi.fn(async () => null),
 }));
 
 import { createNoteEditor } from "./createEditor";
