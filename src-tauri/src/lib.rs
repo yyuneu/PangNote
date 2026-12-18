@@ -3,6 +3,7 @@ mod autostart;
 mod bench;
 mod commands;
 mod fonts;
+pub mod image;
 mod links;
 mod package;
 mod shortcut;
@@ -38,6 +39,12 @@ macro_rules! app_commands {
             commands::notes::list_notes,
             commands::notes::reorder_notes,
             commands::notes::set_note_folder,
+            commands::images::store_image,
+            commands::images::probe_image_file,
+            commands::images::import_image_file,
+            commands::images::image_meta,
+            commands::images::read_image,
+            commands::images::image_usage,
             commands::folders::list_folders,
             commands::folders::create_folder,
             commands::folders::rename_folder,
@@ -261,6 +268,18 @@ pub fn run() {
             Ok(())
         });
 
+    // 메모의 이미지를 화면에 내준다. DB에서 읽는 동안 화면을 막지 않게 별도 스레드에서 답한다.
+    let builder = builder.register_asynchronous_uri_scheme_protocol(
+        commands::images::SCHEME,
+        |context, request, responder| {
+            let app = context.app_handle().clone();
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(commands::images::serve(&app, &path));
+            });
+        },
+    );
+
     #[cfg(not(feature = "bench"))]
     let builder = builder.invoke_handler(app_commands![]);
     #[cfg(feature = "bench")]
@@ -412,6 +431,10 @@ fn start_backup_schedule(app: AppHandle) {
                     } else {
                         since.is_ok()
                     };
+                    // 쓰지 않는 이미지도 백업이 있을 때만 정리한다.
+                    if backed_up {
+                        let _ = tauri::async_runtime::block_on(storage.sweep_images());
+                    }
                     let purged = backed_up
                         && tauri::async_runtime::block_on(storage.purge_expired_notes())
                             .is_ok_and(|count| count > 0);

@@ -66,7 +66,8 @@ fn 순서_열을_더하면_기존_메모는_최근_수정순으로_놓이고_내
         &path,
         &format!(
             "ALTER TABLE notes DROP COLUMN position;
-             DELETE FROM schema_migrations WHERE version = 13;
+             DROP TABLE images;
+             DELETE FROM schema_migrations WHERE version >= 13;
              UPDATE notes SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = '{a}';
              UPDATE notes SET updated_at = '2026-01-03T00:00:00.000Z' WHERE id = '{b}';
              UPDATE notes SET updated_at = '2026-01-02T00:00:00.000Z' WHERE id = '{c}';"

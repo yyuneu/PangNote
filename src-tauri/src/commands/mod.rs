@@ -5,6 +5,7 @@
 pub mod backup;
 pub mod calendar;
 pub mod folders;
+pub mod images;
 pub mod links;
 pub mod note_roll;
 pub mod note_windows;
