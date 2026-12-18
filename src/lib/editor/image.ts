@@ -9,6 +9,7 @@ import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { slideFrom } from "../motion/transitions";
 import { contentBottom, followers, SLIDE_LIMIT, SLIDE_MILLISECONDS } from "./createEditor";
 import { fitImage, IMAGE_MAX_BYTES, IMAGE_MAX_PIXELS, readImageSize } from "./imageSize";
+import { IMAGE_MIN_WIDTH, imageRoom, refreshImageShare, rememberImageWidth, startWidth } from "./imageStart";
 import { imageId, onImageFailed, pendingImage, startImage, watchImage } from "./imageStore";
 
 /**
@@ -45,9 +46,9 @@ declare module "@tiptap/core" {
   }
   interface Commands<ReturnType> {
     image: {
-      /** 커서 자리에 이미지를 넣는다. 이미지를 받지 않는 글(코드 블록)이면 그 글 뒤에 넣는다. */
+      /** 커서 자리에 이미지를 넣는다. 이미지를 받지 않는 글(코드 블록)이면 그 글 뒤에 넣는다. 보이는 폭은 마지막으로 정한 크기를 따른다. */
       insertImage: (attrs: Omit<ImageAttrs, "w">) => ReturnType;
-      /** `pos`의 이미지가 보이는 폭을 정한다. `null`이면 제 크기로 돌린다. */
+      /** `pos`의 이미지가 보이는 폭을 정한다. `null`이면 제 크기로 돌린다. 정한 크기는 다음에 넣는 이미지가 따른다. */
       setImageWidth: (pos: number, w: number | null) => ReturnType;
       /** `pos`의 이미지를 지운다. */
       removeImage: (pos: number) => ReturnType;
@@ -58,8 +59,7 @@ declare module "@tiptap/core" {
 export const IMAGE = "image";
 /** 한 번에 붙여 넣는 이미지 수의 한도다. */
 const PASTE_LIMIT = 10;
-/** 보이는 폭의 최솟값이다. 이보다 작게 줄이지 않는다. */
-export const IMAGE_MIN_WIDTH = 40;
+export { IMAGE_MIN_WIDTH };
 /** 크기를 끌어 바꾸기 시작하고 끝낼 때 이미지 요소에서 나가는 이벤트다. `detail`은 끄는 중인지다. */
 export const RESIZE_EVENT = "pn-image-resize";
 /** 끄는 동안 이미지 아래에 두는 여유다. 크기 표시가 들어간다. */
@@ -108,9 +108,9 @@ export function pastedImages(data: DataTransfer | null): File[] {
 }
 
 /** 커서 자리에 이미지를 넣는 변경을 만든다. 이미지를 받지 않는 글이면 그 글 뒤에 새 문단으로 넣는다. */
-export function insertImageAt(state: EditorState, attrs: Omit<ImageAttrs, "w">): Transaction | null {
+export function insertImageAt(state: EditorState, attrs: Omit<ImageAttrs, "w">, w: number | null = null): Transaction | null {
   const type = state.schema.nodes[IMAGE];
-  const node = type.create({ ...attrs, w: null });
+  const node = type.create({ ...attrs, w });
   const { $from, $to } = state.selection;
   const tr = state.tr;
   if ($from.parent.isTextblock && !$from.parent.canReplaceWith($from.index(), $to.sameParent($from) ? $to.index() : $from.index(), type)) {
@@ -128,6 +128,7 @@ export function insertImageAt(state: EditorState, attrs: Omit<ImageAttrs, "w">):
  */
 export async function addImageFiles(editor: Editor, files: File[]): Promise<void> {
   const fail = (message: string): void => notify(editor, message);
+  await refreshImageShare();
   for (const file of files.slice(0, PASTE_LIMIT)) {
     if (file.size > IMAGE_MAX_BYTES) {
       fail(TOO_BIG);
@@ -283,8 +284,8 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
     return {
       insertImage:
         (attrs) =>
-        ({ state, dispatch }) => {
-          const tr = insertImageAt(state, attrs);
+        ({ state, view, dispatch }) => {
+          const tr = insertImageAt(state, attrs, startWidth(imageRoom(view.dom), attrs));
           if (!tr) return false;
           if (dispatch) dispatch(tr);
           return true;
@@ -292,12 +293,14 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
 
       setImageWidth:
         (pos, w) =>
-        ({ tr, state, dispatch }) => {
+        ({ tr, state, view, dispatch }) => {
           const node = state.doc.nodeAt(pos);
           if (!node || node.type.name !== this.name) return false;
           if (dispatch) {
             const picked = state.selection instanceof NodeSelection && state.selection.from === pos;
-            tr.setNodeMarkup(pos, undefined, { ...node.attrs, w: w === null ? null : Math.max(IMAGE_MIN_WIDTH, Math.round(w)) });
+            const next = w === null ? null : Math.max(IMAGE_MIN_WIDTH, Math.round(w));
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, w: next });
+            rememberImageWidth(next, imageRoom(view.dom), imageAttrs(node));
             // 고른 이미지의 크기를 바꿔도 고른 채로 둔다.
             if (picked) tr.setSelection(NodeSelection.create(tr.doc, pos));
           }

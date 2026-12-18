@@ -32,6 +32,7 @@
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { IMAGE_MIN_WIDTH, looksLikeImage, RESIZE_EVENT, selectedImage, startImageFile, type ImageAttrs } from "./editor/image";
+  import { IMAGE_SIZES, imageRoom, refreshImageShare, widestImage, widthForShare } from "./editor/imageStart";
   import { settleImages } from "./editor/imageStore";
   import { pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
   import ImageSizePanel from "./ui/ImageSizePanel.svelte";
@@ -204,7 +205,7 @@
   /** 고른 이미지다. 그 위에 크기와 크게 보기 단추가 든 막대를 띄운다. */
   let imageSel = $state<{ pos: number; attrs: ImageAttrs } | null>(null);
   /** 막대의 자리와 지금 보이는 이미지의 폭이다. 이미지가 화면 밖이거나 끄는 중이면 `null`이다. */
-  let imageBar = $state<{ left: number; top: number; width: number; panelTop: number; panelLeft: number } | null>(null);
+  let imageBar = $state<{ left: number; top: number; narrow: boolean; width: number; panelTop: number; panelLeft: number } | null>(null);
   let sizePanelOpen = $state(false);
   /** 이미지의 모서리를 끌어 크기를 바꾸는 중인지다. */
   let resizingImage = false;
@@ -532,7 +533,7 @@
   }
 
   /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. */
-  const IMAGE_BAR = { width: 164, height: 36, gap: 8 };
+  const IMAGE_BAR = { width: 292, narrow: 232, height: 36, gap: 8 };
   const SIZE_PANEL = { width: 272, height: 232 };
 
   /** 고른 이미지 위에 막대를 놓는다. 위에 자리가 없으면 이미지의 위쪽 안에 놓는다. */
@@ -553,10 +554,13 @@
     const within = (value: number, size: number, limit: number): number => Math.max(8, Math.min(value, limit - size - 8));
     const above = box.top - IMAGE_BAR.height - IMAGE_BAR.gap;
     const top = (above >= body.top ? above : Math.max(box.top, body.top) + IMAGE_BAR.gap) - note.top;
-    const left = within(box.left - note.left, IMAGE_BAR.width, note.width);
+    // 좁은 창에서는 폭을 숫자로 적지 않아 막대가 창 안에 들어간다.
+    const narrow = note.width < IMAGE_BAR.width + 16;
+    const left = within(box.left - note.left, narrow ? IMAGE_BAR.narrow : IMAGE_BAR.width, note.width);
     imageBar = {
       left,
       top,
+      narrow,
       width: Math.round(box.width),
       panelLeft: within(left, SIZE_PANEL.width, note.width),
       panelTop: within(top + IMAGE_BAR.height + 6, SIZE_PANEL.height, note.height),
@@ -565,12 +569,25 @@
 
   /** 고른 이미지가 가장 크게 보일 수 있는 폭과 본문의 폭이다. */
   function imageLimits(attrs: ImageAttrs): { max: number; body: number } {
-    const root = editor?.view.dom;
-    if (!root) return { max: attrs.width, body: attrs.width };
-    const style = getComputedStyle(root);
-    const body = Math.floor(root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
-    const tallest = parseFloat(style.getPropertyValue("--pn-image-max-height")) || 440;
-    return { max: Math.floor(Math.min(attrs.width, body, (tallest * attrs.width) / attrs.height)), body };
+    const room = editor ? imageRoom(editor.view.dom) : null;
+    if (!room) return { max: attrs.width, body: attrs.width };
+    return { max: widestImage(room, attrs), body: room.body };
+  }
+
+  /**
+   * 막대에서 바로 고르는 크기다. `width`는 고른 이미지가 그 크기로 보일 때의 폭이고, `on`은 지금 그 크기인지다.
+   * 작은 이미지는 여러 크기의 폭이 같아진다. 그때는 가장 큰 것 하나만 켠다.
+   */
+  function imageSizes(attrs: ImageAttrs, shown: number): { label: string; width: number; on: boolean }[] {
+    const room = editor ? imageRoom(editor.view.dom) : null;
+    if (!room) return [];
+    const sizes = IMAGE_SIZES.map(({ label, share }) => ({ label, width: widthForShare(share, room, attrs), on: false }));
+    for (let index = sizes.length - 1; index >= 0; index -= 1) {
+      if (Math.abs(shown - sizes[index].width) > 1) continue;
+      sizes[index].on = true;
+      break;
+    }
+    return sizes;
   }
 
   /** 크기 창에서 끄는 동안 화면에만 반영한다. 정하면 문서에 적는다. */
@@ -581,8 +598,8 @@
 
   function commitImageWidth(width: number | null): void {
     if (!editor || !imageSel || !editable) return;
-    // 제 크기 이상은 원래 크기와 같다.
-    editor.commands.setImageWidth(imageSel.pos, width === null || width >= imageSel.attrs.width ? null : width);
+    // 가장 크게 보이는 폭 이상은 원래 크기와 같다. 폭을 적어 두지 않아 창이 넓어지면 따라 커진다.
+    editor.commands.setImageWidth(imageSel.pos, width === null || width >= imageLimits(imageSel.attrs).max ? null : width);
   }
 
   function onImageResize(event: Event): void {
@@ -853,6 +870,10 @@
     // 문서에 넣기 전에 저장을 시작한다. 넣는 순간 화면이 저장 중인 이미지로 알아보고 끝나기를 기다린다.
     // 줄이고 저장하는 일은 뒤에서 한다.
     for (const { path, image } of entries) if (image) startImageFile(image.id, path);
+    if (entries.some((entry) => entry.image)) {
+      await refreshImageShare();
+      if (!editor || !editable) return;
+    }
     if (!dropLinks(editor, spot, links)) {
       showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
       return;
@@ -1059,6 +1080,8 @@
         return;
       }
       startImageFile(image.id, path);
+      await refreshImageShare();
+      if (!editor || !editable) return;
       editor.chain().focus().insertImage(image).run();
     } catch (cause) {
       showNotice(describeError(cause), true);
@@ -1617,17 +1640,31 @@
       style:top="{bar.top}px"
       transition:popIn={{ y: 4, scale: 0.94, duration: 180 }}
     >
+      <div class="image-bar-sizes" role="group" aria-label="크기 고르기">
+        {#each imageSizes(picked.attrs, bar.width) as size (size.label)}
+          <button
+            type="button"
+            aria-pressed={size.on}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => commitImageWidth(size.width)}
+          >
+            {size.label}
+          </button>
+        {/each}
+      </div>
+      <span class="image-bar-divider" aria-hidden="true"></span>
       <button
         type="button"
         class="image-bar-size"
-        aria-label="이미지 크기"
-        title="이미지 크기"
+        class:narrow={bar.narrow}
+        aria-label="이미지 크기 {bar.width}픽셀, 직접 정하기"
+        title="크기 직접 정하기"
         aria-haspopup="dialog"
         aria-expanded={sizePanelOpen}
         onmousedown={(event) => event.preventDefault()}
         onclick={() => (sizePanelOpen = !sizePanelOpen)}
       >
-        <span>{bar.width} px</span>
+        {#if !bar.narrow}<span>{bar.width} px</span>{/if}
         <ChevronDown size={14} />
       </button>
       <span class="image-bar-divider" aria-hidden="true"></span>
@@ -2690,6 +2727,43 @@
     white-space: nowrap;
     cursor: pointer;
     transition: background-color 160ms var(--pn-ease-soft);
+  }
+
+  .image-bar-size.narrow {
+    padding: 0 7px;
+  }
+
+  /* 한 번 눌러 고르는 크기다. 지금 크기와 같은 것이 눌린 모양이다. */
+  .image-bar-sizes {
+    display: flex;
+    gap: 2px;
+  }
+
+  .image-bar-sizes button {
+    height: 28px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: var(--pn-radius-sm);
+    background: none;
+    color: var(--pn-text-muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 160ms var(--pn-ease-soft),
+      color 160ms var(--pn-ease-soft);
+  }
+
+  .image-bar-sizes button:hover {
+    background: color-mix(in srgb, var(--pn-text) 7%, transparent);
+    color: var(--pn-text);
+  }
+
+  .image-bar-sizes button[aria-pressed="true"] {
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent);
   }
 
   .image-bar-size:hover,
