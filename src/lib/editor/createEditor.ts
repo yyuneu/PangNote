@@ -6,6 +6,7 @@ import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
 
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
+import { Arrow } from "./arrow";
 import { BlockMeta } from "./blockMeta";
 import { ChipToCode } from "./chipToCode";
 import { CopyChip, CopyChipKeys, type CopyChipOptions } from "./copyChip";
@@ -270,6 +271,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
       DividerMotion,
+      Arrow,
       PointerSelection,
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
