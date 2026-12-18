@@ -36,7 +36,7 @@
   import { IMAGE_MIN_WIDTH, looksLikeImage, RESIZE_EVENT, selectedImage, startImageFile, type ImageAttrs } from "./editor/image";
   import { IMAGE_SIZES, imageRoom, refreshImageShare, widestImage, widthForShare } from "./editor/imageStart";
   import { settleImages } from "./editor/imageStore";
-  import { pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
+  import { openImageWindow, pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
   import ImageSizePanel from "./ui/ImageSizePanel.svelte";
   import ImageViewer from "./ui/ImageViewer.svelte";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
@@ -1071,6 +1071,13 @@
     else editor.chain().focus().removeImage(pos).run();
   }
 
+  /** 이미지를 따로 뜨는 창에서 크게 본다. 창을 열지 못하면 이 메모 안에서 보여 준다. */
+  function viewImage(id: string): void {
+    openImageWindow(id).catch(() => {
+      viewing = id;
+    });
+  }
+
   function closeViewer(): void {
     viewing = null;
     editor?.view.focus();
@@ -1201,7 +1208,7 @@
       copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
       image: {
         onError: (message) => showNotice(message, true),
-        onOpen: (attrs) => (viewing = attrs.id),
+        onOpen: (attrs) => viewImage(attrs.id),
         onMenu: openImageMenu,
       },
       scrollInset,
@@ -1612,7 +1619,7 @@
     {@const target = imageMenu}
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
       <PopoverMenu bind:open={imageMenuOpen} label="이미지 메뉴">
-        <button type="button" class="menu-item" role="menuitem" onclick={() => (viewing = target.attrs.id)}>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => viewImage(target.attrs.id)}>
           <ExternalLink size={16} />
           크게 보기
         </button>
@@ -1714,7 +1721,7 @@
         aria-label="크게 보기"
         title="크게 보기"
         onmousedown={(event) => event.preventDefault()}
-        onclick={() => (viewing = picked.attrs.id)}
+        onclick={() => viewImage(picked.attrs.id)}
       >
         <ExternalLink size={16} />
       </button>

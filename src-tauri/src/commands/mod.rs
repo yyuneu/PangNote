@@ -41,6 +41,10 @@ pub const SENECA_WINDOW: &str = "seneca";
 /// 세네카 계산기를 창마다 따로 묶을 때 앱 사용자 모델 ID의 끝에 붙는 이름이다.
 const SENECA_WINDOW_ID: &str = "widget";
 
+/// 이미지를 크게 보는 창의 라벨이다. 창은 하나만 열고, 다른 이미지를 열면 그 창의 그림을 바꾼다.
+/// 이 창은 메모를 고치지 않으므로 저장을 기다리거나 업데이트를 시작할 창으로 세지 않는다.
+pub const IMAGE_WINDOW: &str = "image";
+
 /// 다른 창에서 메모가 만들어지거나 저장되었음을 메모 관리 창에 알리는 이벤트다.
 const NOTES_CHANGED: &str = "notes-changed";
 /// 메모의 색상이 바뀌었음을 모든 창에 알리는 이벤트다.

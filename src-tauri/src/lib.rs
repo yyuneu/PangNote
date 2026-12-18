@@ -47,6 +47,7 @@ macro_rules! app_commands {
             commands::images::image_usage,
             commands::images::pick_image_file,
             commands::images::save_image_as,
+            commands::images::open_image_window,
             commands::folders::list_folders,
             commands::folders::create_folder,
             commands::folders::rename_folder,
@@ -302,6 +303,17 @@ pub fn run() {
             app_handle.state::<update::Updates>().finish(&label, false);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
+            }
+            // 이미지 창만 남으면 함께 닫는다. 메모가 든 창을 모두 닫았는데 앱이 끝나지 않는 일이 없게 한다.
+            // 닫힌 창이 목록에 아직 남아 있을 수 있으므로 빼고 센다.
+            let windows = app_handle.webview_windows();
+            if label != commands::IMAGE_WINDOW
+                && windows
+                    .keys()
+                    .all(|open| *open == label || open == commands::IMAGE_WINDOW)
+                && let Some(image) = windows.get(commands::IMAGE_WINDOW)
+            {
+                let _ = image.close();
             }
         }
         RunEvent::Exit => {

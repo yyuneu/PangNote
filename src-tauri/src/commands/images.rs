@@ -2,10 +2,17 @@
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::window::Color;
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 use crate::image::{self, ImageError, MAX_INPUT_BYTES};
 use crate::storage::{ImageMeta, ImageUsage, Storage, StorageError};
+
+use super::windows::reveal_later;
+use super::{BROWSER_KEYS, IMAGE_WINDOW, browser_args, window_error};
 
 fn failed(error: ImageError) -> StorageError {
     StorageError::Other(error.to_string())
@@ -201,6 +208,96 @@ pub fn image_usage(storage: State<'_, Storage>) -> Result<ImageUsage, StorageErr
     storage.image_usage()
 }
 
+/// 이미지 창이 이미 열려 있을 때 보여 줄 이미지를 알리는 이벤트다. 페이로드는 이미지의 식별자다.
+const IMAGE_VIEW: &str = "image-view";
+const IMAGE_WINDOW_MIN_SIZE: (f64, f64) = (360.0, 280.0);
+/// 이미지 창이 화면에서 차지하는 가장 큰 비율이다.
+const IMAGE_WINDOW_SCREEN_SHARE: f64 = 0.8;
+/// 이미지 둘레에 두는 여백이다. 화면의 값과 같다.
+const IMAGE_WINDOW_MARGIN: f64 = 24.0;
+
+/// 이미지 창의 크기를 정한다. 이미지가 제 크기로 들어가게 하되 화면의 일정 비율을 넘지 않고 최소 크기보다 작지 않다.
+fn image_window_size(image: (u32, u32), screen: (f64, f64)) -> (f64, f64) {
+    let (width, height) = (f64::from(image.0.max(1)), f64::from(image.1.max(1)));
+    let room = (
+        screen.0 * IMAGE_WINDOW_SCREEN_SHARE - IMAGE_WINDOW_MARGIN,
+        screen.1 * IMAGE_WINDOW_SCREEN_SHARE - IMAGE_WINDOW_MARGIN,
+    );
+    let scale = (room.0 / width).min(room.1 / height).min(1.0);
+    (
+        (width * scale + IMAGE_WINDOW_MARGIN)
+            .round()
+            .max(IMAGE_WINDOW_MIN_SIZE.0),
+        (height * scale + IMAGE_WINDOW_MARGIN)
+            .round()
+            .max(IMAGE_WINDOW_MIN_SIZE.1),
+    )
+}
+
+/// 이미지를 따로 뜨는 창에서 크게 본다. 창이 이미 있으면 그 창의 그림을 바꾸고 앞으로 가져온다.
+/// 창은 부른 창이 있는 모니터의 가운데에 이미지 크기에 맞춰 연다.
+#[tauri::command]
+pub async fn open_image_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: String,
+) -> Result<(), StorageError> {
+    let meta = app
+        .state::<Storage>()
+        .image_meta(&id)?
+        .ok_or(StorageError::NotFound)?;
+    show_image_window(&app, &window, &meta).map_err(window_error)
+}
+
+fn show_image_window(
+    app: &AppHandle,
+    opener: &WebviewWindow,
+    meta: &ImageMeta,
+) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(IMAGE_WINDOW) {
+        let _ = window.emit_to(IMAGE_WINDOW, IMAGE_VIEW, &meta.id);
+        let _ = window.show();
+        let _ = window.unminimize();
+        return window.set_focus();
+    }
+    let monitor = opener.current_monitor()?;
+    let screen = monitor.as_ref().map_or((1280.0, 720.0), |monitor| {
+        let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        (size.width, size.height)
+    });
+    let (width, height) = image_window_size((meta.width, meta.height), screen);
+    // 식별자는 저장소에서 찾은 것이라 16진수 글자뿐이다.
+    let url = WebviewUrl::App(format!("index.html?widget=image&id={}", meta.id).into());
+    let window = super::build_webview_window(app, IMAGE_WINDOW, || {
+        WebviewWindowBuilder::new(app, IMAGE_WINDOW, url.clone())
+            .title("pangnote 이미지")
+            .inner_size(width, height)
+            .min_inner_size(IMAGE_WINDOW_MIN_SIZE.0, IMAGE_WINDOW_MIN_SIZE.1)
+            // 화면의 바탕색과 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
+            .background_color(Color(0x15, 0x13, 0x1c, 0xff))
+            .visible(false)
+            .browser_accelerator_keys(BROWSER_KEYS)
+            .additional_browser_args(&browser_args())
+            .build()
+    })?;
+    if let Some(monitor) = monitor {
+        // 배율이 다른 모니터로 옮기면 Windows가 크기를 바꾸므로 옮긴 뒤에 크기를 다시 정한다.
+        window.set_position(*monitor.position())?;
+        window.set_size(LogicalSize::new(width, height))?;
+        let outer = window.outer_size()?;
+        let (area, origin) = (monitor.size(), monitor.position());
+        let middle = |start: i32, room: u32, size: u32| {
+            start + (i64::from(room) - i64::from(size)).max(0) as i32 / 2
+        };
+        window.set_position(PhysicalPosition::new(
+            middle(origin.x, area.width, outer.width),
+            middle(origin.y, area.height, outer.height),
+        ))?;
+    }
+    reveal_later(window);
+    Ok(())
+}
+
 /// 화면이 이미지를 읽는 주소의 이름이다. `http://pnimg.localhost/{id}`로 읽는다.
 pub const SCHEME: &str = "pnimg";
 
@@ -228,4 +325,34 @@ pub fn serve(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
             .body(Vec::new()),
     };
     response.unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_window_size;
+
+    #[test]
+    fn image_window_fits_the_image_within_the_screen() {
+        // 작은 이미지는 최소 크기다.
+        assert_eq!(
+            image_window_size((100, 80), (1920.0, 1080.0)),
+            (360.0, 280.0)
+        );
+        // 화면에 들어가는 이미지는 제 크기에 여백을 더한다.
+        assert_eq!(
+            image_window_size((800, 600), (1920.0, 1080.0)),
+            (824.0, 624.0)
+        );
+        // 큰 이미지는 화면의 80%에 맞춰 비율대로 줄인다.
+        assert_eq!(
+            image_window_size((2560, 1440), (1920.0, 1080.0)),
+            (1517.0, 864.0)
+        );
+        // 세로로 긴 이미지는 높이에 맞추고 폭은 최소 크기다.
+        assert_eq!(
+            image_window_size((600, 3000), (1920.0, 1080.0)),
+            (360.0, 864.0)
+        );
+        assert_eq!(image_window_size((0, 0), (1920.0, 1080.0)), (360.0, 280.0));
+    }
 }
