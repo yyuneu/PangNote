@@ -215,20 +215,22 @@ const IMAGE_WINDOW_MIN_SIZE: (f64, f64) = (360.0, 280.0);
 const IMAGE_WINDOW_SCREEN_SHARE: f64 = 0.8;
 /// 이미지 둘레에 두는 여백이다. 화면의 값과 같다.
 const IMAGE_WINDOW_MARGIN: f64 = 24.0;
+/// 창 위쪽의 막대 높이다. 창을 끌고 닫는 단추가 있다. 화면의 값과 같다.
+const IMAGE_WINDOW_BAR: f64 = 36.0;
 
 /// 이미지 창의 크기를 정한다. 이미지가 제 크기로 들어가게 하되 화면의 일정 비율을 넘지 않고 최소 크기보다 작지 않다.
 fn image_window_size(image: (u32, u32), screen: (f64, f64)) -> (f64, f64) {
     let (width, height) = (f64::from(image.0.max(1)), f64::from(image.1.max(1)));
     let room = (
         screen.0 * IMAGE_WINDOW_SCREEN_SHARE - IMAGE_WINDOW_MARGIN,
-        screen.1 * IMAGE_WINDOW_SCREEN_SHARE - IMAGE_WINDOW_MARGIN,
+        screen.1 * IMAGE_WINDOW_SCREEN_SHARE - IMAGE_WINDOW_MARGIN - IMAGE_WINDOW_BAR,
     );
     let scale = (room.0 / width).min(room.1 / height).min(1.0);
     (
         (width * scale + IMAGE_WINDOW_MARGIN)
             .round()
             .max(IMAGE_WINDOW_MIN_SIZE.0),
-        (height * scale + IMAGE_WINDOW_MARGIN)
+        (height * scale + IMAGE_WINDOW_MARGIN + IMAGE_WINDOW_BAR)
             .round()
             .max(IMAGE_WINDOW_MIN_SIZE.1),
     )
@@ -273,6 +275,8 @@ fn show_image_window(
             .title("pangnote 이미지")
             .inner_size(width, height)
             .min_inner_size(IMAGE_WINDOW_MIN_SIZE.0, IMAGE_WINDOW_MIN_SIZE.1)
+            // 메모 창처럼 창 틀 없이 만든다. 끌기와 닫기는 화면의 막대가 맡는다.
+            .decorations(false)
             // 화면의 바탕색과 같다. 창이 보이는 순간 흰 화면이 비치지 않게 한다.
             .background_color(Color(0x15, 0x13, 0x1c, 0xff))
             .visible(false)
@@ -341,12 +345,12 @@ mod tests {
         // 화면에 들어가는 이미지는 제 크기에 여백을 더한다.
         assert_eq!(
             image_window_size((800, 600), (1920.0, 1080.0)),
-            (824.0, 624.0)
+            (824.0, 660.0)
         );
         // 큰 이미지는 화면의 80%에 맞춰 비율대로 줄인다.
         assert_eq!(
             image_window_size((2560, 1440), (1920.0, 1080.0)),
-            (1517.0, 864.0)
+            (1453.0, 864.0)
         );
         // 세로로 긴 이미지는 높이에 맞추고 폭은 최소 크기다.
         assert_eq!(
