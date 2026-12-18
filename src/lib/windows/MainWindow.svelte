@@ -664,6 +664,10 @@
     orderChanges += 1;
     try {
       await setSetting(NOTE_ORDER_KEY, next);
+    } catch (cause) {
+      report(cause);
+    }
+    try {
       await refresh(true);
     } catch (cause) {
       report(cause);
@@ -697,14 +701,24 @@
     notes = applyOrder(notes, ids);
     try {
       await reorderNotes(ids, from);
+    } catch (cause) {
+      notes = before;
+      report(cause);
+      return;
+    }
+    // 순서는 저장되었다. 뒤의 일이 실패해도 화면을 이전 순서로 되돌리지 않는다.
+    try {
       if (from.order !== "manual") {
         noteOrder = "manual";
         await setSetting(NOTE_ORDER_KEY, "manual");
         showToast("직접 정렬로 바꿨어요");
       }
+    } catch (cause) {
+      report(cause);
+    }
+    try {
       await refresh(true);
     } catch (cause) {
-      notes = before;
       report(cause);
     }
   }
