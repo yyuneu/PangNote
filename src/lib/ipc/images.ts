@@ -68,6 +68,11 @@ export function openImageWindow(id: string): Promise<void> {
   return invoke<void>("open_image_window", { id });
 }
 
+/** 이미지 창이 지금 보여 줄 이미지의 식별자다. 창이 뜨는 사이에 다른 이미지를 열었으면 그 이미지다. */
+export function getImageWindowTarget(): Promise<string> {
+  return invoke<string>("image_window_target");
+}
+
 /** 저장된 이미지의 정보다. 저장소에 없으면 `null`이다. */
 export function getImageMeta(id: string): Promise<ImageMeta | null> {
   return invoke<ImageMeta | null>("image_meta", { id });

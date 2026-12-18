@@ -24,6 +24,8 @@ interface Entry extends PendingImage {
 const entries = new Map<string, Entry>();
 const running = new Map<string, Promise<void>>();
 const failureListeners = new Set<(id: string, message: string) => void>();
+/** 저장하지 못한 이미지와 그 이유다. 문서를 저장하기 전에 그 이미지를 빼는 데 쓴다. */
+const failed = new Map<string, string>();
 
 /** 저장하는 중이거나 방금 저장한 이미지의 상태다. 모르는 이미지는 `null`이고 저장된 주소로 읽으면 된다. */
 export function pendingImage(id: string): PendingImage | null {
@@ -63,6 +65,7 @@ function messageOf(cause: unknown): string {
  */
 export function startImage(id: string, store: () => Promise<ImageMeta>, preview: Blob | null = null): void {
   if (entries.has(id)) return;
+  failed.delete(id);
   const entry: Entry = { stored: false, preview: preview ? URL.createObjectURL(preview) : null, listeners: new Set() };
   entries.set(id, entry);
   const task = (async () => {
@@ -79,6 +82,7 @@ export function startImage(id: string, store: () => Promise<ImageMeta>, preview:
       release(id, entry);
       for (const listener of waiting) listener();
       const message = messageOf(cause);
+      failed.set(id, message);
       for (const listener of [...failureListeners]) listener(id, message);
     }
   })();
@@ -91,14 +95,20 @@ export function startImage(id: string, store: () => Promise<ImageMeta>, preview:
 
 /**
  * 저장하는 중인 이미지가 끝날 때까지 기다린다. `ids`를 주면 그 이미지만 기다린다.
- * 문서를 저장하거나 창을 닫기 전에 부른다.
+ * 문서를 저장하거나 창을 닫기 전에 부른다. 그 가운데 저장하지 못한 이미지와 이유를 준다.
  */
-export async function settleImages(ids?: ReadonlySet<string>): Promise<void> {
+export async function settleImages(ids?: ReadonlySet<string>): Promise<Map<string, string>> {
   for (;;) {
     const tasks = [...running].filter(([id]) => !ids || ids.has(id)).map(([, task]) => task);
-    if (tasks.length === 0) return;
+    if (tasks.length === 0) break;
     await Promise.allSettled(tasks);
   }
+  return new Map([...failed].filter(([id]) => !ids || ids.has(id)));
+}
+
+/** 저장하지 못한 이미지를 문서에서 뺐거나 저장소에 있다고 확인했으면 기록을 지운다. */
+export function forgetFailedImage(id: string): void {
+  failed.delete(id);
 }
 
 /** 내용의 SHA-256을 소문자 16진수로 준다. 이미지의 식별자다. */

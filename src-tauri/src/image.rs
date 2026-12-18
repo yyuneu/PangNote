@@ -137,7 +137,7 @@ mod platform {
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows::core::{GUID, Interface, w};
 
-    use super::{ImageError, PNG_TO_JPEG_BYTES, Prepared, fit};
+    use super::{ImageError, MAX_STORED_BYTES, PNG_TO_JPEG_BYTES, Prepared, fit};
 
     /// 이 스레드에서 COM을 쓰는 동안 살아 있다.
     struct Com(bool);
@@ -348,7 +348,9 @@ mod platform {
 
         // 움직이는 그림은 줄이면 움직임이 사라지므로 그대로 둔다. 너무 크면 저장 한도에서 걸린다.
         // 화면에 바로 보일 수 있고 줄일 필요가 없는 그림도 그대로 둔다. 사진의 방향은 화면이 반영한다.
-        if kind == Kind::Gif || (!scaled && kind != Kind::Other) {
+        // 그대로 두면 저장 한도를 넘는 그림은 다시 만든다. 화소가 적어도 용량이 큰 PNG가 거부되지 않는다.
+        let keep = !scaled && kind != Kind::Other && bytes.len() <= MAX_STORED_BYTES;
+        if kind == Kind::Gif || keep {
             drop(opened);
             return Ok(Prepared {
                 bytes,

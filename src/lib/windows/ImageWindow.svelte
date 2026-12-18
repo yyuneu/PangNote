@@ -7,6 +7,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
 
+  import { getImageWindowTarget } from "../ipc/images";
   import { dragRegion } from "../ui/dragRegion";
   import ImageViewer from "../ui/ImageViewer.svelte";
   import ResizeGrips from "../ui/ResizeGrips.svelte";
@@ -52,6 +53,13 @@
     const stop = listen<string>(IMAGE_VIEW, (event) => {
       if (ID_PATTERN.test(event.payload)) id = event.payload;
     });
+    // 창이 뜨는 사이에 다른 이미지를 열었으면 알림을 놓쳤을 수 있다. 알림을 받기 시작한 뒤에 한 번 맞춘다.
+    void stop
+      .then(() => getImageWindowTarget())
+      .then((target) => {
+        if (ID_PATTERN.test(target)) id = target;
+      })
+      .catch(() => {});
     // 포커스가 그림 밖에 있어도 Esc로 닫는다.
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") close();

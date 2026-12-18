@@ -62,6 +62,10 @@ pub async fn store_image(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err(failed(ImageError::Unsupported));
     };
+    // 한도를 넘는 내용은 복사하지 않는다.
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(failed(ImageError::TooBig));
+    }
     store(&storage, bytes.clone()).await
 }
 
@@ -123,7 +127,7 @@ pub async fn import_image_file(
 
 /// 저장된 이미지의 정보다. 없으면 `None`이다.
 #[tauri::command]
-pub fn image_meta(
+pub async fn image_meta(
     id: String,
     storage: State<'_, Storage>,
 ) -> Result<Option<ImageMeta>, StorageError> {
@@ -204,8 +208,21 @@ pub async fn save_image_as(
 
 /// 이미지가 차지하는 용량이다.
 #[tauri::command]
-pub fn image_usage(storage: State<'_, Storage>) -> Result<ImageUsage, StorageError> {
+pub async fn image_usage(storage: State<'_, Storage>) -> Result<ImageUsage, StorageError> {
     storage.image_usage()
+}
+
+/// 이미지 창이 보여 줄 이미지의 식별자다. 창이 뜨는 사이에 다른 이미지를 열면 알림을 놓칠 수 있으므로,
+/// 창의 화면이 준비된 뒤 이 값을 한 번 읽어 맞춘다.
+#[derive(Default)]
+pub struct ImageWindowTarget(std::sync::Mutex<String>);
+
+/// 이미지 창이 지금 보여 줄 이미지의 식별자다.
+#[tauri::command]
+pub async fn image_window_target(
+    target: State<'_, ImageWindowTarget>,
+) -> Result<String, StorageError> {
+    Ok(target.0.lock().map(|id| id.clone()).unwrap_or_default())
 }
 
 /// 이미지 창이 이미 열려 있을 때 보여 줄 이미지를 알리는 이벤트다. 페이로드는 이미지의 식별자다.
@@ -256,6 +273,9 @@ fn show_image_window(
     opener: &WebviewWindow,
     meta: &ImageMeta,
 ) -> tauri::Result<()> {
+    if let Ok(mut target) = app.state::<ImageWindowTarget>().0.lock() {
+        target.clone_from(&meta.id);
+    }
     if let Some(window) = app.get_webview_window(IMAGE_WINDOW) {
         let _ = window.emit_to(IMAGE_WINDOW, IMAGE_VIEW, &meta.id);
         let _ = window.show();
@@ -324,8 +344,10 @@ pub fn serve(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
                 "private, max-age=31536000, immutable",
             )
             .body(image.data),
+        // 저장하는 중이거나 백업으로 되돌린 뒤에는 같은 주소가 나중에 생길 수 있으므로 없다는 답을 기억하지 않게 한다.
         None => Response::builder()
             .status(StatusCode::NOT_FOUND)
+            .header(header::CACHE_CONTROL, "no-store")
             .body(Vec::new()),
     };
     response.unwrap_or_default()
