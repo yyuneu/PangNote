@@ -2718,9 +2718,9 @@
   }
 
   /* 고른 이미지의 네 모서리에 폭을 바꾸는 손잡이가 보인다. 읽기 전용에서는 보이지 않는다. */
+  /* 쌓임 순서를 올리지 않는다. 올리면 메모 아래에 뜨는 복사 알림을 가린다. 그림 뒤에 놓인 요소라 그림보다는 위에 그려진다. */
   .body :global(.pn-image-grip) {
     position: absolute;
-    z-index: 1;
     display: none;
     box-sizing: border-box;
     width: 11px;
@@ -2765,7 +2765,6 @@
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    z-index: 2;
     display: none;
     padding: 3px 8px;
     border-radius: var(--pn-radius-sm);
