@@ -69,7 +69,22 @@ const UPDATED_WINDOWS_ARG: &str = "--updated=windows";
 const MAX_RELEASE_INFO: usize = 1024 * 1024;
 const API_HOST: &str = "api.github.com";
 const API_PATH: &str = "/repos/yyuneu/PangNote/releases/latest";
+/// 버전 하나의 릴리스 정보다. 뒤에 버전을 붙인다.
+#[cfg(windows)]
+const TAG_PATH: &str = "/repos/yyuneu/PangNote/releases/tags/v";
 const RELEASE_PAGE: &str = "https://github.com/yyuneu/PangNote/releases/tag/v";
+/// 패치노트에 넣은 이미지 하나의 최대 크기다.
+#[cfg(windows)]
+const MAX_NOTE_IMAGE: usize = 4 * 1024 * 1024;
+/// 패치노트의 이미지를 받아 오는 곳이다. 이 저장소의 릴리스에 붙인 파일, GitHub의 글에 끌어다 올린 파일,
+/// 이 저장소에 올린 파일이다. 그 밖의 주소는 받지 않는다.
+const IMAGE_SOURCES: [(&str, &str); 3] = [
+    ("github.com", "/yyuneu/PangNote/releases/download/"),
+    ("github.com", "/user-attachments/assets/"),
+    ("raw.githubusercontent.com", "/yyuneu/PangNote/"),
+];
+/// 업데이트하고 다시 연 뒤 이 시간 안에 뜬 창에만 업데이트했음을 알린다. 한참 뒤에 연 창에는 알리지 않는다.
+const UPDATED_NOTICE: Duration = Duration::from_secs(90);
 const STORE_PAGE: &str = "ms-windows-store://downloadsandupdates";
 
 /// 받을 수 있는 새 버전이다.
@@ -89,8 +104,14 @@ pub struct Update {
 pub enum Notice {
     /// 새 버전이 있다.
     Available(Update),
-    /// 방금 이 버전으로 업데이트했다.
-    Updated { version: String },
+}
+
+/// 버전 하나의 패치노트다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReleaseNotes {
+    pub version: String,
+    /// 릴리스에 적은 글이다. 마크다운이다.
+    pub text: String,
 }
 
 impl Update {
@@ -123,8 +144,10 @@ struct State {
     pending: Option<Pending>,
     /// 앱을 닫아도 되는지 묻는 동안 창의 대답을 받는 곳이다.
     replies: Option<Sender<(String, Settled)>>,
-    /// 업데이트를 마치고 다시 연 실행이면 지금 버전이다. 한 번 알리면 지운다.
-    updated: Option<String>,
+    /// 업데이트를 마치고 다시 연 실행이면 지금 버전과 다시 연 시각이다.
+    updated: Option<(String, Instant)>,
+    /// 업데이트했음을 이미 알린 창의 라벨이다. 열려 있는 창마다 한 번씩 알린다.
+    updated_shown: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -198,9 +221,118 @@ fn reopen_arg(app: &AppHandle) -> &'static str {
     }
 }
 
-/// 업데이트했음을 사용자가 쓰는 창에서 한 번 알린다.
+/// 업데이트했음을 다시 연 창마다 한 번씩 알린다.
 pub fn mark_updated(app: &AppHandle) {
-    app.state::<Updates>().lock().updated = Some(app.package_info().version.to_string());
+    app.state::<Updates>().lock().updated =
+        Some((app.package_info().version.to_string(), Instant::now()));
+}
+
+/// 방금 업데이트했고 이 창이 아직 알리지 않았으면 지금 버전이다. 쓰고 있는 창 하나에만 알리면 다른 창을 보던
+/// 사용자가 놓치므로 창마다 알린다.
+pub fn claim_updated(app: &AppHandle, label: &str) -> Option<String> {
+    let updates = app.state::<Updates>();
+    let mut state = updates.lock();
+    let (version, at) = state.updated.clone()?;
+    if at.elapsed() > UPDATED_NOTICE {
+        state.updated = None;
+        state.updated_shown.clear();
+        return None;
+    }
+    state
+        .updated_shown
+        .insert(label.to_owned())
+        .then_some(version)
+}
+
+/// 릴리스에 적은 글에서 사람이 읽는 패치노트만 남긴다. 접어 둔 PR 목록부터는 뺀다.
+fn notes_text(release: &str) -> Option<String> {
+    let release: serde_json::Value = serde_json::from_str(release).ok()?;
+    let body = release.get("body")?.as_str()?;
+    let text = body.split("<details").next().unwrap_or(body).trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// 버전의 패치노트를 GitHub에서 읽는다. `version`이 없으면 지금 버전이다. 네트워크의 응답을 기다리므로 별도
+/// 스레드에서 부른다.
+pub fn release_notes(app: &AppHandle, version: Option<String>) -> Result<ReleaseNotes, String> {
+    const FAILED: &str = "패치노트를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.";
+    let version = version.unwrap_or_else(|| app.package_info().version.to_string());
+    let [major, minor, patch] = parse_version(&version).ok_or(FAILED)?;
+    let version = format!("{major}.{minor}.{patch}");
+    // 확인용 빌드는 릴리스를 고치지 않고도 화면을 볼 수 있게 파일의 글을 패치노트로 쓴다.
+    #[cfg(feature = "bench")]
+    if let Some(text) =
+        std::env::var_os("PANGNOTE_BENCH_NOTES").and_then(|path| std::fs::read_to_string(path).ok())
+    {
+        return Ok(ReleaseNotes { version, text });
+    }
+    #[cfg(windows)]
+    let body = http::get(
+        API_HOST,
+        &format!("{TAG_PATH}{version}"),
+        MAX_RELEASE_INFO,
+        |_| {},
+    )
+    .ok()
+    .and_then(|body| String::from_utf8(body).ok())
+    .ok_or(FAILED)?;
+    #[cfg(not(windows))]
+    let body = String::new();
+    let text = notes_text(&body).ok_or(FAILED)?;
+    Ok(ReleaseNotes { version, text })
+}
+
+/// 패치노트의 이미지 주소를 받아 올 호스트와 경로로 나눈다. 정해 둔 곳의 주소가 아니면 `None`이다.
+fn image_source(url: &str) -> Option<(&'static str, &str)> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = rest.split_at(rest.find('/')?);
+    let plain = path.len() <= 300
+        && !path.contains("..")
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/-_.".contains(&byte));
+    IMAGE_SOURCES
+        .iter()
+        .find(|(from, prefix)| {
+            *from == host && path.len() > prefix.len() && path.starts_with(prefix)
+        })
+        .filter(|_| plain)
+        .map(|(from, _)| (*from, path))
+}
+
+/// 내용이 화면에 그릴 수 있는 이미지(PNG, JPEG, GIF, WebP)인지 본다. 앞의 몇 바이트로 가린다.
+fn is_picture(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+        || (bytes.len() > 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP")
+}
+
+/// 패치노트에 넣은 이미지를 GitHub에서 받는다. 받은 내용은 저장하지 않는다. 네트워크의 응답을 기다리므로
+/// 별도 스레드에서 부른다.
+pub fn release_image(url: &str) -> Result<Vec<u8>, String> {
+    const FAILED: &str = "이미지를 불러오지 못했어요.";
+    let (host, path) = image_source(url).ok_or(FAILED)?;
+    #[cfg(windows)]
+    let body = http::get(host, path, MAX_NOTE_IMAGE, |_| {}).map_err(|_| FAILED)?;
+    #[cfg(not(windows))]
+    let body = {
+        let _ = (host, path);
+        Vec::new()
+    };
+    if is_picture(&body) {
+        Ok(body)
+    } else {
+        Err(FAILED.into())
+    }
+}
+
+/// 버전의 릴리스 페이지를 브라우저로 연다.
+pub fn open_release(app: &AppHandle, version: Option<String>) -> Result<(), String> {
+    let version = version.unwrap_or_else(|| app.package_info().version.to_string());
+    let [major, minor, patch] = parse_version(&version).ok_or("버전을 알 수 없어요.")?;
+    links::open_web(&format!("{RELEASE_PAGE}{major}.{minor}.{patch}"))
 }
 
 /// 하루에 한 번 확인한다. 개발 중에는 확인하지 않는다.
@@ -259,9 +391,6 @@ pub fn check(app: &AppHandle) -> Result<Option<Update>, String> {
 
 /// 알릴 것이 있고 아직 어느 창도 보이지 않았으면 이 창이 보일 차례를 얻는다.
 pub fn claim(app: &AppHandle, label: &str) -> Option<Notice> {
-    if let Some(version) = app.state::<Updates>().lock().updated.take() {
-        return Some(Notice::Updated { version });
-    }
     let storage = app.state::<Storage>();
     if !enabled(&storage) {
         return None;
@@ -578,5 +707,67 @@ mod tests {
         let body = String::from_utf8(body).unwrap();
         assert!(newer_release(&body, "0.0.1").unwrap().installable);
         assert_eq!(newer_release(&body, "999.0.0"), None);
+    }
+
+    #[test]
+    fn notes_text_keeps_the_written_part_only() {
+        let release = serde_json::json!({
+            "body": "# pangnote v1\n\n- 하나\n\n<details>\n<summary>PR</summary>\n- #1\n</details>\n"
+        })
+        .to_string();
+        assert_eq!(
+            notes_text(&release).as_deref(),
+            Some("# pangnote v1\n\n- 하나")
+        );
+        assert_eq!(notes_text(r#"{"body":""}"#), None);
+        assert_eq!(notes_text(r#"{"message":"Not Found"}"#), None);
+        assert_eq!(notes_text("깨진 응답"), None);
+    }
+
+    #[test]
+    fn note_images_come_only_from_known_places() {
+        assert_eq!(
+            image_source("https://github.com/yyuneu/PangNote/releases/download/v1.0.0/help.png"),
+            Some((
+                "github.com",
+                "/yyuneu/PangNote/releases/download/v1.0.0/help.png"
+            ))
+        );
+        assert_eq!(
+            image_source(
+                "https://github.com/user-attachments/assets/0a1b2c3d-0000-4000-8000-000000000000"
+            ),
+            Some((
+                "github.com",
+                "/user-attachments/assets/0a1b2c3d-0000-4000-8000-000000000000"
+            ))
+        );
+        assert_eq!(
+            image_source("https://raw.githubusercontent.com/yyuneu/PangNote/main/a.png"),
+            Some(("raw.githubusercontent.com", "/yyuneu/PangNote/main/a.png"))
+        );
+        for url in [
+            "http://github.com/yyuneu/PangNote/releases/download/v1/a.png",
+            "https://example.com/yyuneu/PangNote/releases/download/v1/a.png",
+            "https://github.com/other/repo/releases/download/v1/a.png",
+            "https://github.com/yyuneu/PangNote/releases/download/",
+            "https://github.com/yyuneu/PangNote/releases/download/../../../other/a.png",
+            "https://github.com/user-attachments/assets/a.png?x=1",
+            "https://github.com.evil.com/user-attachments/assets/a",
+            "https://github.com",
+        ] {
+            assert_eq!(image_source(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn pictures_are_told_by_their_first_bytes() {
+        assert!(is_picture(b"\x89PNG\r\n\x1a\n...."));
+        assert!(is_picture(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(is_picture(b"GIF89a.."));
+        assert!(is_picture(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(!is_picture(b"<svg xmlns"));
+        assert!(!is_picture(b"MZ\x90\0"));
+        assert!(!is_picture(b""));
     }
 }

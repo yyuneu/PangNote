@@ -1,6 +1,6 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import type { Fragment } from "@tiptap/pm/model";
-import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
@@ -123,6 +123,28 @@ function hasDivider(content: Fragment): boolean {
   return found;
 }
 
+/**
+ * 지우는 입력이 구분선을 지우게 되는지 본다. 고른 범위 안에 구분선이 있거나, 입력 막대가 줄의 처음(끝)에 있고
+ * 그 바로 앞(뒤)이 구분선일 때다.
+ */
+export function deletionMeetsDivider(state: EditorState, backward: boolean): boolean {
+  const { selection, doc } = state;
+  if (!selection.empty) {
+    let found = false;
+    doc.nodesBetween(selection.from, selection.to, (node) => {
+      if (node.type.name === DIVIDER) found = true;
+      return !found;
+    });
+    return found;
+  }
+  const { $from } = selection;
+  if ($from.depth === 0 || !$from.parent.isTextblock) return false;
+  if (backward) {
+    return $from.parentOffset === 0 && doc.resolve($from.before()).nodeBefore?.type.name === DIVIDER;
+  }
+  return $from.parentOffset === $from.parent.content.size && doc.resolve($from.after()).nodeAfter?.type.name === DIVIDER;
+}
+
 /** `start` 뒤에 오는 요소를 문서 순서대로 준다. 같은 부모의 뒤 형제, 그다음 부모의 뒤 형제 순서로 `root`까지 올라간다. */
 export function* followers(start: Element, root: Element): Generator<Element> {
   for (let node: Element | null = start; node && node !== root; node = node.parentElement) {
@@ -178,6 +200,29 @@ const DividerMotion = Extension.create<Record<string, never>, DividerMotionStora
       if (touched) storage.snapshot = { bottom: contentBottom(view.dom), removed };
     };
     editor.on("beforeTransaction", storage.before);
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            // 한글 입력기를 거친 Backspace와 Delete는 키 입력으로 오지 않고 브라우저가 화면에서 먼저 지운다.
+            // 그러면 선의 자리를 잴 수 없어 움직임 없이 사라진다. 구분선을 지우는 입력이면 키 입력과 같은 길로 보낸다.
+            beforeinput: (view, event) => {
+              const type = (event as InputEvent).inputType;
+              if (view.composing || (type !== "deleteContentBackward" && type !== "deleteContentForward")) return false;
+              const backward = type === "deleteContentBackward";
+              if (!deletionMeetsDivider(view.state, backward)) return false;
+              const key = backward ? "Backspace" : "Delete";
+              const press = new KeyboardEvent("keydown", { key, code: key, keyCode: backward ? 8 : 46, cancelable: true });
+              const handled = view.someProp("handleKeyDown", (handle) => handle(view, press)) === true;
+              if (handled) event.preventDefault();
+              return handled;
+            },
+          },
+        },
+      }),
+    ];
   },
   onDestroy() {
     if (this.storage.before) this.editor.off("beforeTransaction", this.storage.before);

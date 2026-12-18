@@ -38,7 +38,7 @@
 <div class="strip-title" class:always>
   <span class="spacer"></span>
   <!-- 끌면 창을 옮기고 누르면 입력한다(dragRegion). -->
-  <label class="field">
+  <label class="field" data-help="title">
     <!-- 입력 칸의 폭을 글자에 맞추는 글이다. 보이지 않는다. -->
     <span class="sizer" aria-hidden="true">{value === "" ? PLACEHOLDER : value}</span>
     <input

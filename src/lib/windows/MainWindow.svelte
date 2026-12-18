@@ -55,6 +55,7 @@
   import { currentTheme } from "../theme/store";
   import { queryColors, usableColors } from "../ui/colorFilter";
   import type { Settled } from "../ipc/update";
+  import PatchNotes from "../ui/PatchNotes.svelte";
   import UpdateNotice from "../ui/UpdateNotice.svelte";
   import { revealWhenReady } from "./reveal";
   import ColorSwatches from "../ui/ColorSwatches.svelte";
@@ -232,8 +233,11 @@
   const selectedKey = $derived(calendarOpen ? CALENDAR_KEY : folderId === null ? view : FOLDER_PREFIX + folderId);
   const currentFolder = $derived(folders.find((folder) => folder.id === current?.folderId) ?? null);
   /** 대화 상자가 열려 있으면 단축키를 받지 않는다. */
+  /** 패치노트를 보이는 버전이다. 닫혀 있으면 `null`이다. */
+  let notesVersion = $state<string | null>(null);
   const modalOpen = $derived(
     helpOpen ||
+      notesVersion !== null ||
       deleteTarget !== null ||
       keptNotice !== null ||
       folderTarget !== null ||
@@ -1344,7 +1348,15 @@
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
 <WaterDrop bind:this={drop} place="window" scale={1.2} strong anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
-<UpdateNotice away={modalOpen || !ready} settle={settleForUpdate} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<UpdateNotice
+  away={modalOpen || !ready}
+  settle={settleForUpdate}
+  anchor={() => document.querySelector<HTMLElement>(".list-pane")}
+  onnotes={(version) => (notesVersion = version)}
+/>
+{#if notesVersion !== null}
+  <PatchNotes version={notesVersion} onclose={() => (notesVersion = null)} />
+{/if}
 
 {#if folderTarget}
   <ConfirmDialog
