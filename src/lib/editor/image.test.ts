@@ -122,7 +122,7 @@ describe("이미지 속성", () => {
   it("보이는 폭을 정하고 되돌린다", () => {
     setup([paragraph(image())]);
     editor.commands.setImageWidth(1, 123.6);
-    expect(imageAttrs(editor.state.doc.nodeAt(1)!)).toEqual({ id: ID, width: 400, height: 300, w: 124 });
+    expect(imageAttrs(editor.state.doc.nodeAt(1)!)).toEqual({ id: ID, width: 400, height: 300, w: 124, fold: false });
     editor.commands.setImageWidth(1, 3);
     expect(editor.state.doc.nodeAt(1)!.attrs.w).toBe(40);
     editor.commands.setImageWidth(1, null);
@@ -134,7 +134,7 @@ describe("이미지 속성", () => {
   it("이미지 하나를 선택했을 때만 선택한 이미지를 준다", () => {
     setup([paragraph(text("가"), image(OTHER))]);
     editor.commands.setNodeSelection(2);
-    expect(selectedImage(editor.state)).toEqual({ pos: 2, attrs: { id: OTHER, width: 400, height: 300, w: null } });
+    expect(selectedImage(editor.state)).toEqual({ pos: 2, attrs: { id: OTHER, width: 400, height: 300, w: null, fold: false } });
     editor.commands.setTextSelection(1);
     expect(selectedImage(editor.state)).toBeNull();
   });
@@ -144,7 +144,36 @@ describe("이미지 속성", () => {
     const json = editor.getJSON();
     editor.destroy();
     setup(json.content as object[]);
-    expect(imageAttrs(editor.state.doc.nodeAt(2)!)).toEqual({ id: ID, width: 400, height: 300, w: 200 });
+    expect(imageAttrs(editor.state.doc.nodeAt(2)!)).toEqual({ id: ID, width: 400, height: 300, w: 200, fold: false });
+  });
+
+  it("접고 편다. 접어도 정한 폭은 남는다", () => {
+    setup([paragraph(image(ID, { w: 200 }))]);
+    editor.commands.setNodeSelection(1);
+    expect(editor.commands.setImageFold(1, true)).toBe(true);
+    expect(imageAttrs(editor.state.doc.nodeAt(1)!)).toEqual({ id: ID, width: 400, height: 300, w: 200, fold: true });
+    // 고른 이미지를 접어도 고른 채로 둔다.
+    expect(selectedImage(editor.state)?.pos).toBe(1);
+    const element = editor.view.nodeDOM(1) as HTMLElement;
+    expect(element.classList.contains("folded")).toBe(true);
+    expect(element.style.height).toBe("44px");
+    expect(element.style.width).toBe("59px");
+
+    const json = editor.getJSON();
+    editor.destroy();
+    setup(json.content as object[]);
+    expect(imageAttrs(editor.state.doc.nodeAt(1)!).fold).toBe(true);
+
+    editor.commands.setImageFold(1, false);
+    expect(imageAttrs(editor.state.doc.nodeAt(1)!)).toEqual({ id: ID, width: 400, height: 300, w: 200, fold: false });
+    expect((editor.view.nodeDOM(1) as HTMLElement).style.width).toBe("200px");
+    expect(editor.commands.setImageFold(0, true)).toBe(false);
+  });
+
+  it("접은 이미지를 누르면 펴진다", () => {
+    setup([paragraph(image(ID, { fold: true }))]);
+    (editor.view.nodeDOM(1) as HTMLElement).dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(imageAttrs(editor.state.doc.nodeAt(1)!).fold).toBe(false);
   });
 });
 
@@ -177,6 +206,6 @@ describe("붙여넣기", () => {
       if (node.isInline) kinds.push(node.type.name === "image" ? "<>" : (node.text ?? ""));
     });
     expect(kinds.join("")).toBe("가<>나");
-    expect(imageAttrs(parsed.nodeAt(2)!)).toEqual({ id: ID, width: 40, height: 30, w: null });
+    expect(imageAttrs(parsed.nodeAt(2)!)).toEqual({ id: ID, width: 40, height: 30, w: null, fold: false });
   });
 });

@@ -21,7 +21,12 @@ export interface ImageAttrs {
   width: number;
   height: number;
   w: number | null;
+  /** 작은 썸네일로 접어 두었는지다. */
+  fold: boolean;
 }
+
+/** 넣을 이미지다. 보이는 폭과 접힘은 넣을 때 정한다. */
+export type ImageSource = Pick<ImageAttrs, "id" | "width" | "height">;
 
 export interface ImageOptions {
   /** 이미지를 넣지 못한 이유를 알린다. */
@@ -47,9 +52,11 @@ declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     image: {
       /** 커서 자리에 이미지를 넣는다. 이미지를 받지 않는 글(코드 블록)이면 그 글 뒤에 넣는다. 보이는 폭은 마지막으로 정한 크기를 따른다. */
-      insertImage: (attrs: Omit<ImageAttrs, "w">) => ReturnType;
+      insertImage: (attrs: ImageSource) => ReturnType;
       /** `pos`의 이미지가 보이는 폭을 정한다. `null`이면 제 크기로 돌린다. 정한 크기는 다음에 넣는 이미지가 따른다. */
       setImageWidth: (pos: number, w: number | null) => ReturnType;
+      /** `pos`의 이미지를 작은 썸네일로 접거나 다시 편다. */
+      setImageFold: (pos: number, fold: boolean) => ReturnType;
       /** `pos`의 이미지를 지운다. */
       removeImage: (pos: number) => ReturnType;
     };
@@ -68,6 +75,13 @@ const RESIZE_MARGIN = 34;
 const LEAVE_MILLISECONDS = 260;
 /** 넣은 이미지가 떠오르는 시간이다. */
 const ENTER_MILLISECONDS = 320;
+/** 접은 이미지의 높이다. 글 두 줄쯤이다. */
+const FOLD_HEIGHT = 44;
+/** 접은 이미지의 폭의 범위다. 비율을 따르되 이 안에서 정하고, 넘치는 부분은 잘라 보여 준다. */
+const FOLD_MIN_WIDTH = 36;
+const FOLD_MAX_WIDTH = 120;
+/** 접고 펴는 시간이다. */
+const FOLD_MILLISECONDS = 280;
 /** 한 번에 그림을 남기는 지운 이미지 수의 한도다. */
 const LEAVE_LIMIT = 3;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
@@ -87,7 +101,13 @@ export function imageAttrs(node: { attrs: Record<string, unknown> }): ImageAttrs
     width: wholeNumber(node.attrs.width) || 1,
     height: wholeNumber(node.attrs.height) || 1,
     w: w > 0 ? w : null,
+    fold: node.attrs.fold === true,
   };
+}
+
+/** 접은 이미지의 폭이다. */
+function foldWidth(attrs: ImageAttrs): number {
+  return Math.round(Math.min(FOLD_MAX_WIDTH, Math.max(FOLD_MIN_WIDTH, (FOLD_HEIGHT * attrs.width) / attrs.height)));
 }
 
 function hasImage(fragment: Fragment): boolean {
@@ -108,7 +128,7 @@ export function pastedImages(data: DataTransfer | null): File[] {
 }
 
 /** 커서 자리에 이미지를 넣는 변경을 만든다. 이미지를 받지 않는 글이면 그 글 뒤에 새 문단으로 넣는다. */
-export function insertImageAt(state: EditorState, attrs: Omit<ImageAttrs, "w">, w: number | null = null): Transaction | null {
+export function insertImageAt(state: EditorState, attrs: ImageSource, w: number | null = null): Transaction | null {
   const type = state.schema.nodes[IMAGE];
   const node = type.create({ ...attrs, w });
   const { $from, $to } = state.selection;
@@ -134,7 +154,7 @@ export async function addImageFiles(editor: Editor, files: File[]): Promise<void
       fail(TOO_BIG);
       continue;
     }
-    let attrs: Omit<ImageAttrs, "w">;
+    let attrs: ImageSource;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const size = readImageSize(bytes);
@@ -256,6 +276,11 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       width: number("width", "width"),
       height: number("height", "height"),
       w: number("w", "data-w"),
+      fold: {
+        default: false,
+        parseHTML: (element) => element.hasAttribute("data-fold"),
+        renderHTML: (attributes) => (attributes.fold === true ? { "data-fold": "" } : {}),
+      },
     };
   },
 
@@ -302,6 +327,19 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
             tr.setNodeMarkup(pos, undefined, { ...node.attrs, w: next });
             rememberImageWidth(next, imageRoom(view.dom), imageAttrs(node));
             // 고른 이미지의 크기를 바꿔도 고른 채로 둔다.
+            if (picked) tr.setSelection(NodeSelection.create(tr.doc, pos));
+          }
+          return true;
+        },
+
+      setImageFold:
+        (pos, fold) =>
+        ({ tr, state, dispatch }) => {
+          const node = state.doc.nodeAt(pos);
+          if (!node || node.type.name !== this.name) return false;
+          if (dispatch) {
+            const picked = state.selection instanceof NodeSelection && state.selection.from === pos;
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold });
             if (picked) tr.setSelection(NodeSelection.create(tr.doc, pos));
           }
           return true;
@@ -479,9 +517,49 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       dom.append(size);
 
       const layout = (): void => {
-        dom.style.width = `${current.w ?? current.width}px`;
-        dom.style.aspectRatio = `${current.width} / ${current.height}`;
+        dom.classList.toggle("folded", current.fold);
         dom.style.setProperty("--pn-image-ratio", String(current.width / current.height));
+        if (current.fold) {
+          dom.style.width = `${foldWidth(current)}px`;
+          dom.style.height = `${FOLD_HEIGHT}px`;
+          dom.style.aspectRatio = "auto";
+          dom.title = "눌러서 펼치기";
+          return;
+        }
+        dom.style.width = `${current.w ?? current.width}px`;
+        dom.style.height = "";
+        dom.style.aspectRatio = `${current.width} / ${current.height}`;
+        dom.removeAttribute("title");
+      };
+
+      /** 접거나 펼 때 이전 크기에서 새 크기로 이어지게 한다. 뒤의 글은 크기를 따라 밀린다. */
+      let morphing: Animation | null = null;
+      const morph = (before: DOMRect): void => {
+        morphing?.cancel();
+        morphing = null;
+        if (typeof dom.animate !== "function" || prefersReducedMotion()) return;
+        const after = dom.getBoundingClientRect();
+        if (Math.abs(after.width - before.width) < 1 && Math.abs(after.height - before.height) < 1) return;
+        const opening = !current.fold;
+        // 움직이는 동안에는 그림이 상자를 채운다. 비율이 바뀌는 사이에 빈 띠가 보이지 않는다.
+        img.style.objectFit = "cover";
+        dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: true }));
+        const animation = dom.animate(
+          [
+            { width: `${before.width}px`, height: `${before.height}px` },
+            { width: `${after.width}px`, height: `${after.height}px` },
+          ],
+          { duration: FOLD_MILLISECONDS, easing: EASE_SOFT },
+        );
+        morphing = animation;
+        const done = (): void => {
+          if (morphing !== animation) return;
+          morphing = null;
+          img.style.objectFit = "";
+          if (opening && dom.isConnected) dom.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+          dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: false }));
+        };
+        animation.finished.then(done, done);
       };
 
       const show = (src: string, reveal: boolean): void => {
@@ -588,6 +666,14 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
         grip.addEventListener("pointerdown", (event) => startResize(event, grip, towardRight));
       }
 
+      // 접은 이미지는 누르면 펴진다. 고칠 수 없는 메모에서는 크게 본다.
+      dom.addEventListener("click", (event) => {
+        if (!current.fold || event.button !== 0) return;
+        const pos = getPos();
+        if (typeof pos !== "number") return;
+        if (this.editor.isEditable) this.editor.commands.setImageFold(pos, false);
+        else this.options.onOpen?.(current);
+      });
       dom.addEventListener("dblclick", (event) => {
         event.preventDefault();
         this.options.onOpen?.(current);
@@ -614,8 +700,10 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           if (updated.type !== node.type) return false;
           const next = imageAttrs(updated);
           const changed = next.id !== current.id;
+          const before = next.fold !== current.fold ? dom.getBoundingClientRect() : null;
           current = next;
           layout();
+          if (before) morph(before);
           if (changed) {
             previewing = false;
             load();
@@ -631,6 +719,8 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
         destroy: () => {
           unwatch?.();
           unwatch = null;
+          morphing?.cancel();
+          morphing = null;
           img.onload = null;
           img.onerror = null;
           // 주소는 그대로 둔다. 지워진 이미지가 사라지는 동안 이 요소를 그대로 보여 준다.

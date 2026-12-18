@@ -82,7 +82,7 @@ describe("끌어온 파일의 링크", () => {
     expect(dropLinks(editor, { pos: 2, place: "text" }, [image, LINKS[0]])).toBe(true);
     const inline = editor.getJSON().content?.[0].content?.map((node) => node.type);
     expect(inline).toEqual(["text", "image", "fileLink", "text"]);
-    expect((editor.getJSON().content?.[0].content?.[1] as JSONContent).attrs).toEqual({ ...image, w: null });
+    expect((editor.getJSON().content?.[0].content?.[1] as JSONContent).attrs).toEqual({ ...image, w: null, fold: false });
     // 줄 사이에 놓으면 이미지도 한 줄을 쓴다.
     editor.destroy();
     setup(text("가"), text("나"));

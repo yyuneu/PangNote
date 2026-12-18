@@ -17,6 +17,8 @@
   import Italic from "@lucide/svelte/icons/italic";
   import List from "@lucide/svelte/icons/list";
   import ListOrdered from "@lucide/svelte/icons/list-ordered";
+  import Maximize2 from "@lucide/svelte/icons/maximize-2";
+  import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import SquareCheck from "@lucide/svelte/icons/square-check";
   import Type from "@lucide/svelte/icons/type";
   import Strikethrough from "@lucide/svelte/icons/strikethrough";
@@ -525,7 +527,7 @@
         : 0,
     };
     const picked = selectedImage(editor.state);
-    if (picked?.pos !== imageSel?.pos || picked?.attrs.id !== imageSel?.attrs.id || picked?.attrs.w !== imageSel?.attrs.w) {
+    if (picked?.pos !== imageSel?.pos || picked?.attrs.id !== imageSel?.attrs.id || picked?.attrs.w !== imageSel?.attrs.w || picked?.attrs.fold !== imageSel?.attrs.fold) {
       imageSel = picked;
     }
     if (!picked) sizePanelOpen = false;
@@ -533,10 +535,10 @@
   }
 
   /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. */
-  const IMAGE_BAR = { width: 292, narrow: 232, height: 36, gap: 8 };
+  const IMAGE_BAR = { width: 322, narrow: 234, folded: 160, height: 36, gap: 8 };
   const SIZE_PANEL = { width: 272, height: 232 };
 
-  /** 고른 이미지 위에 막대를 놓는다. 위에 자리가 없으면 이미지의 위쪽 안에 놓는다. */
+  /** 고른 이미지 위에 막대를 놓는다. */
   function placeImageBar(): void {
     const dom = editor && imageSel && editable && !resizingImage ? editor.view.nodeDOM(imageSel.pos) : null;
     if (!(dom instanceof HTMLElement) || !editorElement || !noteElement) {
@@ -553,10 +555,12 @@
     }
     const within = (value: number, size: number, limit: number): number => Math.max(8, Math.min(value, limit - size - 8));
     const above = box.top - IMAGE_BAR.height - IMAGE_BAR.gap;
-    const top = (above >= body.top ? above : Math.max(box.top, body.top) + IMAGE_BAR.gap) - note.top;
+    // 위에 자리가 없으면 이미지 안의 위쪽에 놓는다. 막대에 다 가려지는 낮은 이미지(접은 것)는 아래에 놓는다.
+    const inside = box.height >= IMAGE_BAR.height * 3 ? Math.max(box.top, body.top) : box.bottom;
+    const top = (above >= body.top ? above : inside + IMAGE_BAR.gap) - note.top;
     // 좁은 창에서는 폭을 숫자로 적지 않아 막대가 창 안에 들어간다.
     const narrow = note.width < IMAGE_BAR.width + 16;
-    const left = within(box.left - note.left, narrow ? IMAGE_BAR.narrow : IMAGE_BAR.width, note.width);
+    const left = within(box.left - note.left, imageSel?.attrs.fold ? IMAGE_BAR.folded : narrow ? IMAGE_BAR.narrow : IMAGE_BAR.width, note.width);
     imageBar = {
       left,
       top,
@@ -606,6 +610,12 @@
     resizingImage = (event as CustomEvent<boolean>).detail;
     if (resizingImage) sizePanelOpen = false;
     placeImageBar();
+  }
+
+  function foldImage(fold: boolean): void {
+    if (!editor || !imageSel || !editable) return;
+    sizePanelOpen = false;
+    editor.commands.setImageFold(imageSel.pos, fold);
   }
 
   function openImageBarMenu(event: MouseEvent): void {
@@ -1049,14 +1059,15 @@
     }
   }
 
-  function changeImage(change: "reset" | "remove"): void {
+  function changeImage(change: "reset" | "remove" | "fold"): void {
     if (!imageMenu || !editor || !editable) return;
     const { pos, attrs } = imageMenu;
     if (!isImageAt(pos, attrs.id)) {
       showNotice("글이 바뀌어 이미지의 자리를 찾지 못했어요. 다시 해 주세요.", true);
       return;
     }
-    if (change === "reset") editor.chain().focus().setImageWidth(pos, null).run();
+    if (change === "fold") editor.chain().focus().setImageFold(pos, !attrs.fold).run();
+    else if (change === "reset") editor.chain().focus().setImageWidth(pos, null).run();
     else editor.chain().focus().removeImage(pos).run();
   }
 
@@ -1614,7 +1625,16 @@
           다른 이름으로 저장
         </button>
         <div class="menu-separator"></div>
-        {#if target.attrs.w !== null}
+        <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeImage("fold")}>
+          {#if target.attrs.fold}
+            <Maximize2 size={16} />
+            펼치기
+          {:else}
+            <Minimize2 size={16} />
+            작게 접기
+          {/if}
+        </button>
+        {#if target.attrs.w !== null && !target.attrs.fold}
           <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeImage("reset")}>
             <RotateCcw size={16} />
             원래 크기로
@@ -1640,6 +1660,12 @@
       style:top="{bar.top}px"
       transition:popIn={{ y: 4, scale: 0.94, duration: 180 }}
     >
+      {#if picked.attrs.fold}
+        <button type="button" class="image-bar-size unfold" onmousedown={(event) => event.preventDefault()} onclick={() => foldImage(false)}>
+          <Maximize2 size={14} />
+          <span>펼치기</span>
+        </button>
+      {:else}
       <div class="image-bar-sizes" role="group" aria-label="크기 고르기">
         {#each imageSizes(picked.attrs, bar.width) as size (size.label)}
           <button
@@ -1667,7 +1693,21 @@
         {#if !bar.narrow}<span>{bar.width} px</span>{/if}
         <ChevronDown size={14} />
       </button>
+      {/if}
       <span class="image-bar-divider" aria-hidden="true"></span>
+      {#if !picked.attrs.fold}
+        <button
+          type="button"
+          class="pn-icon-button"
+          aria-label="작게 접기"
+          title="작게 접기"
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => foldImage(true)}
+        >
+          <Minimize2 size={16} />
+        </button>
+      {/if}
+      {#if !bar.narrow || picked.attrs.fold}
       <button
         type="button"
         class="pn-icon-button"
@@ -1678,6 +1718,7 @@
       >
         <ExternalLink size={16} />
       </button>
+      {/if}
       <button
         type="button"
         class="pn-icon-button"
@@ -1690,7 +1731,7 @@
         <Ellipsis size={16} />
       </button>
     </div>
-    {#if sizePanelOpen}
+    {#if sizePanelOpen && !picked.attrs.fold}
       {@const limits = imageLimits(picked.attrs)}
       <div class="image-size" style:left="{bar.panelLeft}px" style:top="{bar.panelTop}px">
         <ImageSizePanel
@@ -2686,6 +2727,26 @@
     box-shadow: 0 0 0 2px var(--pn-accent);
   }
 
+  /* 접은 이미지다. 글 두 줄쯤의 썸네일로 보이고 누르면 펴진다. 그림은 상자를 채우도록 잘라 보여 준다. */
+  .body :global(.pn-image.folded) {
+    max-width: 100%;
+    box-shadow: 0 0 0 1px var(--pn-border);
+    cursor: pointer;
+    transition: box-shadow 160ms var(--pn-ease-soft);
+  }
+
+  .body :global(.pn-image.folded img) {
+    object-fit: cover;
+  }
+
+  .body :global(.pn-image.folded:hover) {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--pn-accent) 55%, transparent);
+  }
+
+  .body :global(.pn-image.folded.selected) {
+    box-shadow: 0 0 0 2px var(--pn-accent);
+  }
+
   /* 고른 이미지 위의 막대와 그 아래의 크기 창이다. */
   .image-bar {
     position: absolute;
@@ -2727,6 +2788,10 @@
     white-space: nowrap;
     cursor: pointer;
     transition: background-color 160ms var(--pn-ease-soft);
+  }
+
+  .image-bar-size.unfold :global(svg) {
+    rotate: none;
   }
 
   .image-bar-size.narrow {
@@ -2791,7 +2856,7 @@
     z-index: 19;
   }
 
-  /* 고른 이미지의 네 모서리에 폭을 바꾸는 손잡이가 보인다. 읽기 전용에서는 보이지 않는다. */
+  /* 고른 이미지의 네 모서리에 폭을 바꾸는 손잡이가 보인다. 읽기 전용과 접은 이미지에서는 보이지 않는다. */
   /* 쌓임 순서를 올리지 않는다. 올리면 메모 아래에 뜨는 복사 알림을 가린다. 그림 뒤에 놓인 요소라 그림보다는 위에 그려진다. */
   .body :global(.pn-image-grip) {
     position: absolute;
@@ -2829,7 +2894,7 @@
     cursor: nwse-resize;
   }
 
-  .body :global(.ProseMirror[contenteditable="true"] .pn-image.selected .pn-image-grip),
+  .body :global(.ProseMirror[contenteditable="true"] .pn-image.selected:not(.folded) .pn-image-grip),
   .body :global(.pn-image.resizing .pn-image-grip) {
     display: block;
   }
