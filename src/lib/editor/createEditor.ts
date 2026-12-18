@@ -8,9 +8,11 @@ import StarterKit from "@tiptap/starter-kit";
 import { drawLine, eraseLine, slideFrom, type LineBox } from "../motion/transitions";
 import { Arrow } from "./arrow";
 import { BlockMeta } from "./blockMeta";
+import { CaretGlide } from "./caretGlide";
 import { ChipToCode } from "./chipToCode";
 import { CopyChip, CopyChipKeys, type CopyChipOptions } from "./copyChip";
 import { FindInNote } from "./findInNote";
+import { FollowScroll } from "./followScroll";
 import { FileLink, type FileLinkOptions } from "./fileLink";
 import { PointerSelection } from "./pointerSelection";
 import { WebLink, type WebLinkOptions } from "./webLink";
@@ -273,6 +275,8 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       DividerMotion,
       Arrow,
       PointerSelection,
+      CaretGlide,
+      FollowScroll,
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
       CopyChipKeys,
