@@ -422,6 +422,8 @@
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(document.documentElement);
+    // 단추 줄은 글자를 줄인 뒤의 폭으로 자리를 한 번 더 정한다. 폭이 바뀌면 다시 잰다.
+    observer.observe(dock);
     for (const target of document.querySelectorAll("[data-help]")) observer.observe(target);
     window.addEventListener("resize", schedule);
     document.addEventListener("transitionend", schedule, true);
