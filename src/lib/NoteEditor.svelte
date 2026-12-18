@@ -6,9 +6,10 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Calendar from "@lucide/svelte/icons/calendar";
   import Download from "@lucide/svelte/icons/download";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import ImageIcon from "@lucide/svelte/icons/image";
-  import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -30,11 +31,13 @@
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
-  import { looksLikeImage, startImageFile, type ImageAttrs } from "./editor/image";
+  import { IMAGE_MIN_WIDTH, looksLikeImage, RESIZE_EVENT, selectedImage, startImageFile, type ImageAttrs } from "./editor/image";
   import { settleImages } from "./editor/imageStore";
   import { pickImageFile, probeImageFile, readImage, saveImageAs, type ImageProbe } from "./ipc/images";
+  import ImageSizePanel from "./ui/ImageSizePanel.svelte";
   import ImageViewer from "./ui/ImageViewer.svelte";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
+  import { fitTools, TOOL_GROUPS, type ToolId } from "./editor/toolbarFit";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
   import type { FileLinkAttrs } from "./editor/fileLink";
   import { defaultLinkName, guessLinkKind } from "./editor/linkPath";
@@ -123,6 +126,15 @@
   };
 
   const ICON_SIZE = 18;
+  /** 도구 모음의 크기다. 아래 스타일의 값과 같다. 묶음 사이는 간격 4px와 구분선 자리 9px다. */
+  const TOOL_METRICS = { button: 32, gap: 2, groupGap: 13 };
+  const TOOLBAR_GAP = 4;
+  /** 묶음 안에서 사용법 안내가 함께 가리키는 단추들이다. */
+  const TOOL_SETS: { help?: string; tools: ToolId[] }[][] = [
+    [{ tools: ["style"] }, { help: "format", tools: ["bold", "italic", "underline", "strike"] }],
+    [{ tools: ["checkbox", "due"] }, { help: "lists", tools: ["bullet", "ordered"] }],
+    [{ tools: ["copy", "link", "image"] }],
+  ];
   /**
    * 이 블록 수를 넘는 메모는 아주 긴 메모로 다룬다. 화면 밖 블록의 배치와 그리기를 미루고(content-visibility),
    * 저장 요청은 입력한 글자를 화면에 그린 뒤에 보낸다. 짧은 메모는 그대로 둔다.
@@ -174,6 +186,10 @@
 
   /** 좁은 창에서 숨긴 서식·목록·링크 단추를 여는 메뉴다. */
   let overflowMenuOpen = $state(false);
+  /** 너비가 모자라 숨은 도구 메뉴로 보낸 단추다. */
+  let hiddenTools = $state<Set<ToolId>>(new Set());
+  let toolbarElement = $state<HTMLElement | null>(null);
+  let trailingElement = $state<HTMLElement | null>(null);
   /** 링크 추가·수정 창이다. `editPos`가 있으면 그 자리의 링크를 고친다. */
   let linkDialog = $state<{ mode: LinkMode; path: string; name: string; editPos: number | null } | null>(null);
   /** 링크를 오른쪽 클릭해 연 메뉴다. 좌표는 메모 영역 기준이다. */
@@ -185,6 +201,13 @@
   /** 오른쪽 클릭한 이미지의 메뉴다. */
   let imageMenu = $state<{ pos: number; attrs: ImageAttrs; left: number; top: number } | null>(null);
   let imageMenuOpen = $state(false);
+  /** 고른 이미지다. 그 위에 크기와 크게 보기 단추가 든 막대를 띄운다. */
+  let imageSel = $state<{ pos: number; attrs: ImageAttrs } | null>(null);
+  /** 막대의 자리와 지금 보이는 이미지의 폭이다. 이미지가 화면 밖이거나 끄는 중이면 `null`이다. */
+  let imageBar = $state<{ left: number; top: number; width: number; panelTop: number; panelLeft: number } | null>(null);
+  let sizePanelOpen = $state(false);
+  /** 이미지의 모서리를 끌어 크기를 바꾸는 중인지다. */
+  let resizingImage = false;
   /** 크게 보는 이미지의 식별자다. */
   let viewing = $state<string | null>(null);
   /** 이미지 파일을 고르는 창이 떠 있는지다. 두 번 띄우지 않는다. */
@@ -346,6 +369,7 @@
     chipMenuOpen = false;
     copyMenuOpen = false;
     imageMenuOpen = false;
+    sizePanelOpen = false;
     viewing = null;
     hideWebTip();
     copyDrop?.hide();
@@ -499,6 +523,78 @@
         ? Number(editor.state.selection.$from.parent.attrs.level) || 0
         : 0,
     };
+    const picked = selectedImage(editor.state);
+    if (picked?.pos !== imageSel?.pos || picked?.attrs.id !== imageSel?.attrs.id || picked?.attrs.w !== imageSel?.attrs.w) {
+      imageSel = picked;
+    }
+    if (!picked) sizePanelOpen = false;
+    placeImageBar();
+  }
+
+  /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. */
+  const IMAGE_BAR = { width: 164, height: 36, gap: 8 };
+  const SIZE_PANEL = { width: 272, height: 232 };
+
+  /** 고른 이미지 위에 막대를 놓는다. 위에 자리가 없으면 이미지의 위쪽 안에 놓는다. */
+  function placeImageBar(): void {
+    const dom = editor && imageSel && editable && !resizingImage ? editor.view.nodeDOM(imageSel.pos) : null;
+    if (!(dom instanceof HTMLElement) || !editorElement || !noteElement) {
+      imageBar = null;
+      return;
+    }
+    const box = dom.getBoundingClientRect();
+    const note = noteElement.getBoundingClientRect();
+    const body = editorElement.getBoundingClientRect();
+    // 이미지가 본문 밖으로 넘어가 보이지 않으면 막대도 치운다.
+    if (box.bottom < body.top + 24 || box.top > body.bottom - 24) {
+      imageBar = null;
+      return;
+    }
+    const within = (value: number, size: number, limit: number): number => Math.max(8, Math.min(value, limit - size - 8));
+    const above = box.top - IMAGE_BAR.height - IMAGE_BAR.gap;
+    const top = (above >= body.top ? above : Math.max(box.top, body.top) + IMAGE_BAR.gap) - note.top;
+    const left = within(box.left - note.left, IMAGE_BAR.width, note.width);
+    imageBar = {
+      left,
+      top,
+      width: Math.round(box.width),
+      panelLeft: within(left, SIZE_PANEL.width, note.width),
+      panelTop: within(top + IMAGE_BAR.height + 6, SIZE_PANEL.height, note.height),
+    };
+  }
+
+  /** 고른 이미지가 가장 크게 보일 수 있는 폭과 본문의 폭이다. */
+  function imageLimits(attrs: ImageAttrs): { max: number; body: number } {
+    const root = editor?.view.dom;
+    if (!root) return { max: attrs.width, body: attrs.width };
+    const style = getComputedStyle(root);
+    const body = Math.floor(root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    const tallest = parseFloat(style.getPropertyValue("--pn-image-max-height")) || 440;
+    return { max: Math.floor(Math.min(attrs.width, body, (tallest * attrs.width) / attrs.height)), body };
+  }
+
+  /** 크기 창에서 끄는 동안 화면에만 반영한다. 정하면 문서에 적는다. */
+  function previewImageWidth(width: number): void {
+    const dom = editor && imageSel ? editor.view.nodeDOM(imageSel.pos) : null;
+    if (dom instanceof HTMLElement) dom.style.width = `${width}px`;
+  }
+
+  function commitImageWidth(width: number | null): void {
+    if (!editor || !imageSel || !editable) return;
+    // 제 크기 이상은 원래 크기와 같다.
+    editor.commands.setImageWidth(imageSel.pos, width === null || width >= imageSel.attrs.width ? null : width);
+  }
+
+  function onImageResize(event: Event): void {
+    resizingImage = (event as CustomEvent<boolean>).detail;
+    if (resizingImage) sizePanelOpen = false;
+    placeImageBar();
+  }
+
+  function openImageBarMenu(event: MouseEvent): void {
+    if (!imageSel) return;
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    openImageMenu(imageSel.pos, imageSel.attrs, box.left, box.bottom);
   }
 
   function findParagraphById(id: string): number | null {
@@ -1158,6 +1254,38 @@
     void beforeClose().then(() => getCurrentWindow().destroy());
   }
 
+  /** 도구 모음의 너비에 맞춰 보일 단추를 다시 정한다. */
+  function fitToolbar(): void {
+    if (!toolbarElement || !trailingElement) return;
+    const style = getComputedStyle(toolbarElement);
+    const inner = toolbarElement.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const next = fitTools(inner - trailingElement.offsetWidth - TOOLBAR_GAP, TOOL_METRICS);
+    if (next.size === hiddenTools.size && [...next].every((id) => hiddenTools.has(id))) return;
+    hiddenTools = next;
+    if (next.size === 0) overflowMenuOpen = false;
+  }
+
+  // 이미지의 크기를 끄는 동안에는 막대를 치우고, 본문의 크기가 바뀌면 막대를 다시 놓는다.
+  $effect(() => {
+    const body = editorElement;
+    if (!body) return;
+    body.addEventListener(RESIZE_EVENT, onImageResize);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(placeImageBar);
+    observer?.observe(body);
+    return () => {
+      body.removeEventListener(RESIZE_EVENT, onImageResize);
+      observer?.disconnect();
+    };
+  });
+
+  $effect(() => {
+    if (!toolbarElement || !trailingElement || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fitToolbar);
+    observer.observe(toolbarElement);
+    observer.observe(trailingElement);
+    return () => observer.disconnect();
+  });
+
   onMount(() => {
     let lastDay = todayLocal();
     let midnightTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1362,7 +1490,10 @@
     class:custom-font={fontFamily !== null}
     style:--note-font={fontFamily === null ? null : cssFontFamily(fontFamily)}
     bind:this={editorElement}
-    onscroll={hideWebTip}
+    onscroll={() => {
+      hideWebTip();
+      placeImageBar();
+    }}
     onkeydowncapture={onBodyKeydown}
   ></div>
 
@@ -1448,7 +1579,7 @@
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
       <PopoverMenu bind:open={imageMenuOpen} label="이미지 메뉴">
         <button type="button" class="menu-item" role="menuitem" onclick={() => (viewing = target.attrs.id)}>
-          <Maximize2 size={16} />
+          <ExternalLink size={16} />
           크게 보기
         </button>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void copyImage(target.attrs.id)}>
@@ -1457,7 +1588,7 @@
         </button>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void saveImage(target.attrs.id)}>
           <Download size={16} />
-          다른 이름으로 저장…
+          다른 이름으로 저장
         </button>
         <div class="menu-separator"></div>
         {#if target.attrs.w !== null}
@@ -1468,10 +1599,75 @@
         {/if}
         <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeImage("remove")}>
           <Trash2 size={16} />
-          지우기
+          이미지 삭제
         </button>
       </PopoverMenu>
     </div>
+  {/if}
+
+  <!-- 고른 이미지 위의 막대다. 폭을 누르면 크기 창이 열린다. 단추를 눌러도 이미지가 고른 채로 남게 포커스를 옮기지 않는다. -->
+  {#if imageBar && imageSel && !viewing}
+    {@const bar = imageBar}
+    {@const picked = imageSel}
+    <div
+      class="image-bar"
+      role="toolbar"
+      aria-label="이미지"
+      style:left="{bar.left}px"
+      style:top="{bar.top}px"
+      transition:popIn={{ y: 4, scale: 0.94, duration: 180 }}
+    >
+      <button
+        type="button"
+        class="image-bar-size"
+        aria-label="이미지 크기"
+        title="이미지 크기"
+        aria-haspopup="dialog"
+        aria-expanded={sizePanelOpen}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => (sizePanelOpen = !sizePanelOpen)}
+      >
+        <span>{bar.width} px</span>
+        <ChevronDown size={14} />
+      </button>
+      <span class="image-bar-divider" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="크게 보기"
+        title="크게 보기"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => (viewing = picked.attrs.id)}
+      >
+        <ExternalLink size={16} />
+      </button>
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="더 보기"
+        title="더 보기"
+        aria-haspopup="menu"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={openImageBarMenu}
+      >
+        <Ellipsis size={16} />
+      </button>
+    </div>
+    {#if sizePanelOpen}
+      {@const limits = imageLimits(picked.attrs)}
+      <div class="image-size" style:left="{bar.panelLeft}px" style:top="{bar.panelTop}px">
+        <ImageSizePanel
+          width={bar.width}
+          ratio={picked.attrs.width / picked.attrs.height}
+          min={IMAGE_MIN_WIDTH}
+          max={limits.max}
+          body={limits.body}
+          onpreview={previewImageWidth}
+          oncommit={commitImageWidth}
+          onclose={() => (sizePanelOpen = false)}
+        />
+      </div>
+    {/if}
   {/if}
 
   {#if viewing}
@@ -1515,135 +1711,10 @@
     {/key}
   {/if}
 
-  <!-- 서식, 목록, 링크 단추는 도구 모음과 좁은 창의 숨은 도구 메뉴가 같이 쓴다.
+  <!-- 도구 모음의 단추다. 도구 모음과 숨은 도구 메뉴가 같이 쓴다.
        `data-keep-open`은 메뉴 안에서 이어서 누를 수 있게 메뉴를 닫지 않는다는 표시다. -->
-  {#snippet formatButtons()}
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="굵게"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.bold}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleBold().run()}
-    >
-      <Bold size={ICON_SIZE} />
-    </button>
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="기울임"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.italic}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleItalic().run()}
-    >
-      <Italic size={ICON_SIZE} />
-    </button>
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="밑줄"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.underline}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleUnderline().run()}
-    >
-      <Underline size={ICON_SIZE} />
-    </button>
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="취소선"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.strike}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleStrike().run()}
-    >
-      <Strikethrough size={ICON_SIZE} />
-    </button>
-  {/snippet}
-
-  <!-- 시안의 클릭 복사 버튼이다. 서식 묶음의 끝에 있다. 도구 모음과 숨은 도구 메뉴가 함께 쓴다. -->
-  {#snippet copyButton()}
-    <button
-      type="button"
-      class="pn-icon-button"
-      data-help="copy-chip"
-      aria-label="클릭 복사"
-      title="클릭 복사"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.copyChip}
-      disabled={!editable}
-      onmousedown={(event) => event.preventDefault()}
-      onclick={toggleCopy}
-    >
-      <Copy size={ICON_SIZE - 1} />
-    </button>
-  {/snippet}
-
-  {#snippet listButtons()}
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="글머리 기호 목록"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.bulletList}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleBulletList().run()}
-    >
-      <List size={ICON_SIZE} />
-    </button>
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="번호 목록"
-      use:pressPop
-      data-keep-open
-      aria-pressed={active.orderedList}
-      disabled={!editable}
-      onclick={() => editor?.chain().focus().toggleOrderedList().run()}
-    >
-      <ListOrdered size={ICON_SIZE} />
-    </button>
-  {/snippet}
-
-  <!-- 시안의 파일/폴더 링크 버튼이다. 누르면 링크 추가 창이 열린다. 종류는 창의 탭에서 고른다. -->
-  {#snippet linkButton()}
-    <button
-      type="button"
-      class="pn-icon-button"
-      data-help="file-link"
-      aria-label="파일/폴더 링크"
-      title="파일/폴더 링크"
-      aria-haspopup="dialog"
-      disabled={!editable}
-      onclick={() => startLink("file")}
-    >
-      <FolderIcon size={ICON_SIZE} />
-    </button>
-    <button
-      type="button"
-      class="pn-icon-button"
-      aria-label="이미지 넣기"
-      title="이미지 넣기"
-      aria-haspopup="dialog"
-      disabled={!editable}
-      onclick={() => void pickImage()}
-    >
-      <ImageIcon size={ICON_SIZE} />
-    </button>
-  {/snippet}
-
-  <footer class="toolbar" inert={toolbarTucked}>
-    <div class="group">
-      <!-- 시안의 Aa 버튼이다. 누르면 위로 글자 크기 메뉴가 열린다. -->
+  {#snippet tool(id: ToolId)}
+    {#if id === "style"}
       <div class="style-pick">
         <button
           type="button"
@@ -1679,6 +1750,59 @@
           {/if}
         </PopoverMenu>
       </div>
+    {:else if id === "bold"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="굵게"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.bold}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleBold().run()}
+      >
+        <Bold size={ICON_SIZE} />
+      </button>
+    {:else if id === "italic"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="기울임"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.italic}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleItalic().run()}
+      >
+        <Italic size={ICON_SIZE} />
+      </button>
+    {:else if id === "underline"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="밑줄"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.underline}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleUnderline().run()}
+      >
+        <Underline size={ICON_SIZE} />
+      </button>
+    {:else if id === "strike"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="취소선"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.strike}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleStrike().run()}
+      >
+        <Strikethrough size={ICON_SIZE} />
+      </button>
+    {:else if id === "checkbox"}
       <button
         type="button"
         class="pn-icon-button"
@@ -1691,6 +1815,7 @@
       >
         <SquareCheck size={ICON_SIZE} />
       </button>
+    {:else if id === "due"}
       <button
         type="button"
         class="pn-icon-button"
@@ -1703,53 +1828,130 @@
       >
         <Calendar size={ICON_SIZE} />
       </button>
-    </div>
+    {:else if id === "bullet"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="글머리 기호 목록"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.bulletList}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleBulletList().run()}
+      >
+        <List size={ICON_SIZE} />
+      </button>
+    {:else if id === "ordered"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="번호 목록"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.orderedList}
+        disabled={!editable}
+        onclick={() => editor?.chain().focus().toggleOrderedList().run()}
+      >
+        <ListOrdered size={ICON_SIZE} />
+      </button>
+    {:else if id === "copy"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        data-help="copy-chip"
+        aria-label="클릭 복사"
+        title="클릭 복사"
+        use:pressPop
+        data-keep-open
+        aria-pressed={active.copyChip}
+        disabled={!editable}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={toggleCopy}
+      >
+        <Copy size={ICON_SIZE - 1} />
+      </button>
+    {:else if id === "link"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        data-help="file-link"
+        aria-label="파일/폴더 링크"
+        title="파일/폴더 링크"
+        aria-haspopup="dialog"
+        disabled={!editable}
+        onclick={() => startLink("file")}
+      >
+        <FolderIcon size={ICON_SIZE} />
+      </button>
+    {:else if id === "image"}
+      <button
+        type="button"
+        class="pn-icon-button"
+        aria-label="이미지 삽입"
+        title="이미지 삽입"
+        aria-haspopup="dialog"
+        disabled={!editable}
+        onclick={() => void pickImage()}
+      >
+        <ImageIcon size={ICON_SIZE} />
+      </button>
+    {/if}
+  {/snippet}
 
-    <div class="group format">
-      <div class="format-set" data-help="format">{@render formatButtons()}</div>
-      {@render copyButton()}
-    </div>
+  <footer class="toolbar" inert={toolbarTucked} bind:this={toolbarElement}>
+    <!-- 왼쪽부터 글자, 문단, 넣기 묶음이다. 너비가 모자라면 들어가지 않는 단추만 숨은 도구 메뉴로 보낸다. -->
+    {#each TOOL_SETS as group, index (index)}
+      {#if group.some((set) => set.tools.some((id) => !hiddenTools.has(id)))}
+        <div class="group">
+          {#each group as set (set.tools[0])}
+            {@const shown = set.tools.filter((id) => !hiddenTools.has(id))}
+            {#if shown.length > 0 && set.help}
+              <div class="set" data-help={set.help}>
+                {#each shown as id (id)}{@render tool(id)}{/each}
+              </div>
+            {:else}
+              {#each shown as id (id)}{@render tool(id)}{/each}
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    {/each}
 
-    <div class="group lists" data-help="lists">
-      {@render listButtons()}
-    </div>
-
-    <div class="group links">
-      {@render linkButton()}
-    </div>
-
-    <!-- 창이 좁아 숨긴 묶음을 여기서 연다. 숨긴 묶음이 없으면 이 단추도 보이지 않는다. -->
-    <div class="group overflow">
-      <div class="overflow-pick">
-        <button
-          type="button"
-          class="pn-icon-button"
-          data-help="toolbar-more"
-          aria-label="숨은 도구"
-          title="숨은 도구"
-          aria-haspopup="menu"
-          aria-expanded={overflowMenuOpen}
-          disabled={!editable}
-          onclick={() => (overflowMenuOpen = !overflowMenuOpen)}
-        >
-          <ChevronsRight size={ICON_SIZE} />
-        </button>
-        <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
-          <!-- 도구 모음에서 숨긴 단추를 같은 모양으로 이어 놓는다. 굵게처럼 이어서 누르는 단추는 눌러도 메뉴를 닫지 않는다. -->
-          <div class="overflow-tools">
-            <div class="overflow-row format">{@render formatButtons()}{@render copyButton()}</div>
-            <span class="overflow-divider between" aria-hidden="true"></span>
-            <div class="overflow-row">
-              {@render listButtons()}
-              <span class="overflow-divider" aria-hidden="true"></span>
-              {@render linkButton()}
+    <!-- 들어가지 않아 숨긴 단추를 여기서 연다. 숨긴 단추가 없으면 이 단추도 보이지 않는다. -->
+    {#if hiddenTools.size > 0}
+      <div class="group overflow">
+        <div class="overflow-pick">
+          <button
+            type="button"
+            class="pn-icon-button"
+            data-help="toolbar-more"
+            aria-label="숨은 도구"
+            title="숨은 도구"
+            aria-haspopup="menu"
+            aria-expanded={overflowMenuOpen}
+            disabled={!editable}
+            onclick={() => (overflowMenuOpen = !overflowMenuOpen)}
+          >
+            <span class="more-icon" class:open={overflowMenuOpen}><ChevronsRight size={ICON_SIZE} /></span>
+          </button>
+          <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
+            <!-- 숨긴 단추를 도구 모음과 같은 순서와 모양으로 놓는다. 굵게처럼 이어서 누르는 단추는 눌러도 메뉴를 닫지 않는다. -->
+            <div class="overflow-tools">
+              {#each TOOL_GROUPS as group, index (index)}
+                {@const tucked = group.filter((id) => hiddenTools.has(id))}
+                {#if tucked.length > 0}
+                  <div class="overflow-row">
+                    {#each tucked as id (id)}{@render tool(id)}{/each}
+                  </div>
+                {/if}
+              {/each}
             </div>
-          </div>
-        </PopoverMenu>
+          </PopoverMenu>
+        </div>
       </div>
-    </div>
+    {/if}
 
-    <div class="trailing">
+    <div class="trailing" bind:this={trailingElement}>
       {#if loaded}
         <span
           class="status"
@@ -1969,37 +2171,38 @@
   }
 
   .group,
-  .format-set {
+  .set {
     display: flex;
     gap: 2px;
   }
 
-  /* 숨긴 묶음이 있을 때만 보인다. 아래의 너비 조건이 켠다.
-     메뉴가 도구 모음을 기준으로 놓이도록 이 묶음은 위치의 기준이 되지 않는다. 그래서 구분선도 흐름 안에 그린다. */
-  .toolbar .group.overflow {
-    position: static;
-    display: none;
-  }
-
-  .toolbar .group.overflow::before {
-    position: static;
-    align-self: stretch;
-    margin: 0 6px 0 -9px;
-  }
-
-  /* 메뉴는 단추의 폭만큼만 차지하고 숨은 도구 단추 바로 위에 열린다. */
+  /* 숨긴 단추가 있을 때만 있다. 메뉴는 이 단추의 오른쪽 끝에 맞춰 위로 열린다. */
   .overflow-pick {
     position: relative;
   }
 
+  /* 메뉴가 열려 있으면 화살표가 위를 본다. */
+  .more-icon {
+    display: grid;
+    transition: rotate 220ms var(--pn-ease-soft);
+  }
+
+  .more-icon.open {
+    rotate: -90deg;
+  }
+
+  /* 메뉴는 숨긴 단추만큼만 차지한다. 도구 모음보다 넓어지지 않고, 다 들어가지 않으면 줄을 나눈다. */
   .overflow-pick :global(.menu) {
     box-sizing: border-box;
     width: max-content;
     min-width: 0;
+    max-width: calc(100cqw - 56px);
   }
 
   .overflow-tools {
     display: flex;
+    flex-wrap: wrap;
+    gap: 2px 0;
   }
 
   .overflow-row {
@@ -2008,18 +2211,19 @@
   }
 
   /* 도구 모음의 묶음 사이와 같은 구분선이다. */
-  .overflow-divider {
-    align-self: center;
-    width: 1px;
-    height: 18px;
-    margin: 0 5px;
-    background: var(--pn-border);
+  .overflow-row + .overflow-row {
+    position: relative;
+    margin-left: 11px;
   }
 
-  /* 서식 단추는 도구 모음에서 숨겼을 때만 메뉴에 나온다. */
-  .overflow-row.format,
-  .overflow-divider.between {
-    display: none;
+  .overflow-row + .overflow-row::before {
+    position: absolute;
+    top: 7px;
+    bottom: 7px;
+    left: -6px;
+    width: 1px;
+    background: var(--pn-border);
+    content: "";
   }
 
   /* 링크를 오른쪽 클릭한 자리의 메뉴다. 메뉴는 이 점에서 아래로 열린다. */
@@ -2420,7 +2624,6 @@
     box-sizing: border-box;
     max-width: min(100%, calc(var(--pn-image-max-height, 440px) * var(--pn-image-ratio, 1)));
     margin: 2px 1px;
-    overflow: hidden;
     border-radius: var(--pn-radius-sm);
     background: color-mix(in srgb, var(--pn-text) 5%, transparent);
     vertical-align: bottom;
@@ -2433,6 +2636,7 @@
     display: block;
     width: 100%;
     height: 100%;
+    border-radius: inherit;
     object-fit: contain;
     pointer-events: none;
   }
@@ -2442,29 +2646,139 @@
   }
 
   .body :global(.pn-image.selected) {
-    box-shadow:
-      0 0 0 2px var(--pn-accent),
-      0 0 0 4px var(--pn-accent-soft);
+    box-shadow: 0 0 0 2px var(--pn-accent);
   }
 
-  /* 고른 이미지의 오른쪽 아래에 폭을 바꾸는 손잡이가 보인다. 읽기 전용에서는 보이지 않는다. */
+  /* 고른 이미지 위의 막대와 그 아래의 크기 창이다. */
+  .image-bar {
+    position: absolute;
+    z-index: 18;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    height: 36px;
+    padding: 3px 4px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md);
+    background: var(--pn-surface);
+    box-shadow: var(--pn-shadow-md);
+    transition:
+      left 160ms var(--pn-ease-soft),
+      top 160ms var(--pn-ease-soft);
+  }
+
+  .image-bar .pn-icon-button {
+    width: 28px;
+    height: 28px;
+  }
+
+  .image-bar-size {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px 0 10px;
+    border: 0;
+    border-radius: var(--pn-radius-sm);
+    background: var(--pn-accent-soft);
+    color: var(--pn-accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms var(--pn-ease-soft);
+  }
+
+  .image-bar-size:hover,
+  .image-bar-size[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--pn-accent) 22%, var(--pn-surface));
+  }
+
+  .image-bar-size :global(svg) {
+    transition: rotate 200ms var(--pn-ease-soft);
+  }
+
+  .image-bar-size[aria-expanded="true"] :global(svg) {
+    rotate: 180deg;
+  }
+
+  .image-bar-divider {
+    width: 1px;
+    height: 16px;
+    margin: 0 4px;
+    background: var(--pn-border);
+  }
+
+  .image-size {
+    position: absolute;
+    z-index: 19;
+  }
+
+  /* 고른 이미지의 네 모서리에 폭을 바꾸는 손잡이가 보인다. 읽기 전용에서는 보이지 않는다. */
   .body :global(.pn-image-grip) {
     position: absolute;
-    right: 4px;
-    bottom: 4px;
+    z-index: 1;
     display: none;
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--pn-surface);
-    border-radius: 50%;
-    background: var(--pn-accent);
-    box-shadow: var(--pn-shadow-sm);
-    cursor: nwse-resize;
+    box-sizing: border-box;
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--pn-accent);
+    border-radius: 3px;
+    background: var(--pn-surface);
     touch-action: none;
+  }
+
+  .body :global(.pn-image-grip[data-corner="nw"]) {
+    top: -6px;
+    left: -6px;
+    cursor: nwse-resize;
+  }
+
+  .body :global(.pn-image-grip[data-corner="ne"]) {
+    top: -6px;
+    right: -6px;
+    cursor: nesw-resize;
+  }
+
+  .body :global(.pn-image-grip[data-corner="sw"]) {
+    bottom: -6px;
+    left: -6px;
+    cursor: nesw-resize;
+  }
+
+  .body :global(.pn-image-grip[data-corner="se"]) {
+    right: -6px;
+    bottom: -6px;
+    cursor: nwse-resize;
   }
 
   .body :global(.ProseMirror[contenteditable="true"] .pn-image.selected .pn-image-grip),
   .body :global(.pn-image.resizing .pn-image-grip) {
+    display: block;
+  }
+
+  /* 끄는 동안 이미지의 오른쪽 아래에 지금 크기를 보여 준다. */
+  .body :global(.pn-image-size) {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 2;
+    display: none;
+    padding: 3px 8px;
+    border-radius: var(--pn-radius-sm);
+    background: var(--pn-text);
+    color: var(--pn-surface);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .body :global(.pn-image.resizing .pn-image-size) {
     display: block;
   }
 
@@ -2473,6 +2787,7 @@
     content: "";
     position: absolute;
     inset: 0;
+    border-radius: inherit;
     background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--pn-surface) 55%, transparent) 50%, transparent 70%);
     background-size: 220% 100%;
     animation: pn-image-storing 1400ms var(--pn-ease-soft) infinite;
@@ -2608,14 +2923,14 @@
   /* 구분선은 묶음의 바깥에 그린다. 사용법 안내가 묶음의 영역을 버튼에 꼭 맞게 두르기 때문이다. */
   .group + .group {
     position: relative;
-    margin-left: 13px;
+    margin-left: 9px;
   }
 
   .group + .group::before {
     position: absolute;
     top: 0;
     bottom: 0;
-    left: -9px;
+    left: -7px;
     width: 1px;
     background: var(--pn-border);
     content: "";
@@ -2673,57 +2988,6 @@
   /* 좁은 창에서는 저장 상태를 점으로만 표시한다. 문구는 마우스를 올리면 볼 수 있다. */
   @container toolbar (max-width: 520px) {
     .status-label {
-      display: none;
-    }
-  }
-
-  /* 독립 메모 창처럼 더 좁은 창에서는 목록과 링크 묶음을, 그다음에는 서식 묶음을 숨긴다.
-     숨긴 묶음은 숨은 도구 단추의 메뉴에서 쓴다. 기준은 남은 묶음이 한 줄에 다 들어가는 너비다.
-     묶음을 모두 보이려면 491px, 서식까지 보이려면 374px, 그보다 좁으면 223px가 든다. */
-  @container toolbar (max-width: 498px) {
-    .group.lists,
-    .group.links {
-      display: none;
-    }
-
-    .toolbar .group.overflow {
-      display: flex;
-    }
-  }
-
-  @container toolbar (max-width: 380px) {
-    .group.format {
-      display: none;
-    }
-
-    .overflow-row.format {
-      display: flex;
-    }
-
-    .overflow-divider.between {
-      display: block;
-    }
-
-    /* 단추의 오른쪽 끝에 맞추면 메뉴가 창의 왼쪽 밖으로 나간다. 도구 모음의 왼쪽 끝에 맞춘다. */
-    .overflow-pick {
-      position: static;
-    }
-
-    .overflow-pick :global(.menu) {
-      right: auto;
-      left: 8px;
-      max-width: calc(100% - 16px);
-    }
-  }
-
-  /* 숨은 도구가 한 줄에 다 들어가지 않으면 두 줄로 나눈다. */
-  @container toolbar (max-width: 320px) {
-    .overflow-tools {
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .overflow-divider.between {
       display: none;
     }
   }
