@@ -1329,7 +1329,7 @@
 {/if}
 
 <!-- 목록 아래에서 솟는 물방울이다. 목록이 없으면 창의 아래 가운데에서 솟는다. -->
-<WaterDrop bind:this={drop} place="window" anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
+<WaterDrop bind:this={drop} place="window" scale={1.2} strong anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 <UpdateNotice away={modalOpen || !ready} settle={settleForUpdate} anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 
 {#if folderTarget}
