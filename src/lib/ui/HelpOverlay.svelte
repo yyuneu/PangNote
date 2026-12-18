@@ -1,49 +1,36 @@
 <script lang="ts">
-  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
-  import Keyboard from "@lucide/svelte/icons/keyboard";
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
   import { loadHandFont } from "../help/handFont";
+  import { layoutHandMarks, type Box, type HandLayout, type HandTarget } from "../help/handLayout";
   import { HELP_ITEMS, shortcutGroupsFor, type HelpItem, type HelpWindow } from "../help/items";
-  import { layoutCoachMarks, type Box, type CoachLayout, type CoachTarget } from "../help/layout";
   import { packEvenPages } from "../help/pages";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
 
   let { onclose }: { onclose: () => void } = $props();
 
-  /** 묶음과 큰 버튼을 두르는 테두리의 간격이다. 아이콘 버튼은 붙어 있으므로 버튼에 꼭 맞게 두른다. */
+  /** 묶음과 큰 버튼을 밝혀 두는 자리의 간격이다. 아이콘 버튼은 붙어 있으므로 버튼에 꼭 맞게 둔다. */
   const GROUP_PADDING = 4;
   /** 열린 뒤 매 프레임 위치를 확인하는 시간이다. 등장 애니메이션이 끝나기에 충분하다. */
   const SETTLE_MILLISECONDS = 1200;
-  /** 설명 글의 안쪽 여백이다. 스타일의 값과 같다. */
+  /** 글씨의 안쪽 여백이다. 스타일의 값과 같다. */
   const LABEL_PAD_X = 4;
   const LABEL_PAD_Y = 2;
-  /** 설명 글을 줄이는 단계다. 0은 이름과 한 줄 설명, 1은 이름만 표시한다. */
-  type Density = 0 | 1;
   /** 한 장에 놓는 항목의 최대 개수다. 많으면 어지럽다. */
-  const PAGE_MAX = 4;
-  /** 장을 넘기는 줄을 아래 가운데에서 위로 올려 가며 빈 자리를 찾는 간격이다. */
-  const PAGER_STEP = 16;
-  /** 한 줄 설명까지 적었을 때 장이 이보다 많아지면 이름만 적어 장을 줄인다. */
-  const MAX_PAGES = 5;
-  /** 장을 넘기는 줄과 창의 가장자리, 안내 대상 사이에 두는 간격이다. */
+  const PAGE_MAX = 7;
+  /** 장을 넘기는 줄과 창의 아래 끝, 안내 대상 사이에 두는 간격이다. */
   const PAGER_MARGIN = 14;
-  const PAGER_CLEARANCE = 8;
-  const NO_LAYOUT: CoachLayout = { marks: [], overflow: false };
-
-  /** 안내의 한 장이다. 한 번에 함께 보이는 항목과 그 배치다. */
-  interface Page {
-    ids: string[];
-    layout: CoachLayout;
-    density: Density;
-  }
-  /** 모서리가 둥글지 않은 요소를 두르는 테두리의 둥글기다. */
+  const PAGER_CLEARANCE = 10;
+  /** 아래 도구 모음 위에 글씨와 화살표가 놓일 높이다. 장을 넘기는 줄을 올릴 때 이만큼 더 올려 그 위에 둔다. */
+  const LABEL_BAND = 124;
+  const NO_LAYOUT: HandLayout = { marks: [], overflow: false };
+  /** 모서리가 둥글지 않은 요소를 밝혀 두는 자리의 둥글기다. */
   const DEFAULT_RADIUS = 6;
   /** 제목 줄을 찾지 못했을 때 쓰는 제목 줄의 아래 끝이다. 메모 관리 창의 제목 줄 높이와 같다. */
   const FALLBACK_BAR = 44;
-  /** 단추 줄과 설명 글 사이에 비워 두는 간격이다. */
+  /** 단추 줄과 글씨 사이에 비워 두는 간격이다. */
   const DOCK_GAP = 8;
   /** 단추 줄과 창의 왼쪽, 오른쪽 끝 사이에 남기는 간격이다. */
   const DOCK_MARGIN = 8;
@@ -75,15 +62,20 @@
     clip: string | null;
   }
 
+  /** 안내의 한 장이다. 한 번에 함께 보이는 항목과 그 배치다. */
+  interface Page {
+    ids: string[];
+    layout: HandLayout;
+  }
+
   let root: HTMLElement;
   let dock: HTMLElement;
   let pager: HTMLElement;
-  let closeButton: HTMLButtonElement;
   let views: HTMLElement;
   let viewPick: HTMLElement;
   let guideButton: HTMLButtonElement;
   let viewSlider: SlidingIndicator | undefined;
-  /** 설명 글의 크기를 재기 위한 요소다. 항목의 `target`으로 찾는다. */
+  /** 글씨의 크기를 재기 위한 요소다. 항목의 `target`으로 찾는다. */
   const labelElements: Record<string, HTMLElement | null> = {};
 
   let viewport = $state({ width: 0, height: 0 });
@@ -93,22 +85,27 @@
   let pages = $state.raw<Page[]>([]);
   /** 보고 있는 장이다. */
   let page = $state(0);
-  /** 장을 넘기는 줄의 왼쪽 위 자리다. 안내 대상을 가리지 않는 곳이다. */
-  let pagerSpot = $state({ left: 0, top: 0 });
+  /** 장을 넘기는 줄의 위쪽 자리다. 가로로는 늘 창의 가운데다. */
+  let pagerTop = $state<number | null>(null);
   const current = $derived<Page | undefined>(pages[Math.min(page, pages.length - 1)]);
   const layout = $derived(current?.layout ?? NO_LAYOUT);
-  const density = $derived<Density>(current?.density ?? 0);
   /** 지금 장에서 항목이 나타나는 차례다. */
   const orderById = $derived(new Map((current?.ids ?? []).map((id, index) => [id, index])));
-  /** 요소마다 테두리에 적용할 둥글기다. */
+  /** 요소마다 밝혀 두는 자리에 적용할 둥글기다. */
   let radii = $state<Record<string, number>>({});
   /**
    * 안내의 단추 줄을 두는 창의 제목 줄이다. 아래 끝의 높이, 창의 종류, 제목 줄에 적용된 색 변수다.
-   * 단추 줄은 제목 줄의 가운데에 있다. 설명 글이 단추 줄을 피해 놓이므로 창 크기와 관계없이 자리가 같다.
+   * 단추 줄은 제목 줄의 가운데에 있다. 글씨가 단추 줄을 피해 놓이므로 창 크기와 관계없이 자리가 같다.
    */
   let bar = $state<Bar>({ bottom: FALLBACK_BAR, kind: "main", tokens: "", clip: null });
   /** 단추 줄의 가로 가운데다. 재기 전에는 창의 가운데다. */
   let dockCenter = $state<number | null>(null);
+  /** 단추 줄을 제목 줄 아래로 내렸는지 여부다. 제목 줄에 단추 줄을 둘 빈자리가 없을 때다. */
+  let dockBelow = $state(false);
+  /** 단추 줄의 글자를 줄였는지 여부다. 제목 줄의 빈자리가 좁을 때다. */
+  let dockCompact = $state(false);
+  /** 글자를 줄이지 않았을 때의 단추 줄 폭이다. */
+  let dockWideWidth = 0;
   /** 단축키 목록을 펼쳤는지 여부다. 펼치면 버튼 설명은 잠시 감춘다. */
   let sheetOpen = $state(false);
   /** 위치 계산에 사용한 값이다. 달라졌을 때만 화면을 갱신한다. */
@@ -195,41 +192,29 @@
   }
 
   /**
-   * 장을 넘기는 줄을 둘 수 있는 자리다. 창의 아래 가운데, 아래 구석, 제목 줄 바로 아래, 아래 가운데에서 조금 올린 자리,
-   * 창의 가운데 가운데에서 안내 대상을 가리지 않는 곳만 차례대로 돌려준다. 장마다 자리가 달라지지 않도록 모든 장의 대상을 함께 본다.
+   * 장을 넘기는 줄의 위쪽 자리를 정한다. 어느 창에서나 아래 가운데다. 그 자리에 안내 대상(아래 도구 모음)이 있으면
+   * 그 대상의 글씨와 화살표가 놓일 자리까지 비우고 그 위로 올린다. 장마다 자리가 달라지지 않도록 모든 장의 대상을 함께 본다.
    */
-  function pagerSpotsFor(
-    size: { width: number; height: number },
-    width: number,
-    height: number,
-    barBottom: number,
-    boxes: Box[],
-  ): { left: number; top: number }[] {
-    const center = Math.round((size.width - width) / 2);
+  function pagerTopFor(size: { width: number; height: number }, width: number, height: number, boxes: Box[]): number {
+    const left = (size.width - width) / 2;
     const bottom = size.height - height - PAGER_MARGIN;
-    const spots = [
-      { left: center, top: bottom },
-      { left: size.width - width - PAGER_MARGIN, top: bottom },
-      { left: PAGER_MARGIN, top: bottom },
-      { left: center, top: barBottom + PAGER_MARGIN },
-    ];
-    const free = (spot: { left: number; top: number }) =>
-      !boxes.some(
+    let top = bottom;
+    let raised = false;
+    for (let pass = 0; pass < boxes.length; pass++) {
+      const hits = boxes.filter(
         (box) =>
-          spot.left < box.left + box.width + PAGER_CLEARANCE &&
-          spot.left + width > box.left - PAGER_CLEARANCE &&
-          spot.top < box.top + box.height + PAGER_CLEARANCE &&
-          spot.top + height > box.top - PAGER_CLEARANCE,
+          left < box.left + box.width + PAGER_CLEARANCE &&
+          left + width > box.left - PAGER_CLEARANCE &&
+          top < box.top + box.height + PAGER_CLEARANCE &&
+          top + height > box.top - PAGER_CLEARANCE,
       );
-    const open = spots.filter(free);
-    for (let top = bottom - PAGER_STEP; top > size.height / 2; top -= PAGER_STEP) {
-      if (free({ left: center, top })) {
-        open.push({ left: center, top });
-        break;
-      }
+      if (hits.length === 0) break;
+      top = Math.min(...hits.map((box) => box.top)) - PAGER_CLEARANCE - height - (raised ? 0 : LABEL_BAND);
+      raised = true;
+      // 창의 위쪽 3분의 1까지 올라가야 하면 올리지 않는다. 아래에 그대로 둔다.
+      if (top < size.height / 3) return bottom;
     }
-    open.push({ left: center, top: Math.round((size.height - height) / 2) });
-    return open;
+    return Math.round(top);
   }
 
   /** 장을 넘긴다. 처음과 끝을 넘지 않는다. */
@@ -243,28 +228,24 @@
     });
   }
 
+  /** 다음 장으로 넘긴다. 마지막 장이면 안내를 닫는다. */
+  function advance(): void {
+    if (page < pages.length - 1) turn(1);
+    else onclose();
+  }
+
   /**
-   * 버튼의 현재 위치를 읽어 테두리, 연결선, 설명 글의 위치를 다시 계산한다.
+   * 버튼의 현재 위치를 읽어 밝혀 둘 자리, 글씨, 화살표의 위치를 다시 계산한다.
    * 화면이 그려질 때마다 호출되므로 값이 달라졌을 때만 상태를 바꾼다.
    */
   function measure(): void {
     const size = { width: window.innerWidth, height: window.innerHeight };
     const nextBar = readBar();
     const found: HelpItem[] = [];
-    const measured: {
-      id: string;
-      rect: DOMRect;
-      padding: number;
-      beside: boolean;
-      topic: number;
-      /** 한 줄 설명과 이름의 크기다. 숨긴 단계에서도 크기는 잴 수 있다. */
-      description: { width: number; height: number };
-      nameWidth: number;
-      rowHeight: number;
-    }[] = [];
+    const measured: (HandTarget & { topic: number })[] = [];
     const nextRadii: Record<string, number> = {};
     const barElement = document.querySelector("[data-help-bar]");
-    /** 제목 줄 안에 있는 안내 대상의 테두리가 차지하는 가로 범위다. */
+    /** 제목 줄의 높이에 있는 안내 대상이 차지하는 가로 범위다. */
     const barBoxes: { left: number; right: number }[] = [];
 
     for (const item of HELP_ITEMS) {
@@ -274,30 +255,44 @@
       if (rect.width === 0 || rect.height === 0 || !fullyVisible(element, rect, size)) continue;
       found.push(item);
       const padding = item.group ? GROUP_PADDING : 0;
-      if (barElement?.contains(element)) barBoxes.push({ left: rect.left - padding, right: rect.right + padding });
+      // 제목 줄 아래에 있어도 제목 줄의 높이까지 올라온 대상은 단추 줄과 겹치므로 함께 피한다.
+      if (barElement?.contains(element) || rect.top - padding < nextBar.bottom) {
+        barBoxes.push({ left: rect.left - padding, right: rect.right + padding });
+      }
       const ownRadius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
       nextRadii[item.target] = (ownRadius || DEFAULT_RADIUS) + padding;
 
-      const label = labelElements[item.target];
-      const description = label?.querySelector<HTMLElement>(".description");
-      const name = label?.querySelector<HTMLElement>(".name");
-      const nameText = label?.querySelector<HTMLElement>(".name-text");
-      // 설명 글이 아직 그려지지 않은 항목은 다음 호출에서 계산한다.
-      if (!description || !name || !nameText) continue;
+      // 글씨가 아직 그려지지 않은 항목은 다음 호출에서 계산한다.
+      const name = labelElements[item.target]?.querySelector<HTMLElement>(".name");
+      if (!name) continue;
       measured.push({
         id: item.target,
-        rect,
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
         padding,
-        beside: item.side === true,
         topic: item.topic,
-        description: { width: description.offsetWidth, height: description.offsetHeight },
-        nameWidth: nameText.offsetWidth,
-        rowHeight: name.offsetHeight,
+        labelWidth: name.offsetWidth + LABEL_PAD_X * 2,
+        labelHeight: name.offsetHeight + LABEL_PAD_Y * 2,
       });
     }
 
     // offset 값은 등장 애니메이션의 변형과 가운데 맞춤의 translate를 빼고 잰다.
-    const nextDockCenter = dockCenterFor(size.width, dock.offsetWidth, barBoxes);
+    // 단추 줄은 제목 줄의 가운데에 둔다. 대상과 겹치면 옆으로 비키고, 그래도 겹치면 글자를 줄이고, 그래도 자리가 없으면
+    // (메모 창의 가운데 제목) 제목 줄 바로 아래의 가운데로 내린다. 줄인 폭으로 다시 넓힐지 정하면 오락가락하므로
+    // 넓은 폭은 따로 기억해 두고 그 폭으로 정한다.
+    if (!dockCompact) dockWideWidth = dock.offsetWidth;
+    const seat = (width: number): { center: number; hit: boolean } => {
+      const center = dockCenterFor(size.width, width, barBoxes);
+      return { center, hit: barBoxes.some((box) => center - width / 2 < box.right && center + width / 2 > box.left) };
+    };
+    const wide = seat(dockWideWidth);
+    const nextDockCompact = wide.hit;
+    let nextDockCenter = wide.center;
+    let nextDockBelow = false;
+    if (nextDockCompact && dockCompact) {
+      const narrow = seat(dock.offsetWidth);
+      nextDockBelow = narrow.hit;
+      nextDockCenter = narrow.hit ? size.width / 2 : narrow.center;
+    }
     const dockBox = {
       left: nextDockCenter - dock.offsetWidth / 2 - DOCK_GAP,
       top: dock.offsetTop - DOCK_GAP,
@@ -305,92 +300,66 @@
       height: dock.offsetHeight + DOCK_GAP * 2,
     };
     const pagerSize = { width: pager.offsetWidth, height: pager.offsetHeight };
-    const pagerSpots = pagerSpotsFor(
-      size,
-      pager.offsetWidth,
-      pager.offsetHeight,
-      nextBar.bottom,
-      measured.map(({ rect, padding }) => ({
-        left: rect.left - padding,
-        top: rect.top - padding,
-        width: rect.width + padding * 2,
-        height: rect.height + padding * 2,
-      })),
-    );
-    const next = JSON.stringify([size, nextBar, dockBox, pagerSize, found.map((item) => item.target), measured, nextRadii]);
+    const next = JSON.stringify([size, nextBar, dockBox, nextDockCompact, nextDockBelow, pagerSize, found.map((item) => item.target), measured, nextRadii]);
     if (next === signature) return;
     signature = next;
+    dockCompact = nextDockCompact;
+    dockBelow = nextDockBelow;
 
     viewport = size;
     bar = nextBar;
     dockCenter = nextDockCenter;
     visibleItems = found;
     radii = nextRadii;
-    // 설명 글의 크기를 모두 잰 뒤에 배치한다. 일부만 놓으면 나중에 자리가 바뀐다.
+    // 글씨의 크기를 모두 잰 뒤에 배치한다. 일부만 놓으면 나중에 자리가 바뀐다.
     if (measured.length !== found.length) return;
 
-    const targetsFor = (step: Density, items: typeof measured): CoachTarget[] =>
-      items.map((item) => {
-        const { left, top, width, height } = item.rect;
-        const descriptionHeight = step === 0 ? item.description.height : 0;
-        const contentWidth = step === 0 ? Math.max(item.description.width, item.nameWidth) : item.nameWidth;
-        return {
-          id: item.id,
-          rect: { left, top, width, height },
-          padding: item.padding,
-          beside: item.beside,
-          labelWidth: contentWidth + LABEL_PAD_X * 2,
-          labelHeight: descriptionHeight + item.rowHeight + LABEL_PAD_Y * 2,
-          // 이름이 위에 있고 한 줄 설명이 그 아래에 있다. 화살표는 이름의 높이에서 시작한다.
-          nameCenterY: LABEL_PAD_Y + item.rowHeight / 2,
-        };
-      });
-
-    // 묶음의 차례대로 장에 놓는다. 항목은 설명 글이 서로 만나지 않고 개수를 넘지 않는 가장 앞의 장에 들어간다.
-    // 항목을 빼지 않으므로 창이 작아도 모든 기능을 볼 수 있다.
+    const nextPagerTop = pagerTopFor(
+      size,
+      pagerSize.width,
+      pagerSize.height,
+      measured.map(({ rect, padding = 0 }) => ({
+        left: rect.left - padding,
+        top: rect.top - padding,
+        width: rect.width + padding * 2,
+        height: rect.height + padding * 2,
+      })),
+    );
+    const reserved = [
+      dockBox,
+      {
+        left: (size.width - pagerSize.width) / 2 - PAGER_CLEARANCE,
+        top: nextPagerTop - PAGER_CLEARANCE,
+        width: pagerSize.width + PAGER_CLEARANCE * 2,
+        height: pagerSize.height + PAGER_CLEARANCE * 2,
+      },
+    ];
+    // 묶음의 차례대로 장에 놓는다. 항목은 글씨가 서로 만나지 않고 개수를 넘지 않는 가장 앞의 장에 들어간다.
+    // 한 번에 보여도 되는 것은 한 장에 모으고, 항목을 빼지 않으므로 창이 작아도 모든 기능을 볼 수 있다.
     const ordered = measured
       .map((item, index) => ({ item, index }))
       .sort((a, b) => a.item.topic - b.item.topic || a.index - b.index)
       .map(({ item }) => item);
-    const paginate = (step: Density, reserved: Box[]): Page[] => {
-      const place = (items: typeof measured): CoachLayout => layoutCoachMarks(targetsFor(step, items), size, { reserved });
-      return packEvenPages(ordered, PAGE_MAX, (items) => !place(items).overflow).map((items) => ({ ids: items.map((item) => item.id), layout: place(items), density: step }));
-    };
-    // 장을 넘기는 줄은 설명 글이 놓일 자리를 차지한다. 둘 수 있는 자리 가운데 장이 가장 적게 나오는 곳에 둔다.
-    let best: { spot: { left: number; top: number }; pages: Page[] } | null = null;
-    for (const spot of pagerSpots) {
-      const reserved = [
-        dockBox,
-        {
-          left: spot.left - PAGER_CLEARANCE,
-          top: spot.top - PAGER_CLEARANCE,
-          width: pagerSize.width + PAGER_CLEARANCE * 2,
-          height: pagerSize.height + PAGER_CLEARANCE * 2,
-        },
-      ];
-      let candidate = paginate(0, reserved);
-      if (candidate.length > MAX_PAGES) {
-        const compact = paginate(1, reserved);
-        if (compact.length < candidate.length) candidate = compact;
-      }
-      if (!best || candidate.length < best.pages.length) best = { spot, pages: candidate };
-    }
-    if (!best) return;
-    pagerSpot = best.spot;
-    pages = best.pages;
-    if (page > best.pages.length - 1) page = Math.max(0, best.pages.length - 1);
+    const place = (items: HandTarget[]): HandLayout => layoutHandMarks(items, size, { reserved });
+    const nextPages = packEvenPages(ordered, PAGE_MAX, (items) => !place(items).overflow).map((items) => ({
+      ids: items.map((item) => item.id),
+      layout: place(items),
+    }));
+    pagerTop = nextPagerTop;
+    pages = nextPages;
+    if (page > nextPages.length - 1) page = Math.max(0, nextPages.length - 1);
   }
 
-  /** 버튼 설명과 단축키 목록 가운데 볼 것을 고른다. 고른 쪽으로 선택 표시가 미끄러진다. */
+  /** 버튼 설명과 단축키 목록 가운데 볼 것을 고른다. 고른 쪽으로 밑줄이 미끄러진다. */
   function showSheet(open: boolean): void {
     sheetOpen = open;
     viewSlider?.place(`[data-view="${open ? "shortcuts" : "guide"}"]`, "select");
   }
 
-  /** 막을 누르면 펼친 단축키 목록을 먼저 접고, 접혀 있으면 안내를 닫는다. */
+  /** 빈 곳을 누르면 다음 장으로 넘어가고 마지막 장에서는 닫힌다. 펼친 단축키 목록이 있으면 그것을 먼저 접는다. */
   function onScrim(): void {
     if (sheetOpen) showSheet(false);
-    else onclose();
+    else advance();
   }
 
   // 포커스가 어디에 있든 동작하도록 창에서 키 입력을 받는다.
@@ -404,7 +373,11 @@
       } else {
         onclose();
       }
-    } else if (!sheetOpen && pages.length > 1 && (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "PageDown" || event.key === "PageUp")) {
+    } else if (
+      !sheetOpen &&
+      pages.length > 1 &&
+      (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "PageDown" || event.key === "PageUp")
+    ) {
       // 방향키로도 장을 넘긴다.
       event.preventDefault();
       event.stopPropagation();
@@ -423,8 +396,8 @@
   // 닫은 뒤 포커스를 돌려놓는 일은 안내를 여닫는 쪽(App)이 한다.
   onMount(() => {
     window.addEventListener("keydown", onKeydown, true);
-    // 단추 줄은 처음부터 제자리에 있으므로 바로 포커스를 준다.
-    closeButton.focus();
+    // 안내에 포커스를 둔다. 단추에 바로 주면 키보드로 연 때에 닫기 단추에 테가 둘러져 단추처럼 보이지 않는다.
+    root.focus();
     viewSlider = new SlidingIndicator(views, viewPick, "horizontal");
     viewSlider.place('[data-view="guide"]', "instant");
 
@@ -449,6 +422,8 @@
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(document.documentElement);
+    // 단추 줄은 글자를 줄인 뒤의 폭으로 자리를 한 번 더 정한다. 폭이 바뀌면 다시 잰다.
+    observer.observe(dock);
     for (const target of document.querySelectorAll("[data-help]")) observer.observe(target);
     window.addEventListener("resize", schedule);
     document.addEventListener("transitionend", schedule, true);
@@ -470,7 +445,7 @@
   });
 </script>
 
-<!-- 색은 모두 테마의 변수에서 만든다. 메모 창은 메모 색, 위젯은 위젯 색, 메모 관리 창은 앱 색을 따른다. -->
+<!-- 색은 테마의 변수에서 만든다. 메모 창은 메모 색, 위젯은 위젯 색, 메모 관리 창은 앱 색을 따른다. -->
 <div
   class="overlay pn-soft"
   class:sheet-open={sheetOpen}
@@ -479,11 +454,12 @@
   role="dialog"
   aria-modal="true"
   aria-label="사용법"
+  tabindex="-1"
   style:--bar-bottom="{bar.bottom}px"
   bind:this={root}
   out:fadeSoft={{ duration: 200 }}
 >
-  <!-- 버튼이 있는 자리만 뚫어 둔 어두운 막과 손으로 그린 듯한 테, 화살표다. 막을 누르면 닫힌다. -->
+  <!-- 가리키는 버튼의 자리만 뚫어 둔 어두운 막과 손으로 그은 화살표다. 빈 곳을 누르면 다음 장으로 넘어간다. -->
   <svg class="canvas" width={viewport.width} height={viewport.height} aria-hidden="true" onclick={onScrim}>
     <defs>
       <mask id="help-spotlight">
@@ -491,76 +467,59 @@
         {#each layout.marks as mark (mark.id)}
           <rect
             class="hole"
-            x={mark.outline.left}
-            y={mark.outline.top}
-            width={mark.outline.width}
-            height={mark.outline.height}
+            x={mark.hole.left}
+            y={mark.hole.top}
+            width={mark.hole.width}
+            height={mark.hole.height}
             rx={radii[mark.id] ?? DEFAULT_RADIUS}
             fill="#000"
           />
         {/each}
       </mask>
-      <!-- 선을 조금 흔들어 손으로 그은 것처럼 보이게 한다. 곧은 선도 흔들리도록 화면 전체를 범위로 둔다. -->
-      <filter id="help-rough" filterUnits="userSpaceOnUse" x="0" y="0" width={viewport.width} height={viewport.height}>
-        <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7" />
-        <feDisplacementMap in="SourceGraphic" scale="3" />
-      </filter>
-      <!-- 화살촉이다. 연결선은 버튼에서 시작하므로 시작점에 거꾸로 붙여 버튼을 가리키게 한다. -->
-      <marker id="help-arrow" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" refX="0" refY="0" orient="auto-start-reverse" overflow="visible">
-        <path class="arrow-head" d="M -9 -5 L 0 0 L -9 5" />
+      <!-- 화살촉이다. 화살표의 색을 따른다. -->
+      <marker id="help-arrow" markerUnits="userSpaceOnUse" markerWidth="24" markerHeight="24" refX="0" refY="0" orient="auto" overflow="visible">
+        <path class="arrow-head" d="M -10 -6 L 0 0 L -10 6" stroke="context-stroke" />
       </marker>
     </defs>
     <rect class="scrim" width="100%" height="100%" mask="url(#help-spotlight)" />
 
-    <g class="marks" filter="url(#help-rough)">
+    <g class="marks">
       {#each visibleItems as item (item.target)}
         {@const mark = marksById.get(item.target)}
         {#if mark}
-          <g style:--delay="{(orderById.get(item.target) ?? 0) * 70}ms">
-            <rect
-              class="outline"
-              class:dashed={item.group}
-              x={mark.outline.left}
-              y={mark.outline.top}
-              width={mark.outline.width}
-              height={mark.outline.height}
-              rx={radii[item.target] ?? DEFAULT_RADIUS}
-            />
-            <path class="leader" d={mark.path} pathLength="1" marker-start="url(#help-arrow)" />
-          </g>
+          {@const order = orderById.get(item.target) ?? 0}
+          <path class="arrow" class:cool={order % 2 === 1} d={mark.path} pathLength="1" marker-end="url(#help-arrow)" style:--delay="{order * 60}ms" />
         {/if}
       {/each}
     </g>
   </svg>
 
-  <!-- 설명은 바탕 없이 손글씨로 적는다. 지금 장에 없는 항목은 크기만 재고 보이지 않게 둔다. -->
+  <!-- 글씨는 바탕 없이 손글씨로 적는다. 지금 장에 없는 항목은 크기만 재고 보이지 않게 둔다. -->
   <div class="labels">
     {#each visibleItems as item (item.target)}
       {@const mark = marksById.get(item.target)}
       <div
         class="label"
         class:placed={mark !== undefined}
-        data-side={mark?.side ?? "right"}
-        data-density={density}
         style:left="{mark?.labelLeft ?? 0}px"
         style:top="{mark?.labelTop ?? 0}px"
-        style:--delay="{(orderById.get(item.target) ?? 0) * 70}ms"
+        style:--delay="{(orderById.get(item.target) ?? 0) * 60}ms"
         bind:this={labelElements[item.target]}
       >
-        <span class="name"><span class="name-text">{item.name}</span></span>
-        <span class="description">{item.description}</span>
+        <span class="name">{item.name}</span>
+        <span class="more">{item.description}</span>
       </div>
     {/each}
   </div>
 
-  <!-- 장을 넘기는 줄이다. 한 장에 다 들어가면 두지 않는다. 마지막 장에서는 다음 대신 완료다. -->
+  <!-- 장을 넘기는 줄이다. 어느 창에서나 아래 가운데에 있다. 한 장에 다 들어가면 두지 않는다. 마지막 장에서는 다음 대신 완료다. -->
   <div
     class="pager"
     class:single={pages.length < 2}
+    class:waiting={pagerTop === null}
     role="group"
     aria-label="사용법 장 넘기기"
-    style:left="{pagerSpot.left}px"
-    style:top="{pagerSpot.top}px"
+    style:top={pagerTop === null ? null : `${pagerTop}px`}
     bind:this={pager}
   >
     <button type="button" class="turn" disabled={page === 0 || pages.length < 2} onclick={() => turn(-1)}>
@@ -568,15 +527,17 @@
     </button>
     <span class="count" aria-live="polite" aria-label="{pages.length}장 가운데 {page + 1}장">{page + 1} / {Math.max(1, pages.length)}</span>
     <!-- 단추 하나가 글자만 바꾼다. 마지막 장으로 넘어가도 포커스가 그대로 있다. -->
-    <button type="button" class="turn" disabled={pages.length < 2} onclick={() => (page < pages.length - 1 ? turn(1) : onclose())}>
+    <button type="button" class="turn" disabled={pages.length < 2} onclick={advance}>
       {#if page < pages.length - 1}다음 <span aria-hidden="true">›</span>{:else}완료{/if}
     </button>
   </div>
 
-  <!-- 단추 줄은 창의 제목 줄 가운데에 있다. 창 크기나 화면 구성이 바뀌어도 닫기 단추의 자리가 같다.
+  <!-- 단추 줄은 창의 제목 줄 가운데에 있다. 바탕 없이 글자만 두고, 고른 쪽에 밑줄을 긋는다.
        위젯처럼 제목 줄의 버튼이 가운데 가까이까지 오면 그 버튼을 가리지 않게 옆으로 비켜 난다. -->
   <div
     class="dock"
+    class:below={dockBelow}
+    class:compact={dockCompact}
     role="toolbar"
     aria-label="사용법"
     style:left={dockCenter === null ? null : `${dockCenter}px`}
@@ -584,31 +545,13 @@
   >
     <div class="views" bind:this={views}>
       <span class="view-pick" aria-hidden="true" bind:this={viewPick}></span>
-      <button
-        type="button"
-        class="view"
-        data-view="guide"
-        aria-label="사용법"
-        aria-pressed={!sheetOpen}
-        bind:this={guideButton}
-        onclick={() => showSheet(false)}
-      >
-        <span class="view-content"><CircleQuestionMark size={15} /><span class="text">사용법</span></span>
+      <button type="button" class="view" data-view="guide" aria-pressed={!sheetOpen} bind:this={guideButton} onclick={() => showSheet(false)}>
+        사용법
       </button>
-      <button
-        type="button"
-        class="view"
-        data-view="shortcuts"
-        aria-label="단축키"
-        aria-pressed={sheetOpen}
-        onclick={() => showSheet(true)}
-      >
-        <span class="view-content"><Keyboard size={15} /><span class="text">단축키</span></span>
-      </button>
+      <button type="button" class="view" data-view="shortcuts" aria-pressed={sheetOpen} onclick={() => showSheet(true)}>단축키</button>
     </div>
-    <button type="button" class="pn-soft-button primary close" aria-label="닫기" bind:this={closeButton} onclick={onclose}>
-      <X size={15} strokeWidth={2.4} />
-      <span class="text">닫기</span>
+    <button type="button" class="view close" onclick={onclose}>
+      <X size={15} strokeWidth={2.2} />닫기
     </button>
   </div>
 
@@ -645,11 +588,14 @@
 
 <style>
   .overlay {
-    /* 막은 어둡게 두고 테마의 강조색을 조금 섞는다. 글씨와 선은 막 위에서 잘 보이도록 흰색에 강조색을 옅게 섞는다. */
-    --coach-scrim: color-mix(in srgb, var(--pn-accent) 14%, var(--pn-coach-dim));
-    --coach-ink: color-mix(in srgb, var(--pn-accent) 14%, var(--pn-coach-light));
-    --coach-ink-soft: color-mix(in srgb, var(--coach-ink) 74%, transparent);
-    /* 카드의 그림자와 가는 테다. 어두운 테마에서도 카드가 막과 구별된다. */
+    /* 막은 어둡게 두고 테마의 강조색을 조금 섞는다. 글씨는 크림색, 화살표는 크림색과 옅은 강조색을 번갈아 쓴다. */
+    --coach-scrim: color-mix(in srgb, var(--pn-accent) 12%, var(--pn-coach-dim));
+    --coach-ink: #fbf2d6;
+    --coach-ink-cool: color-mix(in srgb, var(--pn-accent) 42%, var(--pn-coach-light));
+    --coach-plain: color-mix(in srgb, var(--pn-coach-light) 94%, transparent);
+    --coach-plain-soft: color-mix(in srgb, var(--pn-coach-light) 70%, transparent);
+    --coach-glow: 0 1px 5px color-mix(in srgb, var(--pn-coach-dim) 92%, transparent);
+    /* 단축키 목록 카드의 그림자와 가는 테다. 어두운 테마에서도 카드가 막과 구별된다. */
     --coach-shadow:
       0 8px 22px color-mix(in srgb, var(--pn-coach-dim) 55%, transparent),
       0 0 0 1px var(--pn-soft-edge);
@@ -658,12 +604,14 @@
     inset: 0;
     z-index: 100;
     overflow: hidden;
+    outline: 0;
     color: var(--pn-text);
   }
 
   .canvas {
     position: absolute;
     inset: 0;
+    cursor: pointer;
   }
 
   .scrim {
@@ -671,7 +619,7 @@
     animation: fade 200ms var(--pn-ease-out) backwards;
   }
 
-  /* 단축키 목록을 펼치면 버튼 설명과 뚫어 둔 자리, 장 넘기는 줄을 감춘다. 목록을 접으면 그대로 돌아온다. */
+  /* 단축키 목록을 펼치면 글씨와 화살표, 뚫어 둔 자리, 장 넘기는 줄을 감춘다. 목록을 접으면 그대로 돌아온다. */
   .hole,
   .marks,
   .labels,
@@ -690,108 +638,90 @@
     pointer-events: none;
   }
 
-  /* 버튼을 두르는 테는 펜으로 한 번 두른 가는 선이다. */
-  .outline {
-    fill: none;
-    stroke: var(--coach-ink);
-    stroke-width: 1.6;
-    stroke-opacity: 0.9;
-    animation: fade 260ms var(--pn-ease-out) backwards;
-    animation-delay: var(--delay);
+  .marks {
+    pointer-events: none;
   }
 
-  .outline.dashed {
-    stroke-dasharray: 6 5;
-  }
-
-  .leader {
+  /* 화살표는 펜으로 한 번에 그은 굵기의 휜 선이다. 글씨 쪽에서 버튼 쪽으로 그어진다. */
+  .arrow {
     fill: none;
     stroke: var(--coach-ink);
-    stroke-width: 1.7;
+    stroke-width: 2;
     stroke-linecap: round;
-    stroke-linejoin: round;
     stroke-dasharray: 1;
-    animation: draw 420ms var(--pn-ease-out) backwards;
-    animation-delay: calc(var(--delay) + 80ms);
+    animation: draw 380ms var(--pn-ease-out) backwards;
+    animation-delay: calc(var(--delay) + 160ms);
+  }
+
+  .arrow.cool {
+    stroke: var(--coach-ink-cool);
   }
 
   .arrow-head {
     fill: none;
-    stroke: var(--coach-ink);
-    stroke-width: 1.7;
+    stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
-  /* 설명은 바탕 없이 손글씨로 적는다. 여백은 스크립트의 LABEL_PAD 값과 같다. */
+  /* 글씨는 바탕 없이 손글씨로 적는다. 여백은 스크립트의 LABEL_PAD 값과 같다. */
   .label {
     position: absolute;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
     box-sizing: border-box;
     width: max-content;
     padding: 2px 4px;
     color: var(--coach-ink);
     font-family: var(--coach-hand);
-    /* 막 위에서도 밝은 화면 위에서도 읽히게 글자 둘레를 어둡게 한다. */
-    text-shadow: 0 1px 6px color-mix(in srgb, var(--pn-coach-dim) 90%, transparent);
+    text-shadow: var(--coach-glow);
     /* 위치가 계산되기 전과 다른 장의 항목은 크기만 재고 보이지 않게 둔다. */
     visibility: hidden;
     pointer-events: none;
   }
 
-  .label[data-side="left"] {
-    align-items: flex-end;
-    text-align: right;
-  }
-
-  .label[data-side="center"] {
-    align-items: center;
-    text-align: center;
-  }
-
-  /* 창이 작으면 한 줄 설명을 숨긴다. 크기는 계속 잴 수 있게 흐름에서만 뺀다. */
-  .label[data-density="1"] .description {
-    position: absolute;
-    visibility: hidden;
-  }
-
   .label.placed {
     visibility: visible;
     animation: label-in 360ms var(--pn-ease-spring) backwards;
-    animation-delay: calc(var(--delay) + 300ms);
+    animation-delay: var(--delay);
   }
 
   .name {
-    display: flex;
-    font-size: 27px;
+    display: block;
+    font-size: 29px;
     line-height: 1.05;
     white-space: nowrap;
   }
 
-  .description {
-    max-width: 250px;
-    color: var(--coach-ink-soft);
-    font-size: 19px;
-    line-height: 1.1;
-    text-wrap: balance;
+  /* 한 줄 설명은 화면에 적지 않고 화면 읽기 프로그램에만 알린다. */
+  .more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  /* 장을 넘기는 줄이다. 설명과 같은 손글씨이고 바탕이 없다. 자리는 스크립트가 버튼을 가리지 않는 곳으로 정한다. */
+  /* 장을 넘기는 줄이다. 어느 창에서나 아래 가운데에 있고 바탕이 없다. 세로 자리는 아래 도구 모음을 가리지 않게 스크립트가 정한다. */
   .pager {
     position: absolute;
+    bottom: 14px;
+    left: 50%;
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 14px;
-    color: var(--coach-ink);
-    font-family: var(--coach-hand);
-    font-size: 24px;
+    gap: 10px;
+    color: var(--coach-plain);
+    font-size: 14.5px;
+    font-weight: 600;
     line-height: 1;
     white-space: nowrap;
-    text-shadow: 0 1px 6px color-mix(in srgb, var(--pn-coach-dim) 90%, transparent);
+    text-shadow: var(--coach-glow);
+    translate: -50% 0;
     animation: fade 300ms var(--pn-ease-out) 200ms backwards;
+  }
+
+  .pager:not(.waiting) {
+    bottom: auto;
   }
 
   .pager.single {
@@ -800,10 +730,10 @@
 
   /* 글자가 다음에서 완료로 바뀌어도 줄의 폭이 같도록 단추의 폭을 맞춘다. */
   .turn {
-    min-width: 66px;
-    padding: 4px 8px;
+    min-width: 58px;
+    padding: 7px 8px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 9px;
     background: transparent;
     color: inherit;
     font: inherit;
@@ -827,14 +757,16 @@
     cursor: default;
   }
 
-  .turn:focus-visible {
-    outline: 2px solid var(--coach-ink);
+  .turn:focus-visible,
+  .view:focus-visible {
+    outline: 2px solid var(--coach-plain);
     outline-offset: 1px;
   }
 
   .count {
-    min-width: 46px;
-    color: var(--coach-ink-soft);
+    min-width: 40px;
+    color: var(--coach-plain-soft);
+    font-variant-numeric: tabular-nums;
     text-align: center;
   }
 
@@ -851,7 +783,7 @@
     white-space: nowrap;
   }
 
-  /* 제목 줄의 가운데에 붙은 알약 모양의 단추 줄이다. 높이는 30px이고 제목 줄 안에서 위아래 가운데다. */
+  /* 제목 줄의 가운데에 놓는 단추 줄이다. 바탕 없이 글자만 있다. 높이는 30px이고 제목 줄 안에서 위아래 가운데다. */
   .dock {
     position: absolute;
     top: max(4px, calc((var(--bar-bottom) - 30px) / 2));
@@ -859,31 +791,34 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 6px;
     box-sizing: border-box;
     height: 30px;
-    padding: 0 3px;
-    border-radius: 999px;
-    background: var(--pn-soft-card);
-    box-shadow: var(--coach-shadow);
+    color: var(--coach-plain);
+    text-shadow: var(--coach-glow);
     translate: -50% 0;
-    animation: pop-pill 460ms var(--pn-ease-spring) backwards;
+    animation: fade 300ms var(--pn-ease-out) backwards;
   }
 
-  /* 버튼 설명과 단축키 목록을 고르는 탭이다. 고른 탭으로 선택 표시가 미끄러진다. */
+  .dock.below {
+    top: calc(var(--bar-bottom) + 4px);
+  }
+
+  /* 버튼 설명과 단축키 목록을 고르는 탭이다. 고른 탭 아래로 밑줄이 미끄러진다. */
   .views {
     position: relative;
     display: flex;
-    gap: 2px;
+    gap: 6px;
   }
 
   .view-pick {
     position: absolute;
-    top: 0;
+    top: auto;
+    bottom: 1px;
     left: 0;
-    height: 100%;
+    height: 2.5px;
     border-radius: 999px;
-    background: var(--pn-soft-badge);
+    background: var(--coach-ink-cool);
     opacity: 0;
     pointer-events: none;
   }
@@ -893,70 +828,47 @@
     z-index: 1;
     display: inline-flex;
     align-items: center;
-    height: 24px;
-    padding: 0 10px 0 8px;
+    gap: 4px;
+    height: 30px;
+    padding: 0 9px;
     border: 0;
-    border-radius: 999px;
+    border-radius: 9px;
     background: transparent;
-    color: var(--pn-accent-text);
+    color: var(--coach-plain-soft);
     font: inherit;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .view:focus-visible {
-    outline: 2px solid var(--pn-accent);
-    outline-offset: 1px;
-  }
-
-  .view-content {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+    font-size: 14.5px;
+    font-weight: 600;
+    text-shadow: inherit;
     white-space: nowrap;
-    transition: scale 300ms var(--pn-ease-spring);
+    cursor: pointer;
+    transition:
+      color 200ms var(--pn-ease-soft),
+      scale 300ms var(--pn-ease-spring);
   }
 
-  .view-content > :global(svg) {
-    color: var(--pn-accent);
+  .view[aria-pressed="true"],
+  .view.close,
+  .view:hover {
+    color: var(--coach-plain);
   }
 
-  .view[aria-pressed="false"]:hover .view-content {
-    scale: 1.06;
+  .view:hover {
+    scale: 1.05;
   }
 
-  .view:active .view-content {
-    scale: 0.92;
+  .view:active {
+    scale: 0.94;
   }
 
-  .dock .pn-soft-button {
-    height: 24px;
-    padding: 0 11px 0 9px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    gap: 5px;
+  /* 제목 줄의 빈자리가 좁으면 글자와 간격을 줄여 머리띠의 버튼과 겹치지 않게 한다. */
+  .dock.compact,
+  .dock.compact .views {
+    gap: 0;
   }
 
-  /* 좁은 창에서는 탭의 글자를, 아주 좁으면 닫기의 글자도 뺀다. 머리띠의 버튼과 겹치지 않게 한다. */
-  @media (max-width: 420px) {
-    .view {
-      padding: 0 9px;
-    }
-
-    .view .text {
-      display: none;
-    }
-  }
-
-  @media (max-width: 300px) {
-    .close .text {
-      display: none;
-    }
-
-    .dock .close {
-      padding: 0 9px;
-    }
+  .dock.compact .view {
+    padding: 0 6px;
+    font-size: 13px;
   }
 
   /* 단추 줄 바로 아래로 펼쳐지는 단축키 목록이다. 넓은 창에서는 두 단으로 놓는다. */
@@ -975,6 +887,12 @@
     background: var(--pn-soft-card);
     box-shadow: var(--coach-shadow);
     translate: -50% 0;
+  }
+
+  /* 단추 줄이 제목 줄 아래로 내려와 있으면 목록도 그만큼 내린다. */
+  .dock.below ~ .sheet {
+    top: calc(var(--bar-bottom) + 40px);
+    max-height: calc(100vh - var(--bar-bottom) - 52px);
   }
 
   /* 키보드로 들어오면 방향키로 굴릴 수 있다는 것을 테로 알린다. */
@@ -1026,8 +944,7 @@
 
   /* 움직임을 줄이는 설정에서는 차례로 나타나는 지연도 없앤다. */
   @media (prefers-reduced-motion: reduce) {
-    .outline,
-    .leader,
+    .arrow,
     .label.placed {
       animation-delay: 0s;
     }

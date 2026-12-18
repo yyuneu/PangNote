@@ -73,6 +73,16 @@ const API_PATH: &str = "/repos/yyuneu/PangNote/releases/latest";
 #[cfg(windows)]
 const TAG_PATH: &str = "/repos/yyuneu/PangNote/releases/tags/v";
 const RELEASE_PAGE: &str = "https://github.com/yyuneu/PangNote/releases/tag/v";
+/// 패치노트에 넣은 이미지 하나의 최대 크기다.
+#[cfg(windows)]
+const MAX_NOTE_IMAGE: usize = 4 * 1024 * 1024;
+/// 패치노트의 이미지를 받아 오는 곳이다. 이 저장소의 릴리스에 붙인 파일, GitHub의 글에 끌어다 올린 파일,
+/// 이 저장소에 올린 파일이다. 그 밖의 주소는 받지 않는다.
+const IMAGE_SOURCES: [(&str, &str); 3] = [
+    ("github.com", "/yyuneu/PangNote/releases/download/"),
+    ("github.com", "/user-attachments/assets/"),
+    ("raw.githubusercontent.com", "/yyuneu/PangNote/"),
+];
 /// 업데이트하고 다시 연 뒤 이 시간 안에 뜬 창에만 업데이트했음을 알린다. 한참 뒤에 연 창에는 알리지 않는다.
 const UPDATED_NOTICE: Duration = Duration::from_secs(90);
 const STORE_PAGE: &str = "ms-windows-store://downloadsandupdates";
@@ -249,6 +259,13 @@ pub fn release_notes(app: &AppHandle, version: Option<String>) -> Result<Release
     let version = version.unwrap_or_else(|| app.package_info().version.to_string());
     let [major, minor, patch] = parse_version(&version).ok_or(FAILED)?;
     let version = format!("{major}.{minor}.{patch}");
+    // 확인용 빌드는 릴리스를 고치지 않고도 화면을 볼 수 있게 파일의 글을 패치노트로 쓴다.
+    #[cfg(feature = "bench")]
+    if let Some(text) =
+        std::env::var_os("PANGNOTE_BENCH_NOTES").and_then(|path| std::fs::read_to_string(path).ok())
+    {
+        return Ok(ReleaseNotes { version, text });
+    }
     #[cfg(windows)]
     let body = http::get(
         API_HOST,
@@ -263,6 +280,52 @@ pub fn release_notes(app: &AppHandle, version: Option<String>) -> Result<Release
     let body = String::new();
     let text = notes_text(&body).ok_or(FAILED)?;
     Ok(ReleaseNotes { version, text })
+}
+
+/// 패치노트의 이미지 주소를 받아 올 호스트와 경로로 나눈다. 정해 둔 곳의 주소가 아니면 `None`이다.
+fn image_source(url: &str) -> Option<(&'static str, &str)> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = rest.split_at(rest.find('/')?);
+    let plain = path.len() <= 300
+        && !path.contains("..")
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/-_.".contains(&byte));
+    IMAGE_SOURCES
+        .iter()
+        .find(|(from, prefix)| {
+            *from == host && path.len() > prefix.len() && path.starts_with(prefix)
+        })
+        .filter(|_| plain)
+        .map(|(from, _)| (*from, path))
+}
+
+/// 내용이 화면에 그릴 수 있는 이미지(PNG, JPEG, GIF, WebP)인지 본다. 앞의 몇 바이트로 가린다.
+fn is_picture(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+        || (bytes.len() > 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP")
+}
+
+/// 패치노트에 넣은 이미지를 GitHub에서 받는다. 받은 내용은 저장하지 않는다. 네트워크의 응답을 기다리므로
+/// 별도 스레드에서 부른다.
+pub fn release_image(url: &str) -> Result<Vec<u8>, String> {
+    const FAILED: &str = "이미지를 불러오지 못했어요.";
+    let (host, path) = image_source(url).ok_or(FAILED)?;
+    #[cfg(windows)]
+    let body = http::get(host, path, MAX_NOTE_IMAGE, |_| {}).map_err(|_| FAILED)?;
+    #[cfg(not(windows))]
+    let body = {
+        let _ = (host, path);
+        Vec::new()
+    };
+    if is_picture(&body) {
+        Ok(body)
+    } else {
+        Err(FAILED.into())
+    }
 }
 
 /// 버전의 릴리스 페이지를 브라우저로 연다.
@@ -659,5 +722,52 @@ mod tests {
         assert_eq!(notes_text(r#"{"body":""}"#), None);
         assert_eq!(notes_text(r#"{"message":"Not Found"}"#), None);
         assert_eq!(notes_text("깨진 응답"), None);
+    }
+
+    #[test]
+    fn note_images_come_only_from_known_places() {
+        assert_eq!(
+            image_source("https://github.com/yyuneu/PangNote/releases/download/v1.0.0/help.png"),
+            Some((
+                "github.com",
+                "/yyuneu/PangNote/releases/download/v1.0.0/help.png"
+            ))
+        );
+        assert_eq!(
+            image_source(
+                "https://github.com/user-attachments/assets/0a1b2c3d-0000-4000-8000-000000000000"
+            ),
+            Some((
+                "github.com",
+                "/user-attachments/assets/0a1b2c3d-0000-4000-8000-000000000000"
+            ))
+        );
+        assert_eq!(
+            image_source("https://raw.githubusercontent.com/yyuneu/PangNote/main/a.png"),
+            Some(("raw.githubusercontent.com", "/yyuneu/PangNote/main/a.png"))
+        );
+        for url in [
+            "http://github.com/yyuneu/PangNote/releases/download/v1/a.png",
+            "https://example.com/yyuneu/PangNote/releases/download/v1/a.png",
+            "https://github.com/other/repo/releases/download/v1/a.png",
+            "https://github.com/yyuneu/PangNote/releases/download/",
+            "https://github.com/yyuneu/PangNote/releases/download/../../../other/a.png",
+            "https://github.com/user-attachments/assets/a.png?x=1",
+            "https://github.com.evil.com/user-attachments/assets/a",
+            "https://github.com",
+        ] {
+            assert_eq!(image_source(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn pictures_are_told_by_their_first_bytes() {
+        assert!(is_picture(b"\x89PNG\r\n\x1a\n...."));
+        assert!(is_picture(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(is_picture(b"GIF89a.."));
+        assert!(is_picture(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(!is_picture(b"<svg xmlns"));
+        assert!(!is_picture(b"MZ\x90\0"));
+        assert!(!is_picture(b""));
     }
 }

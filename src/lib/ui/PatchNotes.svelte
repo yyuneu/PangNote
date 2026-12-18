@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
 
   import { describeError } from "../ipc/notes";
-  import { getReleaseNotes, openReleasePage } from "../ipc/update";
+  import { getReleaseImage, getReleaseNotes, openReleasePage } from "../ipc/update";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
   import { parsePatchNotes, type NoteBlock } from "./patchNotes";
 
@@ -20,19 +20,50 @@
   let blocks = $state.raw<NoteBlock[] | null>(null);
   let shown = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** 받아 온 이미지다. 주소마다 화면에 그릴 주소를 둔다. 받는 중이면 없고, 받지 못했으면 `null`이다. */
+  let pictures = $state<Record<string, string | null>>({});
+  /** 지금 불러오는 차례다. 다시 불러오면 앞의 차례가 받은 이미지는 버린다. */
+  let round = 0;
   let dialog: HTMLElement;
+
+  /** 받아 둔 이미지를 메모리에서 지운다. */
+  function dropPictures(): void {
+    for (const shownUrl of Object.values(pictures)) if (shownUrl) URL.revokeObjectURL(shownUrl);
+    pictures = {};
+  }
+
+  /** 패치노트의 이미지를 받아 온다. 앱에 저장하지 않고 창을 닫으면 지운다. 글은 이미지를 기다리지 않고 먼저 보인다. */
+  function loadPictures(found: NoteBlock[], mine: number): void {
+    const urls = new Set(found.flatMap((block) => (block.kind === "image" ? [block.url] : [])));
+    for (const url of urls) {
+      void getReleaseImage(url).then(
+        (bytes) => {
+          const shownUrl = URL.createObjectURL(new Blob([bytes]));
+          if (mine === round) pictures[url] = shownUrl;
+          else URL.revokeObjectURL(shownUrl);
+        },
+        () => {
+          if (mine === round) pictures[url] = null;
+        },
+      );
+    }
+  }
 
   async function load(): Promise<void> {
     error = null;
     blocks = null;
+    const mine = ++round;
+    dropPictures();
     try {
       const notes = await getReleaseNotes(version);
       shown = notes.version;
       // 첫 줄의 큰 제목은 창의 제목과 같으므로 뺀다.
       const parsed = parsePatchNotes(notes.text);
+      if (mine !== round) return;
       blocks = parsed[0]?.kind === "heading" && parsed[0].level === 1 ? parsed.slice(1) : parsed;
+      loadPictures(blocks, mine);
     } catch (cause) {
-      error = describeError(cause);
+      if (mine === round) error = describeError(cause);
     }
   }
 
@@ -58,6 +89,8 @@
     void load();
     return () => {
       window.removeEventListener("keydown", onKeydown, true);
+      round += 1;
+      dropPictures();
       previousFocus?.focus();
     };
   });
@@ -98,6 +131,14 @@
         {#each blocks as block, index (index)}
           {#if block.kind === "rule"}
             <hr />
+          {:else if block.kind === "image"}
+            <!-- 받지 못한 이미지는 자리를 두지 않는다. 받는 동안은 옅은 자리를 보인다. -->
+            {@const picture = pictures[block.url]}
+            {#if picture}
+              <img class="picture" src={picture} alt={block.alt} draggable="false" in:fadeSoft={{ duration: 240 }} />
+            {:else if picture === undefined}
+              <div class="picture waiting-picture" aria-hidden="true"></div>
+            {/if}
           {:else}
             <svelte:element
               this={block.kind === "heading" ? (block.level === 3 ? "h4" : "h3") : block.kind === "item" ? "div" : "p"}
@@ -217,6 +258,29 @@
     margin: 16px 0;
     border: 0;
     background: var(--pn-border);
+  }
+
+  /* 바뀐 화면을 보여 주는 이미지다. 창의 폭을 넘지 않는다. */
+  .picture {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 10px 0 14px;
+    border: 1px solid var(--pn-border);
+    border-radius: var(--pn-radius-md, 10px);
+  }
+
+  .waiting-picture {
+    height: 140px;
+    border-style: dashed;
+    background: var(--pn-hover);
+    animation: picture-wait 1.2s var(--pn-ease-soft) infinite alternate;
+  }
+
+  @keyframes picture-wait {
+    from {
+      opacity: 0.45;
+    }
   }
 
   .waiting,

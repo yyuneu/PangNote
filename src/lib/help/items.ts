@@ -6,17 +6,16 @@
  */
 export interface HelpItem {
   target: string;
+  /** 화면에 손글씨로 적는 이름이다. 무엇을 하는지 알 수 있는 짧은 말로 쓴다. */
   name: string;
   /** 한 장에 함께 보이는 묶음이다. 1은 메모와 창 다루기, 2는 글쓰기, 3은 그 밖이다. 묶음의 차례대로 장을 나눈다. */
   topic: 1 | 2 | 3;
-  /** 이름 아래에 작게 표시하는 한 줄 설명이다. */
+  /** 한 줄 설명이다. 화면에는 적지 않고 화면 읽기 프로그램에만 알린다. */
   description: string;
   /** 이 기능의 단축키다. 단축키 목록에 있는지 테스트로 확인한다. 안내에는 적지 않는다. */
   keys?: string;
-  /** 버튼 하나가 아니라 여러 버튼의 묶음이면 점선 테두리로 표시한다. */
+  /** 버튼 하나가 아니라 여러 버튼의 묶음이면 밝혀 두는 자리를 조금 넓힌다. */
   group?: boolean;
-  /** 세로로 긴 요소는 설명을 위아래가 아니라 옆에 둔다. */
-  side?: boolean;
 }
 
 /**
@@ -31,7 +30,6 @@ export const HELP_ITEMS: HelpItem[] = [
     description: "빈 메모를 새로 만들어요",
     keys: "Ctrl+N",
     group: true,
-    side: true,
   },
   {
     // 독립 메모 창의 머리띠에 있는 버튼이다.
@@ -40,6 +38,13 @@ export const HELP_ITEMS: HelpItem[] = [
     name: "새 메모 쓰기",
     description: "메모 창을 하나 더 열어요",
     keys: "Ctrl+N",
+  },
+  {
+    // 메모 창의 머리띠 가운데에 있는 제목 칸이다.
+    target: "title",
+    topic: 1,
+    name: "제목 쓰기",
+    description: "머리띠의 제목을 눌러 쓰거나 고쳐요",
   },
   {
     target: "checkbox",
@@ -58,10 +63,9 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "views",
     topic: 1,
-    name: "보기",
+    name: "모아 보기",
     description: "할 일, 예정, 캘린더, 즐겨찾기를 골라 봐요",
     group: true,
-    side: true,
   },
   {
     // 캘린더 화면과 캘린더 위젯의 버튼이다. 위젯의 오늘 중심형에서는 목록 아래의 글자 버튼이다.
@@ -73,14 +77,14 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "cal-nav",
     topic: 1,
-    name: "넘기기",
+    name: "달 넘기기",
     description: "달력을 앞뒤로 넘겨요",
     group: true,
   },
   {
     target: "cal-views",
     topic: 1,
-    name: "캘린더 보기",
+    name: "보기 바꾸기",
     description: "월, 주, 일, 목록으로 바꿔요",
     group: true,
   },
@@ -95,20 +99,20 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "cal-widget",
     topic: 3,
-    name: "캘린더 위젯",
+    name: "캘린더 띄우기",
     description: "바탕화면에 캘린더를 띄워요",
   },
   {
     target: "widget-more",
     topic: 1,
-    name: "위젯 모양",
+    name: "위젯 모양 바꾸기",
     description: "종류, 투명도, 색을 바꿔요",
   },
   {
     // 세네카 계산기의 첫째 내지의 용지 버튼이다.
     target: "seneca-paper",
     topic: 1,
-    name: "용지 선택",
+    name: "용지 고르기",
     description: "용지와 평량을 고르면 두께가 채워져요",
   },
   {
@@ -126,13 +130,13 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "seneca-method",
     topic: 1,
-    name: "계산 방법",
+    name: "계산 방법 보기",
     description: "계산식과 용지 두께의 출처를 봐요",
   },
   {
     target: "seneca-more",
     topic: 1,
-    name: "더보기",
+    name: "기록·용지·프리셋",
     description: "계산 기록, 용지 관리, 프리셋, 색상",
   },
   {
@@ -167,13 +171,13 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "copy-chip",
     topic: 2,
-    name: "클릭 복사",
+    name: "눌러서 복사",
     description: "고른 글자나 커서가 있는 낱말을 누르면 복사되게 해요. 비밀번호는 넣지 마세요",
   },
   {
     target: "pin",
     topic: 1,
-    name: "항상 위에",
+    name: "항상 위에 두기",
     description: "다른 창 위에 고정해요",
   },
   {
@@ -187,7 +191,6 @@ export const HELP_ITEMS: HelpItem[] = [
     topic: 1,
     name: "폴더 만들기",
     description: "메모를 묶어 둬요. +로 만들고 …로 바꿔요",
-    side: true,
   },
   {
     target: "favorite",
@@ -199,26 +202,26 @@ export const HELP_ITEMS: HelpItem[] = [
     // 메모 관리 창의 더보기다. 독립 메모 창의 더보기는 메뉴가 달라 따로 둔다.
     target: "more",
     topic: 3,
-    name: "더보기",
+    name: "색상·글꼴·기록",
     description: "메모 색상, 글꼴, 버전 기록, 지우기",
   },
   {
     target: "sticky-more",
     topic: 3,
-    name: "더보기",
+    name: "색상·글꼴·목록",
     description: "메모 색상, 글꼴, 메모 목록 열기",
   },
   {
     target: "help",
     topic: 3,
-    name: "사용법",
+    name: "사용법 다시 보기",
     description: "언제든 다시 볼 수 있어요",
     keys: "F1 / Ctrl+/",
   },
   {
     target: "lists",
     topic: 2,
-    name: "목록",
+    name: "목록 만들기",
     description: "글머리 기호와 번호 목록",
     group: true,
   },
@@ -244,13 +247,13 @@ export const HELP_ITEMS: HelpItem[] = [
     // 창이 좁아 도구를 숨겼을 때만 보인다.
     target: "toolbar-more",
     topic: 2,
-    name: "숨은 도구",
+    name: "숨은 도구 열기",
     description: "좁아서 숨은 도구를 열어요",
   },
   {
     target: "save-status",
     topic: 3,
-    name: "자동 저장",
+    name: "저절로 저장돼요",
     description: "입력하는 즉시 저장돼요",
     keys: "Ctrl+S",
   },

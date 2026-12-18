@@ -199,3 +199,45 @@ describe("구분선의 움직임", () => {
     expect(animated).toEqual([]);
   });
 });
+
+describe("입력기를 거친 지우기", () => {
+  /** 한글 입력기를 거친 Backspace와 Delete는 키 입력 없이 이 사건만 온다. */
+  function nativeDelete(inputType: string): boolean {
+    const event = new InputEvent("beforeinput", { inputType, cancelable: true, bubbles: true });
+    editor.view.dom.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function withDivider(): void {
+    setup(["위"]);
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "위" }] },
+        { type: "horizontalRule" },
+        { type: "paragraph", content: [{ type: "text", text: "아래" }] },
+      ],
+    });
+  }
+
+  it("구분선 뒤 줄의 맨 앞에서 지우면 키 입력과 같은 길로 구분선만 지운다", () => {
+    withDivider();
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize + 1);
+    expect(nativeDelete("deleteContentBackward")).toBe(true);
+    expect(blocks()).toEqual(["위", "아래"]);
+  });
+
+  it("구분선 앞 줄의 맨 끝에서 앞으로 지워도 구분선만 지운다", () => {
+    withDivider();
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize - 1);
+    expect(nativeDelete("deleteContentForward")).toBe(true);
+    expect(blocks()).toEqual(["위", "아래"]);
+  });
+
+  it("구분선과 상관없는 지우기는 브라우저에 맡긴다", () => {
+    setup(["위", "아래"]);
+    editor.commands.setTextSelection(5);
+    expect(nativeDelete("deleteContentBackward")).toBe(false);
+    expect(blocks()).toEqual(["위", "아래"]);
+  });
+});

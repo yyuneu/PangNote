@@ -39,6 +39,11 @@ export function getReleaseNotes(version: string | null = null): Promise<ReleaseN
   return invoke<ReleaseNotes>("release_notes", { version });
 }
 
+/** 패치노트에 넣은 이미지의 내용을 GitHub에서 받는다. 정해 둔 주소가 아니거나 이미지가 아니면 실패한다. */
+export function getReleaseImage(url: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("release_image", { url });
+}
+
 /** 버전의 릴리스 페이지를 브라우저로 연다. */
 export function openReleasePage(version: string | null = null): Promise<void> {
   return invoke("open_release_page", { version });
