@@ -1,6 +1,6 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
 import type { Fragment } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
@@ -239,6 +239,44 @@ const DividerMotion = Extension.create<Record<string, never>, DividerMotionStora
   },
 });
 
+/** 본문의 위아래에서 다른 것에 가려지는 높이다. 단위는 픽셀이다. */
+export interface ScrollInset {
+  top: number;
+  bottom: number;
+}
+
+const DEFAULT_INSET: ScrollInset = { top: 8, bottom: 8 };
+
+/**
+ * 커서가 보이도록 본문을 넘길 때 위아래에서 가려지는 높이만큼 안쪽에 오게 한다. 메모 창의 도구 모음은 본문 위에 겹쳐
+ * 있어서, 이 값이 없으면 마지막 줄에서 Enter를 누를 때 새 줄이 도구 모음 뒤에 놓인다.
+ * 값은 넘길 때마다 읽으므로 찾기 줄처럼 열고 닫히는 것도 따라간다.
+ */
+const ScrollInsets = Extension.create<{ inset: (() => ScrollInset) | null }>({
+  name: "scrollInsets",
+  addOptions() {
+    return { inset: null };
+  },
+  addProseMirrorPlugins() {
+    const sides = () => {
+      const { top, bottom } = this.options.inset?.() ?? DEFAULT_INSET;
+      return { top, bottom, left: 0, right: 0 };
+    };
+    return [
+      new Plugin({
+        props: {
+          get scrollThreshold() {
+            return sides();
+          },
+          get scrollMargin() {
+            return sides();
+          },
+        },
+      }),
+    ];
+  },
+});
+
 export interface NoteEditorConfig {
   element: HTMLElement;
   content: JSONContent;
@@ -249,6 +287,8 @@ export interface NoteEditorConfig {
   copyChip?: Partial<CopyChipOptions>;
   /** 웹 링크를 열고 주소를 보여 주는 화면 쪽 처리다. 없으면 링크는 보이기만 한다. */
   webLink?: Partial<WebLinkOptions>;
+  /** 본문의 위아래에서 가려지는 높이다. 없으면 위아래 8픽셀이다. */
+  scrollInset?: () => ScrollInset;
 }
 
 export function createNoteEditor(config: NoteEditorConfig): Editor {
@@ -277,6 +317,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       PointerSelection,
       CaretGlide,
       FollowScroll,
+      ScrollInsets.configure({ inset: config.scrollInset ?? null }),
       FileLink.configure(config.fileLink ?? {}),
       CopyChip.configure(config.copyChip ?? {}),
       CopyChipKeys,
