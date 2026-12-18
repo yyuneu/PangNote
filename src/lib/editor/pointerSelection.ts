@@ -14,10 +14,11 @@
  * 선택만 바꾸므로 저장과 IPC는 일어나지 않는다.
  */
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { META_BLOCK_CLASS, META_CONTENT_CLASS } from "./blockMeta";
+import { sideAt } from "./caretGlide";
 
 export interface Coords {
   left: number;
@@ -112,6 +113,47 @@ function intoContent(view: EditorView, coords: Coords): Coords {
   return clampInto(coords, content.getBoundingClientRect());
 }
 
+/**
+ * 본문 오른쪽의 여백을 누르면 그 줄의 끝에 입력 막대를 둔다. 줄이 넘어가는 문단에서는 앞줄의 끝과 뒷줄의 처음이 같은
+ * 문서 위치라서, 브라우저에 맡기면 여백을 누를 때 막대가 다음 줄의 처음에 놓인다. 그때만 직접 옮긴다.
+ * 옮겼으면 `true`다.
+ */
+function pressLineEnd(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 0 || event.shiftKey || event.detail > 1 || event.target !== view.dom) return false;
+  const box = view.dom.getBoundingClientRect();
+  const right = box.right - (Number.parseFloat(getComputedStyle(view.dom).paddingRight) || 0);
+  if (event.clientX < right) return false;
+  const found = view.posAtCoords({ left: right - INSET, top: event.clientY });
+  if (!found) return false;
+  const $pos = view.state.doc.resolve(found.pos);
+  if (!$pos.parent.isTextblock || $pos.parentOffset === 0) return false;
+  let before: DOMRect | { top: number; bottom: number; left: number };
+  let after: typeof before;
+  try {
+    before = view.coordsAtPos(found.pos, -1);
+    after = view.coordsAtPos(found.pos, 1);
+  } catch {
+    return false;
+  }
+  const side = sideAt(
+    { left: before.left, top: before.top, height: before.bottom - before.top },
+    { left: after.left, top: after.top, height: after.bottom - after.top },
+    event.clientY,
+  );
+  if (side !== -1) return false;
+  event.preventDefault();
+  view.focus();
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, found.pos)));
+  // 편집기가 둔 선택은 뒷줄의 처음으로 그려진다. 앞줄의 글자에서 줄 끝으로 옮겨 앞줄의 끝에 그리게 한다.
+  const selection = (view.root as Document).getSelection();
+  if (selection) {
+    const { node, offset } = view.domAtPos(found.pos - 1, 1);
+    selection.collapse(node, offset);
+    selection.modify("move", "forward", "lineboundary");
+  }
+  return true;
+}
+
 /** 끄는 동안의 상태다. 마우스 단추를 누를 때 만들고 뗄 때 버린다. */
 interface Drag {
   scroller: HTMLElement | null;
@@ -136,6 +178,11 @@ export const PointerSelection = Extension.create({
     return [
       new Plugin({
         key: pointerSelectionKey,
+        props: {
+          handleDOMEvents: {
+            mousedown: (view, event) => pressLineEnd(view, event),
+          },
+        },
         view(view) {
           const root = view.root;
           let drag: Drag | null = null;
