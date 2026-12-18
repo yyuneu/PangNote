@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parsePatchNotes, parseSpans } from "./patchNotes";
+import { parseImage, parsePatchNotes, parseSpans } from "./patchNotes";
 
 describe("패치노트 읽기", () => {
   it("제목, 목록, 구분선, 문단을 나눈다", () => {
@@ -27,8 +27,27 @@ describe("패치노트 읽기", () => {
   });
 
   it("HTML은 글자로 남는다", () => {
-    expect(parsePatchNotes("<img src=x onerror=alert(1)>")).toEqual([
-      { kind: "paragraph", spans: [{ text: "<img src=x onerror=alert(1)>", kind: "plain" }] },
+    expect(parsePatchNotes("<b onclick=alert(1)>굵게</b>")).toEqual([
+      { kind: "paragraph", spans: [{ text: "<b onclick=alert(1)>굵게</b>", kind: "plain" }] },
     ]);
+  });
+
+  it("한 줄을 다 쓰는 이미지를 읽는다", () => {
+    const url = "https://github.com/user-attachments/assets/0a1b2c3d";
+    expect(parsePatchNotes(`위 글\n![사용법 화면](${url})\n아래 글`)).toEqual([
+      { kind: "paragraph", spans: [{ text: "위 글", kind: "plain" }] },
+      { kind: "image", url, alt: "사용법 화면" },
+      { kind: "paragraph", spans: [{ text: "아래 글", kind: "plain" }] },
+    ]);
+    expect(parseImage(`<img width="640" height="360" alt="달력" src="${url}" />`)).toEqual({ url, alt: "달력" });
+    expect(parseImage(`<img src="${url}">`)).toEqual({ url, alt: "" });
+  });
+
+  it("https가 아니거나 읽지 못한 그림은 그리지 않고 글자로도 남기지 않는다", () => {
+    expect(parseImage("![x](http://example.com/a.png)")).toBeNull();
+    expect(parseImage("![x](javascript:alert(1))")).toBeNull();
+    expect(parsePatchNotes("<img src=x onerror=alert(1)>")).toEqual([]);
+    // 글 가운데의 이미지 표시는 글자로 둔다.
+    expect(parsePatchNotes("글 ![x](https://github.com/a.png) 글")[0]).toMatchObject({ kind: "paragraph" });
   });
 });

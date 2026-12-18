@@ -1,5 +1,6 @@
 //! 새 버전 확인과 알림 명령이다.
 
+use tauri::ipc::Response;
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::storage::StorageError;
@@ -45,6 +46,16 @@ pub async fn release_notes(
     tauri::async_runtime::spawn_blocking(move || update::release_notes(&app, version))
         .await
         .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
+}
+
+/// 패치노트에 넣은 이미지의 내용이다. 정해 둔 GitHub 주소에서만 받는다.
+#[tauri::command]
+pub async fn release_image(url: String) -> Result<Response, StorageError> {
+    tauri::async_runtime::spawn_blocking(move || update::release_image(&url))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map(Response::new)
         .map_err(StorageError::Other)
 }
 

@@ -120,6 +120,7 @@ macro_rules! app_commands {
             commands::update::claim_update_notice,
             commands::update::claim_updated_notice,
             commands::update::release_notes,
+            commands::update::release_image,
             commands::update::open_release_page,
             commands::update::finish_update_notice,
             commands::update::snooze_update,
