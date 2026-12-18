@@ -52,3 +52,13 @@ export function readImage(id: string): Promise<ArrayBuffer> {
 export function getImageUsage(): Promise<ImageUsage> {
   return invoke<ImageUsage>("image_usage");
 }
+
+/** Windows 기본 선택 창으로 넣을 이미지 파일을 고른다. 고르지 않으면 `null`이다. */
+export function pickImageFile(): Promise<string | null> {
+  return invoke<string | null>("pick_image_file");
+}
+
+/** 저장된 이미지를 사용자가 고른 자리에 파일로 저장한다. 고르지 않고 닫으면 `false`다. */
+export function saveImageAs(id: string): Promise<boolean> {
+  return invoke<boolean>("save_image_as", { id });
+}

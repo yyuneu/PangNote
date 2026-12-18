@@ -45,6 +45,8 @@ macro_rules! app_commands {
             commands::images::image_meta,
             commands::images::read_image,
             commands::images::image_usage,
+            commands::images::pick_image_file,
+            commands::images::save_image_as,
             commands::folders::list_folders,
             commands::folders::create_folder,
             commands::folders::rename_folder,

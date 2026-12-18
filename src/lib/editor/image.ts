@@ -435,6 +435,11 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       img.draggable = false;
       img.decoding = "async";
       dom.append(img);
+      // 고른 이미지의 오른쪽 아래를 끌어 보이는 폭을 바꾼다.
+      const grip = document.createElement("span");
+      grip.className = "pn-image-grip";
+      grip.setAttribute("aria-hidden", "true");
+      dom.append(grip);
 
       const layout = (): void => {
         dom.style.width = `${current.w ?? current.width}px`;
@@ -493,6 +498,36 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       layout();
       load();
 
+      grip.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || !this.editor.isEditable) return;
+        event.preventDefault();
+        grip.setPointerCapture(event.pointerId);
+        const fromX = event.clientX;
+        const fromWidth = dom.getBoundingClientRect().width;
+        let width = fromWidth;
+        dom.classList.add("resizing");
+        const move = (moved: PointerEvent): void => {
+          // 제 크기보다 키우지 않는다. 본문 폭과 높이 한도는 스타일이 지키므로 실제로 그려진 폭을 다시 읽는다.
+          dom.style.width = `${Math.min(current.width, Math.max(IMAGE_MIN_WIDTH, fromWidth + moved.clientX - fromX))}px`;
+          width = dom.getBoundingClientRect().width;
+        };
+        const end = (): void => {
+          grip.removeEventListener("pointermove", move);
+          grip.removeEventListener("pointerup", end);
+          grip.removeEventListener("pointercancel", end);
+          dom.classList.remove("resizing");
+          const pos = getPos();
+          const changed = Math.abs(width - fromWidth) >= 1;
+          layout();
+          if (changed && typeof pos === "number" && this.editor.isEditable) {
+            this.editor.commands.setImageWidth(pos, width >= current.width ? null : width);
+          }
+        };
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("pointerup", end);
+        grip.addEventListener("pointercancel", end);
+      });
+
       dom.addEventListener("dblclick", (event) => {
         event.preventDefault();
         this.options.onOpen?.(current);
@@ -527,7 +562,8 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           }
           return true;
         },
-        stopEvent: (event) => event.type === "dblclick" || event.type === "contextmenu",
+        // 크기를 바꾸는 손잡이를 누른 것은 편집기가 글 고르기로 다루지 않게 한다.
+        stopEvent: (event) => event.type === "dblclick" || event.type === "contextmenu" || event.target === grip,
         ignoreMutation: () => true,
         selectNode: () => dom.classList.add("selected"),
         deselectNode: () => dom.classList.remove("selected"),

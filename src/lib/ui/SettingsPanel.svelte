@@ -35,6 +35,7 @@
     type FontFamily,
     type TaskbarPolicy,
   } from "../ipc/notes";
+  import { getImageUsage, type ImageUsage } from "../ipc/images";
   import { UPDATE_NOTIFY_KEY } from "../ipc/update";
   import { enter } from "../motion/enter";
   import { SlidingIndicator } from "../motion/slidingIndicator";
@@ -68,6 +69,8 @@
   /** 새 버전을 확인하고 알릴지 여부다. */
   let updateNotify = $state<boolean | null>(null);
   let backups = $state<BackupInfo[] | null>(null);
+  /** 메모의 이미지가 차지하는 용량이다. 읽기 전에는 `null`이다. */
+  let imageUsage = $state<ImageUsage | null>(null);
   let working = $state(false);
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -307,6 +310,11 @@
     dialog.focus();
     window.addEventListener("keydown", onKeydown, true);
     // 하나를 읽지 못해도 나머지는 보인다.
+    // 이미지가 차지하는 용량은 백업 탭에만 보인다. 읽지 못하면 그 줄을 보이지 않는다.
+    void getImageUsage().then(
+      (usage) => (imageUsage = usage),
+      () => (imageUsage = null),
+    );
     void Promise.allSettled([
       appInfo(),
       getAutostart(),
@@ -490,6 +498,9 @@
                   하루에 한 번 자동으로 만들고 최근 7일치를 남겨요.
                   {#if backups !== null}
                     {lastBackup ? `마지막 백업: ${formatDateTime(new Date(lastBackup.createdMs))}` : "아직 백업이 없어요."}
+                  {/if}
+                  {#if imageUsage !== null && imageUsage.count > 0}
+                    메모의 이미지 {imageUsage.count}개({formatSize(imageUsage.bytes)})도 백업마다 함께 들어가요.
                   {/if}
                 </span>
               </div>

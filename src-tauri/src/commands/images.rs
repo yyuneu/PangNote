@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::image::{self, ImageError, MAX_INPUT_BYTES};
 use crate::storage::{ImageMeta, ImageUsage, Storage, StorageError};
@@ -132,6 +132,64 @@ pub async fn read_image(app: AppHandle, id: String) -> Result<Response, StorageE
             .read_image(&id)?
             .map(|image| Response::new(image.data))
             .ok_or(StorageError::NotFound)
+    })
+    .await
+    .map_err(join_failed)?
+}
+
+/// 선택 창이 앞에 놓일 창의 핸들이다.
+fn owner_of(window: &WebviewWindow) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        window.hwnd().ok().map(|handle| handle.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// 메모에 넣을 이미지 파일을 Windows 기본 선택 창으로 고른다. 고르지 않으면 `None`이다.
+#[tauri::command]
+pub async fn pick_image_file(window: WebviewWindow) -> Result<Option<String>, StorageError> {
+    let owner = owner_of(&window);
+    tauri::async_runtime::spawn_blocking(move || crate::links::pick_image(owner))
+        .await
+        .map_err(join_failed)?
+        .map_err(StorageError::Other)
+}
+
+/// 형식에 맞는 확장자다.
+fn extension_of(mime: &str) -> &'static str {
+    match mime {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "png",
+    }
+}
+
+/// 저장된 이미지를 사용자가 고른 자리에 파일로 저장한다. 저장했으면 `true`, 고르지 않았으면 `false`다.
+#[tauri::command]
+pub async fn save_image_as(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+) -> Result<bool, StorageError> {
+    let owner = owner_of(&window);
+    tauri::async_runtime::spawn_blocking(move || {
+        let storage = app.state::<Storage>();
+        let image = storage.read_image(&id)?.ok_or(StorageError::NotFound)?;
+        let extension = extension_of(&image.mime);
+        let Some(path) =
+            crate::links::save_as("이미지", extension, owner).map_err(StorageError::Other)?
+        else {
+            return Ok(false);
+        };
+        std::fs::write(path, image.data)
+            .map_err(|_| StorageError::Other("이미지를 저장하지 못했어요.".into()))?;
+        Ok(true)
     })
     .await
     .map_err(join_failed)?

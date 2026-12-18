@@ -434,6 +434,21 @@ pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String
     shell::pick(folder, owner)
 }
 
+/// 메모에 넣을 이미지 파일을 고르는 선택 창을 띄운다. 고르지 않고 닫으면 `None`이다.
+pub fn pick_image(owner: Option<isize>) -> Result<Option<String>, String> {
+    shell::pick_image(owner)
+}
+
+/// 저장할 자리를 고르는 창을 띄운다. `name`은 처음에 적혀 있는 파일 이름이고 `extension`은 점 없는 확장자다.
+/// 고르지 않고 닫으면 `None`이다. 파일은 만들지 않는다.
+pub fn save_as(
+    name: &str,
+    extension: &str,
+    owner: Option<isize>,
+) -> Result<Option<String>, String> {
+    shell::save_as(name, extension, owner)
+}
+
 #[cfg(windows)]
 mod shell {
     use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
@@ -441,10 +456,12 @@ mod shell {
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
         CoInitializeEx, CoTaskMemFree, CoUninitialize,
     };
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
         AssocIsDangerous, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
-        FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, ILCreateFromPathW,
-        ILFree, SHOpenFolderAndSelectItems, SIGDN_FILESYSPATH, ShellExecuteW,
+        FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog,
+        IFileDialog, IFileOpenDialog, IFileSaveDialog, ILCreateFromPathW, ILFree,
+        SHOpenFolderAndSelectItems, SIGDN_FILESYSPATH, ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HRESULT, HSTRING, PCWSTR, w};
@@ -534,6 +551,22 @@ mod shell {
         })
     }
 
+    /// 선택 창을 띄우고 고른 경로를 준다. 고르지 않고 닫으면 `None`이다.
+    unsafe fn chosen(dialog: &IFileDialog, owner: Option<isize>) -> Result<Option<String>, String> {
+        let owner = owner.map(|handle| HWND(handle as *mut core::ffi::c_void));
+        if let Err(error) = unsafe { dialog.Show(owner) } {
+            if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                return Ok(None);
+            }
+            return Err(error.message());
+        }
+        let item = unsafe { dialog.GetResult() }.map_err(|e| e.message())?;
+        let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.map_err(|e| e.message())?;
+        let path = unsafe { name.to_string() }.map_err(|e| e.to_string());
+        unsafe { CoTaskMemFree(Some(name.0 as *const core::ffi::c_void)) };
+        path.map(Some)
+    }
+
     pub fn pick(folder: bool, owner: Option<isize>) -> Result<Option<String>, String> {
         on_own_thread(move || unsafe {
             let dialog: IFileOpenDialog =
@@ -554,20 +587,67 @@ mod shell {
                 w!("링크할 파일 선택")
             };
             dialog.SetTitle(title).map_err(|e| e.message())?;
-            let owner = owner.map(|handle| HWND(handle as *mut core::ffi::c_void));
-            if let Err(error) = dialog.Show(owner) {
-                if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
-                    return Ok(None);
-                }
-                return Err(error.message());
-            }
-            let item = dialog.GetResult().map_err(|e| e.message())?;
-            let name = item
-                .GetDisplayName(SIGDN_FILESYSPATH)
+            chosen(&dialog, owner)
+        })
+    }
+
+    pub fn pick_image(owner: Option<isize>) -> Result<Option<String>, String> {
+        on_own_thread(move || unsafe {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| e.message())?;
+            let options = dialog.GetOptions().map_err(|e| e.message())?
+                | FOS_FORCEFILESYSTEM
+                | FOS_NOCHANGEDIR
+                | FOS_PATHMUSTEXIST
+                | FOS_FILEMUSTEXIST;
+            dialog.SetOptions(options).map_err(|e| e.message())?;
+            dialog
+                .SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: w!("이미지"),
+                    pszSpec: w!("*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp"),
+                }])
                 .map_err(|e| e.message())?;
-            let path = name.to_string().map_err(|e| e.to_string());
-            CoTaskMemFree(Some(name.0 as *const core::ffi::c_void));
-            path.map(Some)
+            dialog
+                .SetTitle(w!("넣을 이미지 선택"))
+                .map_err(|e| e.message())?;
+            chosen(&dialog, owner)
+        })
+    }
+
+    pub fn save_as(
+        name: &str,
+        extension: &str,
+        owner: Option<isize>,
+    ) -> Result<Option<String>, String> {
+        let name = HSTRING::from(name);
+        let spec = HSTRING::from(format!("*.{extension}"));
+        let extension = HSTRING::from(extension);
+        on_own_thread(move || unsafe {
+            let dialog: IFileSaveDialog =
+                CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| e.message())?;
+            // 같은 이름의 파일이 있으면 덮어쓸지 창이 묻는다.
+            let options = dialog.GetOptions().map_err(|e| e.message())?
+                | FOS_FORCEFILESYSTEM
+                | FOS_NOCHANGEDIR
+                | FOS_PATHMUSTEXIST
+                | FOS_OVERWRITEPROMPT;
+            dialog.SetOptions(options).map_err(|e| e.message())?;
+            dialog
+                .SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(extension.as_ptr()),
+                    pszSpec: PCWSTR(spec.as_ptr()),
+                }])
+                .map_err(|e| e.message())?;
+            dialog
+                .SetDefaultExtension(&extension)
+                .map_err(|e| e.message())?;
+            dialog.SetFileName(&name).map_err(|e| e.message())?;
+            dialog
+                .SetTitle(w!("이미지를 다른 이름으로 저장"))
+                .map_err(|e| e.message())?;
+            chosen(&dialog, owner)
         })
     }
 }
@@ -588,6 +668,18 @@ mod shell {
 
     pub fn pick(_folder: bool, _owner: Option<isize>) -> Result<Option<String>, String> {
         Err("Windows에서만 고를 수 있어요.".into())
+    }
+
+    pub fn pick_image(_owner: Option<isize>) -> Result<Option<String>, String> {
+        Err("Windows에서만 고를 수 있어요.".into())
+    }
+
+    pub fn save_as(
+        _name: &str,
+        _extension: &str,
+        _owner: Option<isize>,
+    ) -> Result<Option<String>, String> {
+        Err("Windows에서만 저장할 수 있어요.".into())
     }
 }
 
