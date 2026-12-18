@@ -61,9 +61,9 @@ const PASTE_LIMIT = 10;
 /** 보이는 폭의 최솟값이다. 이보다 작게 줄이지 않는다. */
 export const IMAGE_MIN_WIDTH = 40;
 /** 지워진 이미지가 사라지는 시간이다. */
-const LEAVE_MILLISECONDS = 200;
+const LEAVE_MILLISECONDS = 260;
 /** 넣은 이미지가 떠오르는 시간이다. */
-const ENTER_MILLISECONDS = 260;
+const ENTER_MILLISECONDS = 320;
 /** 한 번에 그림을 남기는 지운 이미지 수의 한도다. */
 const LEAVE_LIMIT = 3;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
@@ -190,8 +190,9 @@ function dropImages(editor: Editor, id: string): number {
 
 /** 지워진 이미지의 그림을 같은 자리에 잠깐 올려 옅어지며 사라지게 한다. */
 function leaveGhost(host: HTMLElement, dom: HTMLElement, box: DOMRect): void {
-  const ghost = dom.cloneNode(true) as HTMLElement;
-  ghost.classList.remove("selected");
+  // 지워진 요소를 그대로 쓴다. 복사하면 그림을 다시 읽느라 사라지는 동안 비어 보일 수 있다.
+  const ghost = dom;
+  ghost.classList.remove("selected", "resizing");
   ghost.setAttribute("aria-hidden", "true");
   ghost.style.cssText = `position:absolute;left:0;top:0;width:${box.width}px;height:${box.height}px;max-width:none;margin:0;pointer-events:none;`;
   host.append(ghost);
@@ -201,7 +202,7 @@ function leaveGhost(host: HTMLElement, dom: HTMLElement, box: DOMRect): void {
   const animation = ghost.animate(
     [
       { transform: `${place} scale(1)`, opacity: 1 },
-      { transform: `${place} scale(0.94)`, opacity: 0 },
+      { transform: `${place} scale(0.9)`, opacity: 0 },
     ],
     { duration: LEAVE_MILLISECONDS, easing: EASE_SOFT, fill: "forwards" },
   );
@@ -281,11 +282,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
         ({ state, dispatch }) => {
           const tr = insertImageAt(state, attrs);
           if (!tr) return false;
-          if (dispatch) {
-            this.storage.inserted.add(attrs.id);
-            dispatch(tr);
-            this.storage.inserted.clear();
-          }
+          if (dispatch) dispatch(tr);
           return true;
         },
 
@@ -341,22 +338,33 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       if (!transaction.docChanged || typeof view.dom.animate !== "function") return;
       let touched = false;
       const removed: NonNullable<ImageStorage["snapshot"]>["removed"] = [];
+      const added = new Set<string>();
+      const taken = new Set<string>();
       transaction.steps.forEach((step, index) => {
         if (!(step instanceof ReplaceStep)) return;
         const before = transaction.docs[index];
         // 문서 전체를 갈아 끼우는 변경(내용 다시 불러오기)은 편집이 아니므로 움직이지 않는다.
         if (step.from === 0 && step.to === before.content.size) return;
-        if (step.slice.size > 0 && hasImage(step.slice.content)) touched = true;
+        if (step.slice.size > 0 && hasImage(step.slice.content)) {
+          touched = true;
+          step.slice.content.descendants((node) => {
+            if (node.type.name === IMAGE) added.add(String(node.attrs.id));
+          });
+        }
         if (step.to <= step.from) return;
         const back = transaction.mapping.slice(0, index).invert();
         before.nodesBetween(step.from, step.to, (node, pos) => {
           if (node.type.name !== IMAGE || pos < step.from || pos + node.nodeSize > step.to) return;
           touched = true;
+          taken.add(String(node.attrs.id));
           const drawn = back.map(pos);
           const dom = removed.length < LEAVE_LIMIT ? view.nodeDOM(drawn) : null;
           if (dom instanceof HTMLElement && dom.isConnected) removed.push({ pos: drawn, dom, box: dom.getBoundingClientRect() });
         });
       });
+      // 이 변경으로 새로 들어오는 이미지는 화면에 그려질 때 떠오른다. 붙여넣기, 끌어 놓기, 단추, 실행 취소가 모두 여기를 지난다.
+      // 같은 변경에서 빠졌다가 다시 들어오는 이미지(크기 조절, 옮기기)는 새로 들어온 것이 아니다.
+      for (const id of added) if (!taken.has(id)) storage.inserted.add(id);
       if (touched) storage.snapshot = { bottom: contentBottom(view.dom), removed };
     };
     editor.on("beforeTransaction", storage.before);
@@ -373,6 +381,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
   onTransaction({ transaction }) {
     const snapshot = this.storage.snapshot;
     this.storage.snapshot = null;
+    this.storage.inserted.clear();
     if (!snapshot || !transaction.docChanged) return;
     const { view } = this.editor;
     const root = view.dom;
@@ -548,7 +557,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       if (this.storage.inserted.has(current.id) && typeof dom.animate === "function" && !prefersReducedMotion()) {
         dom.animate(
           [
-            { opacity: 0, transform: "scale(0.94)" },
+            { opacity: 0, transform: "translateY(8px) scale(0.92)" },
             { opacity: 1, transform: "none" },
           ],
           { duration: ENTER_MILLISECONDS, easing: EASE_OUT },
@@ -579,7 +588,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           unwatch = null;
           img.onload = null;
           img.onerror = null;
-          img.removeAttribute("src");
+          // 주소는 그대로 둔다. 지워진 이미지가 사라지는 동안 이 요소를 그대로 보여 준다.
         },
       };
     };
