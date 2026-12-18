@@ -6,6 +6,7 @@
   import { describeError } from "../ipc/notes";
   import {
     availableUpdate,
+    claimUpdatedNotice,
     claimUpdateNotice,
     finishUpdateNotice,
     INSTALLING,
@@ -28,7 +29,10 @@
     away = false,
     anchor = null,
     settle,
+    onnotes = null,
   }: {
+    /** 업데이트한 뒤의 알림에서 패치노트를 고르면 부른다. 없으면 그 단추를 두지 않는다. */
+    onnotes?: ((version: string) => void) | null;
     /** 알림을 보일 수 없는 때다. 창이 접혀 있거나 다른 화면이 창을 덮었다. */
     away?: boolean;
     /** 이 요소의 아래 가운데에서 솟는다. 없으면 창의 가운데다. */
@@ -47,6 +51,32 @@
   let note = $state.raw<DropNote | null>(null);
   let asking = false;
   let opening = false;
+  /** 방금 업데이트한 버전이다. 사용자가 알림을 다 볼 때까지 들고 있는다. 창이 가려져 있으면 보일 수 있을 때 알린다. */
+  let updated = $state<string | null>(null);
+
+  // 업데이트했음은 열려 있는 창마다 알린다. 쓰고 있는 창 하나에만 알리면 다른 창을 보던 사용자가 놓친다.
+  $effect(() => {
+    if (updated === null || away || note) return;
+    const version = updated;
+    const notes = onnotes;
+    note = {
+      id: "updated",
+      text: `${version} 버전으로 업데이트했어요`,
+      duration: notes ? RESULT_MS * 4 : RESULT_MS * 2,
+      actions: notes
+        ? [
+            {
+              label: "패치노트",
+              run: () => {
+                close();
+                notes(version);
+              },
+            },
+          ]
+        : undefined,
+      onexpire: close,
+    };
+  });
 
   // 방금 한 일을 알리는 물방울이 있으면 비켜 있다가, 그 물방울이 사라지면 다시 솟는다.
   $effect(() => {
@@ -66,6 +96,8 @@
 
   function finish(seen: boolean): void {
     if (!note) return;
+    // 업데이트했다는 알림이 다 보이기 전에 가려졌으면 버전을 남겨 두어 가린 화면이 닫힌 뒤 다시 알린다.
+    if (note.id === "updated" && seen) updated = null;
     note = null;
     void finishUpdateNotice(seen).catch(() => {});
   }
@@ -83,10 +115,6 @@
     try {
       const found = await claimUpdateNotice();
       if (!found) return;
-      if (found.kind === "updated") {
-        note = { id: "updated", text: `${found.version} 버전으로 업데이트했어요`, duration: RESULT_MS * 2, onexpire: close };
-        return;
-      }
       // 차례를 얻는 사이에 다른 화면이 덮었다.
       if (away) {
         void finishUpdateNotice(false).catch(() => {});
@@ -180,6 +208,12 @@
 
   onMount(() => {
     const onUse = (): void => void ask();
+    void claimUpdatedNotice().then(
+      (version) => {
+        updated = version;
+      },
+      () => {},
+    );
     askIfUsed();
     const listening = [
       listen(UPDATE_AVAILABLE, askIfUsed),

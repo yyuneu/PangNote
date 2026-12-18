@@ -3,7 +3,7 @@
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::storage::StorageError;
-use crate::update::{self, Notice, Settled, Update, Updates};
+use crate::update::{self, Notice, ReleaseNotes, Settled, Update, Updates};
 
 /// 이미 찾은 새 버전이다. 인터넷에 묻지 않는다.
 #[tauri::command]
@@ -28,6 +28,36 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, StorageError
 #[tauri::command]
 pub async fn claim_update_notice(app: AppHandle, window: WebviewWindow) -> Option<Notice> {
     update::claim(&app, window.label())
+}
+
+/// 방금 업데이트했고 이 창이 아직 알리지 않았으면 지금 버전이다.
+#[tauri::command]
+pub async fn claim_updated_notice(app: AppHandle, window: WebviewWindow) -> Option<String> {
+    update::claim_updated(&app, window.label())
+}
+
+/// 버전의 패치노트를 GitHub에서 읽는다. `version`이 없으면 지금 버전이다.
+#[tauri::command]
+pub async fn release_notes(
+    app: AppHandle,
+    version: Option<String>,
+) -> Result<ReleaseNotes, StorageError> {
+    tauri::async_runtime::spawn_blocking(move || update::release_notes(&app, version))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
+}
+
+/// 버전의 릴리스 페이지를 브라우저로 연다.
+#[tauri::command]
+pub async fn open_release_page(
+    app: AppHandle,
+    version: Option<String>,
+) -> Result<(), StorageError> {
+    tauri::async_runtime::spawn_blocking(move || update::open_release(&app, version))
+        .await
+        .map_err(|error| StorageError::Other(error.to_string()))?
+        .map_err(StorageError::Other)
 }
 
 /// 이 창의 알림이 끝났다. 다 보이기 전에 가려졌으면 `seen`이 거짓이다.

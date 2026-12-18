@@ -15,8 +15,11 @@
     updateProgress,
   } from "../ipc/update";
   import { popIn } from "../motion/transitions";
+  import PatchNotes from "./PatchNotes.svelte";
 
   let { version }: { /** 지금 쓰는 버전이다. */ version: string } = $props();
+  /** 지금 버전의 패치노트를 보이는지다. */
+  let notesOpen = $state(false);
 
   let update = $state.raw<Update | null>(null);
   let checking = $state(false);
@@ -131,6 +134,12 @@
   {/if}
 </div>
 
+{#if version && !busy}
+  <button type="button" class="pn-button" onclick={() => (notesOpen = true)}>패치노트</button>
+{/if}
+{#if notesOpen}
+  <PatchNotes version={version} onclose={() => (notesOpen = false)} />
+{/if}
 {#if failed && !busy}
   <button type="button" class="pn-button" in:popIn onclick={() => void openPage()}>직접 받기</button>
 {/if}
