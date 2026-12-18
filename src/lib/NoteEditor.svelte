@@ -24,7 +24,7 @@
   import { onMount, tick, type Snippet } from "svelte";
 
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
-  import { createNoteEditor } from "./editor/createEditor";
+  import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
   import { dropLinks, dropTargetAt, type DropLine, type DropTarget } from "./editor/fileDrop";
   import { FIND_LIMIT, findState, setFindQuery, stepFind } from "./editor/findInNote";
@@ -193,15 +193,17 @@
   /** 끌어온 파일이 놓일 자리의 선이다. 좌표는 메모 영역 기준이다. */
   let dropLine = $state<DropLine | null>(null);
   /** 창 위로 끌려온 파일이다. 놓기 전에 종류를 미리 확인해 놓는 즉시 링크가 나타나게 한다. */
-  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number } | null = null;
+  /** `time`은 본문을 넘긴 앞선 화면의 시각이고 `carry`는 1픽셀이 안 되어 다음으로 넘긴 거리다. 넘기지 않는 동안에는 0이다. */
+  let drag: { total: number; paths: Promise<DroppedPath[] | null>; x: number; y: number; frame: number; time: number; carry: number } | null =
+    null;
   /** 종류를 확인하는 동안 기억하는 놓인 자리다. 그 사이에 글이 바뀌면 자리도 따라 옮긴다. 이어서 놓으면 여럿이다. */
   const dropping = new Set<DropTarget>();
   /** 한 번에 놓을 수 있는 항목의 수다. */
   const DROP_LIMIT = 100;
   /** 끌고 있는 포인터가 본문의 위아래 끝에서 이 안에 들면 본문을 넘긴다. */
   const DROP_SCROLL_EDGE = 28;
-  /** 본문을 넘기는 속도다. 화면을 한 번 그릴 때의 픽셀이다. */
-  const DROP_SCROLL_STEP = 7;
+  /** 본문을 넘기는 속도다. 초당 픽셀이다. 화면의 주사율과 관계없이 같다. */
+  const DROP_SCROLL_SPEED = 420;
   /** 마우스를 올린 웹 링크의 주소를 보여 주는 말풍선이다. `anchor`는 링크의 화면 위치다. */
   let webTip = $state<{ url: string; anchor: DOMRect } | null>(null);
   let webTipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -358,6 +360,14 @@
     showFound();
   }
 
+  /**
+   * 본문의 위아래에서 가려지는 높이다. 위는 찾기 줄, 아래는 메모 창의 도구 모음이다. 커서나 찾은 글자가 이 안에 들면
+   * 본문을 넘겨 보이게 한다. 본문의 스크롤 여백(scroll-padding)과 같은 값이다.
+   */
+  function scrollInset(): ScrollInset {
+    return { top: finding ? 56 : 8, bottom: sticky ? 58 : 12 };
+  }
+
   /** 지금 보고 있는 결과가 가려져 있으면 본문의 가운데쯤으로 스크롤한다. 커서와 선택 영역은 그대로 둔다. */
   function showFound(): void {
     const target = editorElement.querySelector(".pn-find-current");
@@ -365,7 +375,8 @@
     const body = editorElement.getBoundingClientRect();
     const box = target.getBoundingClientRect();
     // 위는 찾기 줄, 아래는 도구 모음에 가린다.
-    if (box.top >= body.top + 56 && box.bottom <= body.bottom - 58) return;
+    const inset = scrollInset();
+    if (box.top >= body.top + inset.top && box.bottom <= body.bottom - inset.bottom) return;
     const top = editorElement.scrollTop + box.top - body.top - body.height * 0.4;
     // 긴 메모는 화면 밖 블록의 높이를 어림하므로 바로 옮긴 뒤 실제 높이로 한 번 더 맞춘다.
     if (longDoc) {
@@ -631,12 +642,24 @@
       height: spot.line.height,
     };
     // 긴 메모의 보이지 않는 자리에도 놓을 수 있게 끝에서는 본문을 넘긴다. 더 넘어가지 않으면 멈춘다.
-    const step =
-      drag.y < bounds.top + DROP_SCROLL_EDGE ? -DROP_SCROLL_STEP : drag.y > bounds.bottom - DROP_SCROLL_EDGE ? DROP_SCROLL_STEP : 0;
-    if (step === 0) return;
+    const towards = drag.y < bounds.top + DROP_SCROLL_EDGE ? -1 : drag.y > bounds.bottom - DROP_SCROLL_EDGE ? 1 : 0;
+    const now = performance.now();
+    // 넘기기 시작한 화면에서는 시간을 세지 않는다. 화면이 잠깐 멈춘 뒤에 한꺼번에 넘어가지 않게 한도를 둔다.
+    const elapsed = drag.time === 0 ? 0 : Math.min(now - drag.time, 50);
+    drag.time = towards === 0 ? 0 : now;
+    if (towards === 0) return;
     const before = editorElement.scrollTop;
-    editorElement.scrollTop = before + step;
-    if (editorElement.scrollTop !== before) drag.frame = requestAnimationFrame(showDropLine);
+    drag.carry += (towards * DROP_SCROLL_SPEED * elapsed) / 1000;
+    const whole = Math.trunc(drag.carry);
+    drag.carry -= whole;
+    if (whole !== 0) {
+      editorElement.scrollTop = before + whole;
+      if (editorElement.scrollTop === before) {
+        drag.time = 0;
+        return;
+      }
+    }
+    drag.frame = requestAnimationFrame(showDropLine);
   }
 
   function endDrag(): void {
@@ -659,7 +682,7 @@
       hideWebTip();
       if (!editable) return;
       const paths = inspectDroppedPaths(event.paths.slice(0, DROP_LIMIT)).catch(() => null);
-      drag = { total: event.paths.length, paths, x, y, frame: 0 };
+      drag = { total: event.paths.length, paths, x, y, frame: 0, time: 0, carry: 0 };
     }
     if (!drag) return;
     if (event.type === "drop") {
@@ -914,6 +937,7 @@
         onPick: startLink,
       },
       copyChip: { onCopy: (text) => copyText(text), onMenu: openCopyMenu },
+      scrollInset,
       webLink: {
         onOpen: (href) => void openWeb(href),
         onHover: hoverWebLink,
@@ -1685,6 +1709,8 @@
      자리를 바꾸지 않으므로 도구 모음이 오르내려도 글자는 움직이지 않고, 끝까지 내려도 마지막 줄이 가려지지 않는다. */
   .note.sticky .body {
     padding: 14px 20px 58px;
+    /* 화살표 키로 커서를 옮길 때 브라우저가 넘기는 자리도 도구 모음 위에 오게 한다. 값은 scrollInset과 같다. */
+    scroll-padding-bottom: 58px;
   }
 
   .note.sticky .toolbar {

@@ -8,6 +8,7 @@
  * - 글을 지워 본문이 짧아지면 브라우저가 스크롤 위치를 줄인다. 그때는 본문 끝에 빈 자리를 잠깐 두고 같은 방법으로 넘긴다.
  * - 마우스 휠, 스크롤 막대, 끌어서 고르기는 사용자가 넘기는 것이므로 따라가지 않고, 하던 움직임도 멈춘다.
  * - 아주 멀리 넘어가면(문서의 끝으로 가기) 끝의 일부만 미끄러진다.
+ * - 메모를 열 때 커서를 끝에 두며 넘어가는 것은 따라가지 않는다. 키나 마우스를 한 번 쓴 뒤부터 따라간다.
  *
  * 스크롤 위치만 바꾸므로 저장과 IPC는 일어나지 않는다. 움직이지 않을 때는 화면마다 하는 일이 없다.
  */
@@ -60,6 +61,8 @@ export const FollowScroll = Extension.create({
           let armedUntil = 0;
           let pointerDown = false;
           let checking = false;
+          /** 사용자가 이 편집기에서 키나 마우스를 쓴 적이 있는지다. 그 전의 넘김은 여는 과정이다. */
+          let touched = false;
 
           const write = (top: number): void => {
             scroller.scrollTop = top;
@@ -137,7 +140,7 @@ export const FollowScroll = Extension.create({
             follow(now);
           };
 
-          const usable = (): boolean => !pointerDown && view.hasFocus() && !prefersReducedMotion();
+          const usable = (): boolean => touched && !pointerDown && view.hasFocus() && !prefersReducedMotion();
 
           const onScroll = (): void => {
             const now = scroller.scrollTop;
@@ -155,6 +158,7 @@ export const FollowScroll = Extension.create({
           };
 
           const onKeyDown = (): void => {
+            touched = true;
             armedUntil = performance.now() + ARMED_MILLISECONDS;
           };
           const disarm = (): void => {
@@ -162,6 +166,7 @@ export const FollowScroll = Extension.create({
             if (motion) stop();
           };
           const onPointerDown = (): void => {
+            touched = true;
             pointerDown = true;
             disarm();
           };
@@ -179,7 +184,12 @@ export const FollowScroll = Extension.create({
 
           return {
             update(updated, prev) {
-              if (checking || !usable()) return;
+              if (checking) return;
+              if (!usable()) {
+                // 따라가지 않는 동안에도 보고 있던 자리는 맞춰 둔다. 여는 동안 넘어간 자리가 다음 움직임의 시작이 된다.
+                if (!touched) queueMicrotask(() => (rest = scroller.scrollTop));
+                return;
+              }
               if (updated.state.doc.eq(prev.doc) && updated.state.selection.eq(prev.selection)) return;
               // 편집기는 이 뒤에 커서가 보이도록 본문을 넘긴다. 그 일이 끝난 뒤, 화면에 그리기 전에 본다.
               checking = true;
