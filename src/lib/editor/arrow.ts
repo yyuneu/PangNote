@@ -201,10 +201,14 @@ export const Arrow = Extension.create({
   name: "arrow",
 
   addInputRules() {
+    const { editor } = this;
     return [
       new InputRule({
         find: /->$/,
         handler: ({ state, range }) => {
+          // 방금 `>`를 친 때에만 바꾼다. 그때는 친 글자가 화면의 문서에 아직 없다. 조합이 끝나면 규칙이 한 번 더
+          // 도는데, 그때 커서 앞에 이미 있던 `->`까지 바꾸지 않는다.
+          if (state.doc.eq(editor.view.state.doc)) return;
           state.tr.insertText(ARROW, range.from, range.to).setMeta(arrowKey, { enter: range.from } satisfies ArrowMeta);
         },
       }),
