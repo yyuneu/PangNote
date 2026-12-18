@@ -180,7 +180,7 @@ export const PointerSelection = Extension.create({
             drag.frame = 0;
             const speed = autoScrollSpeed(overflow(drag));
             if (speed === 0) return;
-            const elapsed = Math.min(now - drag.time, FRAME_LIMIT_MILLISECONDS);
+            const elapsed = Math.max(0, Math.min(now - drag.time, FRAME_LIMIT_MILLISECONDS));
             drag.time = now;
             const distance = drag.carry + (speed * elapsed) / 1000;
             const whole = Math.trunc(distance);
