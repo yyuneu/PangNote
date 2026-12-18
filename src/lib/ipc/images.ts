@@ -63,6 +63,11 @@ export function saveImageAs(id: string): Promise<boolean> {
   return invoke<boolean>("save_image_as", { id });
 }
 
+/** 이미지를 따로 뜨는 창에서 크게 본다. 창이 이미 있으면 그 창의 그림을 바꾼다. */
+export function openImageWindow(id: string): Promise<void> {
+  return invoke<void>("open_image_window", { id });
+}
+
 /** 저장된 이미지의 정보다. 저장소에 없으면 `null`이다. */
 export function getImageMeta(id: string): Promise<ImageMeta | null> {
   return invoke<ImageMeta | null>("image_meta", { id });

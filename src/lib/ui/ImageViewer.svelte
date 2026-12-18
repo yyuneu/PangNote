@@ -8,10 +8,14 @@
   interface Props {
     /** 볼 이미지의 식별자다. */
     id: string;
+    /** 따로 뜬 창을 채우는지다. 그림 밖을 눌러도 닫지 않고 닫기 단추를 두지 않는다. 창의 닫기 단추와 Esc로 닫는다. */
+    standalone?: boolean;
+    /** 그림을 읽었거나 읽지 못했을 때 부른다. */
+    onready?: () => void;
     onclose: () => void;
   }
 
-  let { id, onclose }: Props = $props();
+  let { id, standalone = false, onready, onclose }: Props = $props();
 
   /** 가장 크게 볼 수 있는 배율이다. 1은 화면에 맞춘 크기다. */
   const MAX_SCALE = 8;
@@ -75,7 +79,7 @@
     const moved = drag.moved;
     drag = null;
     // 그림 밖을 누르면 닫는다. 그림을 누른 것은 닫지 않는다.
-    if (!moved && !(event.target instanceof HTMLImageElement)) onclose();
+    if (!standalone && !moved && !(event.target instanceof HTMLImageElement)) onclose();
   }
 
   function onDoubleClick(event: MouseEvent): void {
@@ -104,6 +108,7 @@
 <div
   class="viewer"
   class:zoomed={scale > 1}
+  class:standalone
   role="dialog"
   aria-modal="true"
   aria-label="이미지 크게 보기"
@@ -124,11 +129,15 @@
     draggable="false"
     style:translate="{x}px {y}px"
     style:scale={scale}
+    onload={onready}
+    onerror={onready}
     in:popIn={{ y: 0, scale: 0.94, duration: 260 }}
   />
-  <button type="button" class="pn-icon-button close" aria-label="닫기" title="닫기 (Esc)" onclick={onclose}>
-    <X size={18} />
-  </button>
+  {#if !standalone}
+    <button type="button" class="pn-icon-button close" aria-label="닫기" title="닫기 (Esc)" onclick={onclose}>
+      <X size={18} />
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -137,6 +146,8 @@
     inset: 0;
     z-index: 60;
     display: grid;
+    /* 칸의 크기를 화면에 고정한다. 내용에 맞추면 그림의 높이 한도가 기준을 잃어 큰 그림이 화면을 넘는다. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     overflow: hidden;
     border-radius: inherit;
@@ -153,6 +164,12 @@
     object-fit: contain;
     cursor: zoom-in;
     user-select: none;
+  }
+
+  .viewer.standalone {
+    border-radius: 0;
+    background: #15131c;
+    cursor: default;
   }
 
   .viewer.zoomed img {

@@ -18,6 +18,8 @@
    */
   const calendarWidget = widget === "calendar" ? import("./lib/windows/CalendarWidget.svelte") : null;
   const senecaWidget = widget === "seneca" ? import("./lib/windows/SenecaWidget.svelte") : null;
+  // 이미지를 크게 보는 창이다. 주소의 id 값으로 볼 이미지를 전달받는다.
+  const imageWindow = widget === "image" ? import("./lib/windows/ImageWindow.svelte") : null;
   const stickyWindow =
     widget === null && standaloneNoteId !== null ? import("./lib/windows/StickyWindow.svelte") : null;
   const mainWindow = widget === null && standaloneNoteId === null ? import("./lib/windows/MainWindow.svelte") : null;
@@ -53,7 +55,8 @@
 
   // 사용법 안내는 모든 창에서 같은 단축키로 여닫는다. 그 밖의 단축키는 각 창이 처리한다.
   function onKeydown(event: KeyboardEvent): void {
-    if (resolveAppShortcut(event) !== "help") return;
+    // 이미지 창에는 사용법 안내가 없다.
+    if (imageWindow || resolveAppShortcut(event) !== "help") return;
     event.preventDefault();
     if (event.repeat) return;
     if (helpOpen) void closeHelp();
@@ -62,7 +65,7 @@
 
   onMount(() => {
     // 처음 펼치거나 여는 화면이 글꼴 조각을 불러오느라 끊기지 않도록 이 창의 글자를 한가할 때 미리 불러 둔다.
-    warmGlyphs(calendarWidget ? "calendar" : senecaWidget ? "seneca" : stickyWindow ? "sticky" : "main");
+    if (!imageWindow) warmGlyphs(calendarWidget ? "calendar" : senecaWidget ? "seneca" : stickyWindow ? "sticky" : "main");
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
   });
@@ -77,6 +80,10 @@
   {:else if senecaWidget}
     {#await senecaWidget then { default: SenecaWidget }}
       <SenecaWidget {helpOpen} onhelp={openHelp} />
+    {/await}
+  {:else if imageWindow}
+    {#await imageWindow then { default: ImageWindow }}
+      <ImageWindow imageId={params.get("id") ?? ""} />
     {/await}
   {:else if stickyWindow && standaloneNoteId !== null}
     {#await stickyWindow then { default: StickyWindow }}
