@@ -60,6 +60,10 @@ export const IMAGE = "image";
 const PASTE_LIMIT = 10;
 /** 보이는 폭의 최솟값이다. 이보다 작게 줄이지 않는다. */
 export const IMAGE_MIN_WIDTH = 40;
+/** 크기를 끌어 바꾸기 시작하고 끝낼 때 이미지 요소에서 나가는 이벤트다. `detail`은 끄는 중인지다. */
+export const RESIZE_EVENT = "pn-image-resize";
+/** 끄는 동안 이미지 아래에 두는 여유다. 크기 표시가 들어간다. */
+const RESIZE_MARGIN = 34;
 /** 지워진 이미지가 사라지는 시간이다. */
 const LEAVE_MILLISECONDS = 260;
 /** 넣은 이미지가 떠오르는 시간이다. */
@@ -291,7 +295,12 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
         ({ tr, state, dispatch }) => {
           const node = state.doc.nodeAt(pos);
           if (!node || node.type.name !== this.name) return false;
-          if (dispatch) tr.setNodeMarkup(pos, undefined, { ...node.attrs, w: w === null ? null : Math.max(IMAGE_MIN_WIDTH, Math.round(w)) });
+          if (dispatch) {
+            const picked = state.selection instanceof NodeSelection && state.selection.from === pos;
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, w: w === null ? null : Math.max(IMAGE_MIN_WIDTH, Math.round(w)) });
+            // 고른 이미지의 크기를 바꿔도 고른 채로 둔다.
+            if (picked) tr.setSelection(NodeSelection.create(tr.doc, pos));
+          }
           return true;
         },
 
@@ -451,11 +460,20 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       img.draggable = false;
       img.decoding = "async";
       dom.append(img);
-      // 고른 이미지의 오른쪽 아래를 끌어 보이는 폭을 바꾼다.
-      const grip = document.createElement("span");
-      grip.className = "pn-image-grip";
-      grip.setAttribute("aria-hidden", "true");
-      dom.append(grip);
+      // 고른 이미지의 네 모서리를 끌어 보이는 폭을 바꾼다. 비율은 그대로다.
+      const grips = (["nw", "ne", "sw", "se"] as const).map((corner) => {
+        const grip = document.createElement("span");
+        grip.className = "pn-image-grip";
+        grip.dataset.corner = corner;
+        grip.setAttribute("aria-hidden", "true");
+        dom.append(grip);
+        return grip;
+      });
+      // 끄는 동안 지금 크기를 보여 준다.
+      const size = document.createElement("span");
+      size.className = "pn-image-size";
+      size.setAttribute("aria-hidden", "true");
+      dom.append(size);
 
       const layout = (): void => {
         dom.style.width = `${current.w ?? current.width}px`;
@@ -514,18 +532,35 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       layout();
       load();
 
-      grip.addEventListener("pointerdown", (event) => {
+      /** 끄는 동안 이미지의 아래 끝이 보이도록 본문을 넘긴다. 키울 때 손잡이가 화면 밖으로 나가지 않는다. */
+      const keepInView = (): void => {
+        const scroller = this.editor.view.dom.parentElement;
+        if (!scroller) return;
+        const inset = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+        const over = dom.getBoundingClientRect().bottom + RESIZE_MARGIN - (scroller.getBoundingClientRect().bottom - inset);
+        if (over > 0) scroller.scrollTop += over;
+      };
+
+      const startResize = (event: PointerEvent, grip: HTMLElement, towardRight: boolean): void => {
         if (event.button !== 0 || !this.editor.isEditable) return;
         event.preventDefault();
         grip.setPointerCapture(event.pointerId);
         const fromX = event.clientX;
         const fromWidth = dom.getBoundingClientRect().width;
         let width = fromWidth;
+        const show = (): void => {
+          size.textContent = `${Math.round(width)} × ${Math.round((width * current.height) / current.width)} px`;
+        };
+        show();
         dom.classList.add("resizing");
+        dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: true }));
         const move = (moved: PointerEvent): void => {
+          const by = (moved.clientX - fromX) * (towardRight ? 1 : -1);
           // 제 크기보다 키우지 않는다. 본문 폭과 높이 한도는 스타일이 지키므로 실제로 그려진 폭을 다시 읽는다.
-          dom.style.width = `${Math.min(current.width, Math.max(IMAGE_MIN_WIDTH, fromWidth + moved.clientX - fromX))}px`;
+          dom.style.width = `${Math.min(current.width, Math.max(IMAGE_MIN_WIDTH, fromWidth + by))}px`;
           width = dom.getBoundingClientRect().width;
+          show();
+          keepInView();
         };
         const end = (): void => {
           grip.removeEventListener("pointermove", move);
@@ -538,11 +573,17 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           if (changed && typeof pos === "number" && this.editor.isEditable) {
             this.editor.commands.setImageWidth(pos, width >= current.width ? null : width);
           }
+          keepInView();
+          dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: false }));
         };
         grip.addEventListener("pointermove", move);
         grip.addEventListener("pointerup", end);
         grip.addEventListener("pointercancel", end);
-      });
+      };
+      for (const grip of grips) {
+        const towardRight = grip.dataset.corner === "ne" || grip.dataset.corner === "se";
+        grip.addEventListener("pointerdown", (event) => startResize(event, grip, towardRight));
+      }
 
       dom.addEventListener("dblclick", (event) => {
         event.preventDefault();
@@ -579,7 +620,8 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           return true;
         },
         // 크기를 바꾸는 손잡이를 누른 것은 편집기가 글 고르기로 다루지 않게 한다.
-        stopEvent: (event) => event.type === "dblclick" || event.type === "contextmenu" || event.target === grip,
+        stopEvent: (event) =>
+          event.type === "dblclick" || event.type === "contextmenu" || grips.includes(event.target as HTMLElement),
         ignoreMutation: () => true,
         selectNode: () => dom.classList.add("selected"),
         deselectNode: () => dom.classList.remove("selected"),
