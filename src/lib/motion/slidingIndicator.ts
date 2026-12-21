@@ -1,4 +1,5 @@
 import { LIQUID_ORIGIN, liquidKeyframes, type IndicatorBox } from './liquidMotion'
+import { glideTo } from './glideScroll'
 import { prefersReducedMotion } from './prefersReducedMotion'
 import { EASE_SOFT } from './ease'
 
@@ -95,7 +96,7 @@ export class SlidingIndicator {
     if (axis === 'horizontal') {
       indicator.style.width = `${target.width}px`
       if (group.scrollWidth > group.clientWidth) {
-        group.scrollTo({ left: button.offsetLeft - SCROLL_PADDING, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+        glideTo(group, { left: button.offsetLeft - SCROLL_PADDING })
       }
     } else if (axis === 'box') {
       indicator.style.width = `${target.width}px`

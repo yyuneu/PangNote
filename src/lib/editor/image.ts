@@ -5,6 +5,7 @@ import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { getImageMeta, imageUrl, importImageFile, storeImage } from "../ipc/images";
 import { EASE_OUT, EASE_SOFT } from "../motion/ease";
+import { glideIntoView } from "../motion/glideScroll";
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { slideFrom } from "../motion/transitions";
 import { contentBottom, followers, SLIDE_LIMIT, SLIDE_MILLISECONDS } from "./createEditor";
@@ -558,7 +559,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           if (morphing !== animation) return;
           morphing = null;
           img.style.objectFit = "";
-          if (opening && dom.isConnected) dom.scrollIntoView({ block: "nearest", inline: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          if (opening && dom.isConnected) glideIntoView(dom, this.editor.view.dom.parentElement);
           dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: false }));
         };
         animation.finished.then(done, done);
