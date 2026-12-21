@@ -3,6 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, untrack } from "svelte";
 
+  import { t } from "../i18n";
   import { describeError } from "../ipc/notes";
   import {
     availableUpdate,
@@ -61,12 +62,12 @@
     const notes = onnotes;
     note = {
       id: "updated",
-      text: `${version} 버전으로 업데이트했어요`,
+      text: t("{0} 버전으로 업데이트했어요", version),
       duration: notes ? RESULT_MS * 4 : RESULT_MS * 2,
       actions: notes
         ? [
             {
-              label: "패치노트",
+              label: t("패치노트"),
               run: () => {
                 close();
                 notes(version);
@@ -126,8 +127,8 @@
         icon: "new",
         duration: NOTICE_MS,
         actions: [
-          { label: "업데이트", run: () => void start(found) },
-          { label: "나중에", icon: "close", run: later },
+          { label: t("업데이트"), run: () => void start(found) },
+          { label: t("나중에"), icon: "close", run: later },
         ],
         onexpire: close,
       };
@@ -151,7 +152,7 @@
       return;
     }
     opening = true;
-    note = { id: "update-download", text: "새 버전을 받고 있어요", icon: "new", duration: null };
+    note = { id: "update-download", text: t("새 버전을 받고 있어요"), icon: "new", duration: null };
     try {
       await installUpdate();
       // 앱이 닫히지 않고 돌아왔다. 사용자가 스토어의 확인 창에서 취소한 것이다.
@@ -164,8 +165,8 @@
         icon: "warn",
         duration: NOTICE_MS,
         actions: [
-          { label: "직접 받기", run: () => void openPage() },
-          { label: "닫기", icon: "close", run: close },
+          { label: t("직접 받기"), run: () => void openPage() },
+          { label: t("닫기"), icon: "close", run: close },
         ],
         onexpire: close,
       };
@@ -196,7 +197,7 @@
     let result: DropNote;
     try {
       await openUpdate();
-      result = { id: "update-opened", text: "받는 곳을 열었어요", duration: RESULT_MS, onexpire: close };
+      result = { id: "update-opened", text: t("받는 곳을 열었어요"), duration: RESULT_MS, onexpire: close };
     } catch (cause) {
       result = { id: "update-failed", text: describeError(cause), icon: "warn", duration: RESULT_MS * 2, onexpire: close };
     } finally {
@@ -223,7 +224,7 @@
       }),
       listen<number | null>(UPDATE_PROGRESS, ({ payload }) => {
         if (payload === INSTALLING && note?.id === "update-download") {
-          note = { id: "update-install", text: "다 받았어요. 곧 다시 열려요", duration: null };
+          note = { id: "update-install", text: t("다 받았어요. 곧 다시 열려요"), duration: null };
         }
       }),
     ];

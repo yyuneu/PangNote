@@ -3,6 +3,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { tick } from "svelte";
 
+  import { t } from "../i18n";
   import type { DateString } from "../editor/dday";
   import type { CalendarItem } from "../ipc/calendar";
   import { slideFrom } from "../motion/transitions";
@@ -86,11 +87,11 @@
 
 <div class="mini" class:spread={heading === "month"} class:tabbed={heading === "tab"}>
   <header class="head" data-help="cal-nav">
-    <button type="button" class="step" aria-label="이전 달" onclick={() => select(shiftMonths(selected, -1))}>
+    <button type="button" class="step" aria-label={t("이전 달")} onclick={() => select(shiftMonths(selected, -1))}>
       <ChevronLeft size={16} />
     </button>
     <span class="title" aria-live="polite">{title}</span>
-    <button type="button" class="step" aria-label="다음 달" onclick={() => select(shiftMonths(selected, 1))}>
+    <button type="button" class="step" aria-label={t("다음 달")} onclick={() => select(shiftMonths(selected, 1))}>
       <ChevronRight size={16} />
     </button>
   </header>

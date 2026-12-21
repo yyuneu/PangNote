@@ -2,6 +2,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { loadHandFont } from "../help/handFont";
   import { layoutHandMarks, type Box, type HandLayout, type HandTarget } from "../help/handLayout";
   import { HELP_ITEMS, shortcutGroupsFor, type HelpItem, type HelpWindow } from "../help/items";
@@ -461,7 +462,7 @@
   style:clip-path={bar.clip}
   role="dialog"
   aria-modal="true"
-  aria-label="사용법"
+  aria-label={t("사용법")}
   tabindex="-1"
   style:--bar-bottom="{bar.bottom}px"
   style:--dock-drop="{DOCK_DROP}px"
@@ -527,17 +528,17 @@
     class:single={pages.length < 2}
     class:waiting={pagerTop === null}
     role="group"
-    aria-label="사용법 장 넘기기"
+    aria-label={t("사용법 장 넘기기")}
     style:top={pagerTop === null ? null : `${pagerTop}px`}
     bind:this={pager}
   >
     <button type="button" class="turn" disabled={page === 0 || pages.length < 2} onclick={() => turn(-1)}>
-      <span aria-hidden="true">‹</span> 이전
+      <span aria-hidden="true">‹</span> {t("이전")}
     </button>
-    <span class="count" aria-live="polite" aria-label="{pages.length}장 가운데 {page + 1}장">{page + 1} / {Math.max(1, pages.length)}</span>
+    <span class="count" aria-live="polite" aria-label={t("{0}장 가운데 {1}장", pages.length, page + 1)}>{page + 1} / {Math.max(1, pages.length)}</span>
     <!-- 단추 하나가 글자만 바꾼다. 마지막 장으로 넘어가도 포커스가 그대로 있다. -->
     <button type="button" class="turn" disabled={pages.length < 2} onclick={advance}>
-      {#if page < pages.length - 1}다음 <span aria-hidden="true">›</span>{:else}완료{/if}
+      {#if page < pages.length - 1}{t("다음")} <span aria-hidden="true">›</span>{:else}{t("완료")}{/if}
     </button>
   </div>
 
@@ -548,19 +549,19 @@
     class:below={dockBelow}
     class:compact={dockCompact}
     role="toolbar"
-    aria-label="사용법"
+    aria-label={t("사용법")}
     style:left={dockCenter === null ? null : `${dockCenter}px`}
     bind:this={dock}
   >
     <div class="views" bind:this={views}>
       <span class="view-pick" aria-hidden="true" bind:this={viewPick}></span>
       <button type="button" class="view" data-view="guide" aria-pressed={!sheetOpen} bind:this={guideButton} onclick={() => showSheet(false)}>
-        사용법
+        {t("사용법")}
       </button>
-      <button type="button" class="view" data-view="shortcuts" aria-pressed={sheetOpen} onclick={() => showSheet(true)}>단축키</button>
+      <button type="button" class="view" data-view="shortcuts" aria-pressed={sheetOpen} onclick={() => showSheet(true)}>{t("단축키")}</button>
     </div>
     <button type="button" class="view close" onclick={onclose}>
-      <X size={15} strokeWidth={2.2} />닫기
+      <X size={15} strokeWidth={2.2} />{t("닫기")}
     </button>
   </div>
 
@@ -571,7 +572,7 @@
     <section
       class="sheet"
       id="help-shortcuts"
-      aria-label="단축키"
+      aria-label={t("단축키")}
       tabindex="0"
       in:popIn={{ origin: "top center", y: -6, scale: 0.96 }}
       out:popOut={{ origin: "top center", y: -4 }}

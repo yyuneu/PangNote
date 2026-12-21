@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Selection, typ
 import { ReplaceAroundStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view";
 
+import { t } from "../i18n";
 import {
   dueState,
   formatDday,
@@ -329,7 +330,7 @@ class MetaParagraphView implements NodeView {
         this.gutter.prepend(this.checkbox);
       }
       this.checkbox.setAttribute("aria-checked", String(checked));
-      this.checkbox.setAttribute("aria-label", checked ? "완료 해제" : "완료");
+      this.checkbox.setAttribute("aria-label", checked ? t("완료 해제") : t("완료"));
     }
 
     if (due === null) {
@@ -360,7 +361,7 @@ class MetaParagraphView implements NodeView {
       this.dueDate.textContent = formatDueDate(due, today);
       this.dueDday.textContent = formatDday(due, today);
       this.dueChip.dataset.state = dueState(due, today);
-      this.dueChip.setAttribute("aria-label", `마감일 ${formatDueDate(due, today)}, ${formatDday(due, today)}. 눌러서 바꾸기`);
+      this.dueChip.setAttribute("aria-label", t("마감일 {0}, {1}. 눌러서 바꾸기", formatDueDate(due, today), formatDday(due, today)));
     }
 
     if (this.rendered) {

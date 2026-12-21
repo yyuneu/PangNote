@@ -3,6 +3,7 @@ import "./lib/styles/app.css";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { startDefaultFont } from "./lib/defaultFont";
+import { language } from "./lib/i18n";
 import { startMotion } from "./lib/motion/preference";
 import { startTheme } from "./lib/theme/store";
 
@@ -11,6 +12,8 @@ if (!target) {
   throw new Error("#app 요소를 찾을 수 없다");
 }
 
+// 화면 읽기 프로그램이 맞는 언어로 읽는다.
+document.documentElement.lang = language;
 // 테마를 먼저 입힌다. 저장된 테마를 읽는 동안 창은 숨겨져 있다(revealWhenReady가 기다린다).
 startTheme();
 // 기본 글꼴도 창이 보이기 전에 입힌다.

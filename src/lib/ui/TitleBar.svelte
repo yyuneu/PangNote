@@ -6,6 +6,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { mainArt } from "../theme/iconArt";
   import { currentTheme, onThemeChange } from "../theme/store";
   import { dragRegion } from "./dragRegion";
@@ -43,17 +44,17 @@
   <span class="icon"><IconArt layers={mainArt(theme)} size={22} /></span>
   <span class="name">pangnote</span>
   <div class="controls">
-    <button type="button" aria-label="최소화" onclick={() => void appWindow.minimize()}>
+    <button type="button" aria-label={t("최소화")} onclick={() => void appWindow.minimize()}>
       <Minus size={16} />
     </button>
     <button
       type="button"
-      aria-label={maximized ? "이전 크기로" : "최대화"}
+      aria-label={maximized ? t("이전 크기로") : t("최대화")}
       onclick={() => void appWindow.toggleMaximize()}
     >
       {#if maximized}<Copy size={14} />{:else}<Square size={13} />{/if}
     </button>
-    <button type="button" class="close" aria-label="닫기" onclick={() => void appWindow.close()}>
+    <button type="button" class="close" aria-label={t("닫기")} onclick={() => void appWindow.close()}>
       <X size={17} />
     </button>
   </div>

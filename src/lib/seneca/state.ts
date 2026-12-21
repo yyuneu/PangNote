@@ -5,6 +5,7 @@
  * 묶음에는 용지의 이름과 두께를 고른 때의 값으로 함께 담는다. 저장한 기록을 다시 불러오거나
  * 카탈로그가 바뀌어도 그때의 값으로 같은 결과가 나온다. 카탈로그는 용지를 고를 때에만 읽는다.
  */
+import { t } from "../i18n";
 import type { CustomPaper, PaperRef } from "../ipc/seneca";
 import {
   defaultValue,
@@ -355,15 +356,15 @@ function numberText(input: string): string {
 
 /** 묶음에 고른 용지를 한 줄로 적는다. 예: `백색모조지 80g`. */
 export function paperLabel(group: GroupState): string {
-  const name = group.name.trim() === "" ? "직접 입력한 용지" : group.name;
+  const name = group.name.trim() === "" ? t("직접 입력한 용지") : group.name;
   return group.gsm === null ? name : `${name} ${formatInput(group.gsm)}g`;
 }
 
 /** 묶음의 수량을 한 줄로 적는다. 예: `240쪽(양면)`, `2장`. */
 export function countLabel(group: GroupState): string {
   const count = numberText(group.count);
-  if (group.unit === "sheets") return `${count}장`;
-  return `${count}쪽(${group.mode === "double" ? "양면" : "단면"})`;
+  if (group.unit === "sheets") return t("{0}장", count);
+  return t("{0}쪽({1})", count, group.mode === "double" ? t("양면") : t("단면"));
 }
 
 /** 이름의 길이 한도에 맞춘다. 넘으면 끝을 줄임표로 바꾼다. 저장소는 한도를 넘는 이름을 받지 않는다. */
@@ -377,23 +378,23 @@ export function historyTitle(state: CalcState, sheets: number): string {
   const groups = activeGroups(state);
   const first = groups[0];
   if (groups.length === 1) {
-    return clipName(`${paperLabel(first)} · ${numberText(first.count)}${first.unit === "sheets" ? "장" : "쪽"}`);
+    return clipName(`${paperLabel(first)} · ${numberText(first.count)}${first.unit === "sheets" ? t("장") : t("쪽")}`);
   }
-  return clipName(`${paperLabel(first)} 외 ${groups.length - 1}종 · ${sheets}장`);
+  return clipName(t("{0} 외 {1}종 · {2}장", paperLabel(first), groups.length - 1, sheets));
 }
 
 function originLabel(group: GroupState, customPapers: readonly CustomPaper[], basis: PrinterBasis | null): string {
   const origin = thicknessOrigin(group, customPapers, basis);
-  if (origin.kind === "user" || origin.kind === "none") return "직접 입력";
+  if (origin.kind === "user" || origin.kind === "none") return t("직접 입력");
   if (origin.source !== null) return sourceOf(origin.source).name;
-  return customPaperId(group.paper) !== null ? "사용자 지정 용지" : "직접 입력";
+  return customPaperId(group.paper) !== null ? t("사용자 지정 용지") : t("직접 입력");
 }
 
 /** 표지의 판형을 한 줄로 적는다. 예: `A5 148 × 210 mm`. */
 function formatLine(cover: CoverState, input: CoverInput): string {
   const format = cover.format === CUSTOM_FORMAT ? null : findFormat(cover.format);
   const size = `${formatInput(input.trimWidth ?? 0)} × ${formatInput(input.trimHeight ?? 0)} mm`;
-  return format ? `${format.label} ${size}` : `직접 입력 ${size}`;
+  return format ? `${format.label} ${size}` : t("직접 입력 {0}", size);
 }
 
 /**
@@ -406,30 +407,30 @@ export function reportLines(state: CalcState, customPapers: readonly CustomPaper
   const groups = activeGroups(state);
   const result = spine.result;
   const basis = findPrinter(state.basis);
-  const lines = ["세네카 계산", `예상 책등 두께: ${formatMm(result.spineMm)} mm`];
-  if (basis) lines.push(`기준 인쇄소: ${basis.name}`);
+  const lines = [t("세네카 계산"), t("예상 책등 두께: {0} mm", formatMm(result.spineMm))];
+  if (basis) lines.push(t("기준 인쇄소: {0}", basis.name));
   groups.forEach((group, index) => {
     const part = result.groups[index];
-    const head = groups.length > 1 ? `내지 ${index + 1}` : "내지";
-    const sheets = group.unit === "pages" ? `, ${part.sheets}장` : "";
+    const head = groups.length > 1 ? t("내지 {0}", index + 1) : t("내지");
+    const sheets = group.unit === "pages" ? t(", {0}장", part.sheets) : "";
     lines.push(
-      `${head}: ${paperLabel(group)} · ${countLabel(group)}${sheets} · 장당 ${numberText(group.thickness)} μm(${originLabel(group, customPapers, basis)}) → ${formatMm(part.thicknessMm)} mm`,
+      t("{0}: {1} · {2}{3} · 장당 {4} μm({5}) → {6} mm", head, paperLabel(group), countLabel(group), sheets, numberText(group.thickness), originLabel(group, customPapers, basis), formatMm(part.thicknessMm)),
     );
   });
-  if (groups.length > 1) lines.push(`내지 합계: ${result.sheets}장 · ${formatMm(result.interiorMm)} mm`);
-  lines.push(`제본 보정: ${formatMm(result.allowanceMm)} mm`);
+  if (groups.length > 1) lines.push(t("내지 합계: {0}장 · {1} mm", result.sheets, formatMm(result.interiorMm)));
+  lines.push(t("제본 보정: {0} mm", formatMm(result.allowanceMm)));
   if (state.cover.open && cover.ok) {
     const input = coverInput(state.cover, result.spineMm);
-    const flap = state.cover.flaps ? `날개 ${formatInput(input.flapFront ?? 0)} mm` : "날개 없음";
-    const bleed = state.cover.bleedIncluded ? `도련 ${formatInput(input.bleedLeft ?? 0)} mm` : "도련 제외";
+    const flap = state.cover.flaps ? t("날개 {0} mm", formatInput(input.flapFront ?? 0)) : t("날개 없음");
+    const bleed = state.cover.bleedIncluded ? t("도련 {0} mm", formatInput(input.bleedLeft ?? 0)) : t("도련 제외");
     lines.push(
-      `표지 작업 크기: ${formatMm(cover.result.width)} × ${formatMm(cover.result.height)} mm (${formatLine(state.cover, input)}, ${bleed}, ${flap})`,
+      t("표지 작업 크기: {0} × {1} mm ({2}, {3}, {4})", formatMm(cover.result.width), formatMm(cover.result.height), formatLine(state.cover, input), bleed, flap),
     );
   }
   if (usesEstimate(state, customPapers)) {
-    lines.push("추정한 두께로 계산했어요. 출처에서 확인한 값이 아니니 인쇄소에서 받은 두께로 다시 계산하세요.");
+    lines.push(t("추정한 두께로 계산했어요. 출처에서 확인한 값이 아니니 인쇄소에서 받은 두께로 다시 계산하세요."));
   }
-  lines.push("계산값은 참고용이에요. 제작 전 인쇄소에 최종 두께를 확인하세요.");
+  lines.push(t("계산값은 참고용이에요. 제작 전 인쇄소에 최종 두께를 확인하세요."));
   return lines;
 }
 
@@ -447,7 +448,8 @@ function parseGroup(raw: unknown): GroupState | null {
     value.source === "user" || SOURCES.some((item) => item.id === value.source) ? (value.source as ThicknessSource) : null;
   return {
     paper,
-    name: text(value.name, "", MAX_NAME_CHARS),
+    // 카탈로그의 용지는 지금 언어의 이름을 쓴다. 저장한 뒤에 언어를 바꿨을 수 있다.
+    name: (paper && findPaper(paper)?.name) || text(value.name, "", MAX_NAME_CHARS),
     gsm,
     source,
     thickness: text(value.thickness, base.thickness),

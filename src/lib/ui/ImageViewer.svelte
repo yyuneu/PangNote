@@ -2,6 +2,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { imageUrl } from "../ipc/images";
   import { fadeSoft, popIn } from "../motion/transitions";
 
@@ -122,7 +123,7 @@
   class:standalone
   role="dialog"
   aria-modal="true"
-  aria-label="이미지 크게 보기"
+  aria-label={t("이미지 크게 보기")}
   tabindex="-1"
   bind:this={root}
   transition:fadeSoft={{ duration: 160 }}
@@ -146,7 +147,7 @@
     in:popIn={{ y: 0, scale: 0.94, duration: 260 }}
   />
   {#if !standalone}
-    <button type="button" class="pn-icon-button close" aria-label="닫기" title="닫기 (Esc)" onclick={onclose}>
+    <button type="button" class="pn-icon-button close" aria-label={t("닫기")} title={t("닫기 (Esc)")} onclick={onclose}>
       <X size={18} />
     </button>
   {/if}

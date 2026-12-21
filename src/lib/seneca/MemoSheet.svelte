@@ -3,6 +3,7 @@
   import Search from "@lucide/svelte/icons/search";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { describeError, listNotes, type NoteSummary } from "../ipc/notes";
   import { noteLabel } from "../ui/noteLabel";
   import Sheet from "./Sheet.svelte";
@@ -61,8 +62,8 @@
   });
 </script>
 
-<Sheet title="계산 내역을 메모에 추가" {onclose}>
-  <div class="preview" aria-label="메모에 넣을 내용">
+<Sheet title={t("계산 내역을 메모에 추가")} {onclose}>
+  <div class="preview" aria-label={t("메모에 넣을 내용")}>
     {#each lines as line, index (index)}
       <span>{line}</span>
     {/each}
@@ -70,16 +71,16 @@
 
   <button type="button" class="pn-button-primary new" disabled={busy} data-autofocus onclick={() => onadd(null)}>
     <FilePlus size={16} />
-    새 메모에 추가
+    {t("새 메모에 추가")}
   </button>
 
-  <span class="sn-section-title">또는 쓰던 메모의 끝에 추가</span>
+  <span class="sn-section-title">{t("또는 쓰던 메모의 끝에 추가")}</span>
   <label class="sn-field search">
     <Search size={16} />
     <input
       type="text"
-      placeholder="메모 검색"
-      aria-label="메모 검색"
+      placeholder={t("메모 검색")}
+      aria-label={t("메모 검색")}
       autocomplete="off"
       spellcheck="false"
       maxlength="60"
@@ -91,7 +92,7 @@
   {#if error}
     <p class="sn-error" role="alert">{error}</p>
   {:else if !loading && notes.length === 0}
-    <p class="sn-empty">{query.trim() === "" ? "아직 메모가 없어요." : "찾는 메모가 없어요."}</p>
+    <p class="sn-empty">{query.trim() === "" ? t("아직 메모가 없어요.") : t("찾는 메모가 없어요.")}</p>
   {:else}
     <ul class="sn-list">
       {#each notes as note (note.id)}

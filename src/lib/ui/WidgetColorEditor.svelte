@@ -6,6 +6,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onDestroy, untrack } from "svelte";
 
+  import { t } from "../i18n";
   import { expand, popIn } from "../motion/transitions";
   import { contrast, hexKeys, typedHex } from "../theme/color";
   import { currentTheme, onThemeChange, saveSavedSlot } from "../theme/store";
@@ -42,9 +43,9 @@
 
   type Field = "background" | "accent" | "text";
   const FIELDS: { field: Field; label: string; autoHint: string }[] = [
-    { field: "background", label: "바탕색", autoHint: "" },
-    { field: "accent", label: "강조색", autoHint: "바탕색에서 자동으로 만들어요" },
-    { field: "text", label: "글자색", autoHint: "바탕색에 맞춰 잘 보이는 색으로 정해요" },
+    { field: "background", label: t("바탕색"), autoHint: "" },
+    { field: "accent", label: t("강조색"), autoHint: t("바탕색에서 자동으로 만들어요") },
+    { field: "text", label: t("글자색"), autoHint: t("바탕색에 맞춰 잘 보이는 색으로 정해요") },
   ];
   /** 여섯 자리 HEX다. 세 자리 표기는 입력을 마쳤을 때만 받는다. 여섯 자리를 치는 도중에 색이 바뀌지 않게 한다. */
   const FULL_HEX = /^#?[0-9a-f]{6}$/i;
@@ -155,7 +156,7 @@
     if (hex) setColor(field, hex);
     texts[field] = hex ?? colors?.[field] ?? "";
     // 말없이 되돌리기만 하면 화면 읽기 프로그램이 실패를 모른다. 테마 편집기와 같은 문구로 알린다.
-    error = raw !== "" && hex === null ? "#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce" : null;
+    error = raw !== "" && hex === null ? t("#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce") : null;
   }
 
   function invalid(field: Field): boolean {
@@ -184,7 +185,7 @@
   세네카 계산기와 캘린더 위젯이 함께 쓴다.
 -->
 <div class="editor" class:compact>
-  <div class="swatches" role="group" aria-label="기본 색">
+  <div class="swatches" role="group" aria-label={t("기본 색")}>
     {#each presets as item (item.id)}
       <button
         type="button"
@@ -206,15 +207,15 @@
   </div>
 
   <!-- 내 색이다. 빈칸을 누르면 지금 색을 담고, 담은 색을 누르면 위젯에 정한다. 앱 색의 내 색과 같은 칸을 쓴다. -->
-  <div class="swatches" role="group" aria-label="내 색">
+  <div class="swatches" role="group" aria-label={t("내 색")}>
     {#each slots as item, index (index)}
       {#if item}
         <span class="saved" in:popIn={{ y: 0, scale: 0.5, duration: 320 }}>
           <button
             type="button"
             class="swatch"
-            title={`내 색 ${index + 1}`}
-            aria-label={`내 색 ${index + 1} ${item.colors.background}`}
+            title={t("내 색 {0}", index + 1)}
+            aria-label={t("내 색 {0} {1}", index + 1, item.colors.background)}
             aria-pressed={current(item.colors)}
             style:--swatch={item.colors.background}
             style:--dot={item.accent}
@@ -232,8 +233,8 @@
           <button
             type="button"
             class="remove"
-            aria-label={`내 색 ${index + 1} 지우기`}
-            title="내 색 지우기 (Delete)"
+            aria-label={t("내 색 {0} 지우기", index + 1)}
+            title={t("내 색 지우기 (Delete)")}
             disabled={keeping}
             onclick={() => void storeSaved(index, null)}
           >
@@ -244,12 +245,12 @@
         <button
           type="button"
           class="swatch empty"
-          aria-label="지금 색을 내 색에 담기"
+          aria-label={t("지금 색을 내 색에 담기")}
           title={canKeep
-            ? "지금 색을 내 색에 담아요"
+            ? t("지금 색을 내 색에 담아요")
             : colors === null
-              ? "색을 따로 정하면 내 색에 담을 수 있어요"
-              : "이미 담은 색이에요"}
+              ? t("색을 따로 정하면 내 색에 담을 수 있어요")
+              : t("이미 담은 색이에요")}
           disabled={!canKeep || keeping}
           onclick={() => {
             if (colors !== null) void storeSaved(index, colors);
@@ -266,7 +267,7 @@
 
   <button type="button" class="custom-toggle" aria-expanded={open} onclick={() => (open = !open)}>
     <Palette size={14} />
-    <span class="custom-label">색 직접 바꾸기</span>
+    <span class="custom-label">{t("색 직접 바꾸기")}</span>
     <span class="chevron"><ChevronDown size={14} /></span>
   </button>
   {#if open}
@@ -279,7 +280,7 @@
             <button
               type="button"
               class="chip"
-              aria-label={`${label} 고르기`}
+              aria-label={t("{0} 고르기", label)}
               aria-expanded={picking === field}
               style:--chip={shown[field] ?? effective[field]}
               onclick={() => (picking = picking === field ? null : field)}
@@ -306,7 +307,7 @@
               title={autoHint}
               onclick={() => setColor(field, auto ? effective[field] : undefined)}
             >
-              자동
+              {t("자동")}
             </button>
           {/if}
         </div>
@@ -318,7 +319,7 @@
       {/each}
       {#if hardToRead}
         <p class="message warn" role="status" transition:expand={{ duration: 200 }}>
-          글자색이 바탕색과 비슷해서 읽기 어려울 수 있어요. "자동"을 누르면 잘 보이는 색으로 돌아가요.
+          {t("글자색이 바탕색과 비슷해서 읽기 어려울 수 있어요. \"자동\"을 누르면 잘 보이는 색으로 돌아가요.")}
         </p>
       {/if}
       {#if notice}
@@ -347,6 +348,10 @@
     --swatch-gap: 4px;
     --field-height: 32px;
     --label-width: 44px;
+  }
+
+  :global(html:lang(en)) .editor {
+    --label-width: 72px;
   }
 
   /* 칸의 크기는 늘 같다. 창이 넓어져도 늘어나지 않고 좁으면 다음 줄로 넘어간다. */

@@ -1,6 +1,7 @@
 import { Extension, mergeAttributes, Node, type Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 
+import { t } from "../i18n";
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { markRestored } from "./chipLeave";
 import { EASE_SOFT } from "../motion/ease";
@@ -296,7 +297,7 @@ export const CopyChip = Node.create<CopyChipOptions, { inserted: boolean }>({
       const render = (): void => {
         label.textContent = text;
         dom.title = text;
-        dom.setAttribute("aria-label", `${text} 복사`);
+        dom.setAttribute("aria-label", t("{0} 복사", text));
       };
       render();
 

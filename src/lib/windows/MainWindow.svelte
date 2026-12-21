@@ -8,6 +8,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount, untrack } from "svelte";
 
+  import { t } from "../i18n";
+  import { followLanguage, reloadWindow } from "../i18n/reload";
   import CalendarBoard from "../calendar/CalendarBoard.svelte";
   import { openCalendarWidget } from "../ipc/calendar";
   import { openSenecaWidget } from "../ipc/seneca";
@@ -97,9 +99,9 @@
     focusId: string | null;
   }
 
-  const UNSAVED_MESSAGE = "저장하지 못한 변경이 있어서 이동하지 않았어요. 저장 상태를 확인해 주세요.";
+  const UNSAVED_MESSAGE = t("저장하지 못한 변경이 있어서 이동하지 않았어요. 저장 상태를 확인해 주세요.");
   const UNSAVED_HANDOFF_MESSAGE =
-    "저장하지 못한 변경이 있어서 메모 창으로 넘기지 않았어요. 저장 상태를 확인해 주세요.";
+    t("저장하지 못한 변경이 있어서 메모 창으로 넘기지 않았어요. 저장 상태를 확인해 주세요.");
   /** 사용법 안내를 한 번이라도 보았는지 기록하는 설정 키다. */
   const HELP_SEEN_KEY = "help.seen";
   /** 휴지통에 있던 메모를 보관하고 있다는 안내를 보았는지 기록하는 설정 키다. */
@@ -121,10 +123,10 @@
   const CALENDAR_KEY = "calendar";
 
   const VIEW_PLACEHOLDER: Record<NoteView, string> = {
-    all: "왼쪽에서 메모를 골라 주세요.",
-    tasks: "체크박스가 남아 있는 메모가 여기에 모여요.",
-    scheduled: "마감일을 정한 메모가 여기에 모여요.",
-    favorites: "별을 단 메모가 여기에 모여요.",
+    all: t("왼쪽에서 메모를 골라 주세요."),
+    tasks: t("체크박스가 남아 있는 메모가 여기에 모여요."),
+    scheduled: t("마감일을 정한 메모가 여기에 모여요."),
+    favorites: t("별을 단 메모가 여기에 모여요."),
   };
 
   let view = $state<NoteView>("all");
@@ -203,6 +205,8 @@
   let folderMenuOpen = $state(false);
   let versionsOpen = $state(false);
   let settingsOpen = $state(false);
+  /** 언어를 바꾸어 창을 다시 불러올 때 설정이 열려 있었음을 남기는 이름이다. */
+  const REOPEN_SETTINGS = "pangnote.reopen-settings";
   /** 버전으로 되돌린 뒤 편집기를 새로 불러오기 위한 번호다. */
   let editorEpoch = $state(0);
 
@@ -439,7 +443,7 @@
       if (!restore) return;
       const count = await restoreDeletedNotes();
       await refresh(true);
-      showToast(`메모 ${count}개를 되돌렸어요`);
+      showToast(t("메모 {0}개를 되돌렸어요", count));
     } catch (cause) {
       report(cause);
     }
@@ -472,8 +476,8 @@
         duration: item.undo ? UNDO_DURATION : DONE_DURATION,
         actions: item.undo
           ? [
-              { label: "실행 취소", disabled: busy, run: () => void undoDelete(item) },
-              { label: "안내 닫기", icon: "close", run: () => closeToast(item.key) },
+              { label: t("실행 취소"), disabled: busy, run: () => void undoDelete(item) },
+              { label: t("안내 닫기"), icon: "close", run: () => closeToast(item.key) },
             ]
           : [],
         onexpire: () => closeToast(item.key),
@@ -483,20 +487,20 @@
     const count = selection.ids.length;
     return {
       id: "select",
-      text: count === 0 ? "메모를 골라 주세요" : `${count}개 선택`,
+      text: count === 0 ? t("메모를 골라 주세요") : t("{0}개 선택", count),
       icon: "none",
       duration: null,
       actions: [
         {
-          label: allChosen ? "선택 해제" : "전체 선택",
+          label: allChosen ? t("선택 해제") : t("전체 선택"),
           run: () => {
             if (allChosen) selection = clear(selection);
             else selectAllNotes();
             noteList?.focusToggle();
           },
         },
-        { label: "고른 메모 지우기", icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
-        { label: "고르기 끝내기", icon: "close", run: () => { setSelecting(false); noteList?.focusToggle(); } },
+        { label: t("고른 메모 지우기"), icon: "trash", danger: true, disabled: busy || count === 0, run: () => noteList?.removeSelected() },
+        { label: t("고르기 끝내기"), icon: "close", run: () => { setSelecting(false); noteList?.focusToggle(); } },
       ],
     };
   });
@@ -715,7 +719,7 @@
       if (from.order !== "manual") {
         noteOrder = "manual";
         await setSetting(NOTE_ORDER_KEY, "manual");
-        showToast("직접 정렬로 바꿨어요");
+        showToast(t("직접 정렬로 바꿨어요"));
       }
     } catch (cause) {
       report(cause);
@@ -955,7 +959,7 @@
     await afterFlush(async () => {
       const blocked = await deleteNotes(ids);
       if (blocked.length > 0) {
-        error = "바탕화면에 띄워 둔 메모 창을 닫지 못해서 지우지 않았어요. 그 메모 창의 저장 상태를 확인해 주세요.";
+        error = t("바탕화면에 띄워 둔 메모 창을 닫지 못해서 지우지 않았어요. 그 메모 창의 저장 상태를 확인해 주세요.");
         return;
       }
       deleted = true;
@@ -966,7 +970,7 @@
       const undo = [...(toast?.undo ?? []), ...ids];
       const focusId = before !== null && ids.includes(before) ? before : (toast?.undo ? toast.focusId : null);
       // 목록을 읽지 못해도 실행 취소는 받을 수 있게 안내를 먼저 띄운다.
-      showToast(undo.length === 1 ? "메모를 지웠어요" : `메모 ${undo.length}개를 지웠어요`, undo, focusId);
+      showToast(undo.length === 1 ? t("메모를 지웠어요") : t("메모 {0}개를 지웠어요", undo.length), undo, focusId);
       await refresh(false);
     });
     return deleted;
@@ -987,8 +991,8 @@
       if (target.focusId !== null && restored.includes(target.focusId) && notes.some((note) => note.id === target.focusId)) {
         currentId = target.focusId;
       }
-      if (restored.length === 0) showToast("되돌릴 메모가 없어요");
-      else showToast(restored.length === 1 ? "메모를 되돌렸어요" : `메모 ${restored.length}개를 되돌렸어요`);
+      if (restored.length === 0) showToast(t("되돌릴 메모가 없어요"));
+      else showToast(restored.length === 1 ? t("메모를 되돌렸어요") : t("메모 {0}개를 되돌렸어요", restored.length));
     });
   }
 
@@ -1066,8 +1070,19 @@
       }),
     );
 
+    // 설정에서 언어를 바꾸었으면 다시 불러온 뒤 설정을 다시 연다.
+    if (sessionStorage.getItem(REOPEN_SETTINGS) !== null) {
+      sessionStorage.removeItem(REOPEN_SETTINGS);
+      settingsOpen = true;
+    }
+    keep(
+      followLanguage(settleForUpdate, () => {
+        if (settingsOpen) sessionStorage.setItem(REOPEN_SETTINGS, "");
+      }),
+    );
+
     // 백업으로 되돌리면 모든 내용이 바뀌므로 화면을 처음부터 다시 불러온다.
-    keep(listen("data-restored", () => location.reload()));
+    keep(listen("data-restored", () => void reloadWindow()));
     // 앱 테마와 아이콘을 연동할지는 작업 표시줄 설정에 있다. 설정을 바꾸면 앱 아이콘을 다시 그린다.
     void getTaskbarPolicy()
       .then((policy) => {
@@ -1113,12 +1128,12 @@
 
     {#if loadFailed}
       <div class="notice">
-        <p>메모를 불러오지 못했어요.</p>
+        <p>{t("메모를 불러오지 못했어요.")}</p>
         {#if error}<p class="detail">{error}</p>{/if}
-        <button type="button" class="pn-button" onclick={() => void start()}>다시 시도</button>
+        <button type="button" class="pn-button" onclick={() => void start()}>{t("다시 시도")}</button>
       </div>
     {:else if !ready}
-      <p class="notice" in:fadeSoft={{ duration: 300 }}>메모를 불러오고 있어요.</p>
+      <p class="notice" in:fadeSoft={{ duration: 300 }}>{t("메모를 불러오고 있어요.")}</p>
     {:else if calendarOpen}
       <!-- 메모가 하나도 없어도 캘린더는 쓸 수 있다. -->
       <div class="calendar-pane">
@@ -1169,7 +1184,7 @@
 
         {#if current === null}
           <p class="placeholder" in:fadeIn>
-            {appliedQuery !== "" ? "검색어를 바꾸거나 지워 보세요." : filterColors.length > 0 ? "필터를 바꾸거나 지워 보세요." : folderId !== null ? "폴더에 메모를 만들거나 옮겨 보세요." : VIEW_PLACEHOLDER[view]}
+            {appliedQuery !== "" ? t("검색어를 바꾸거나 지워 보세요.") : filterColors.length > 0 ? t("필터를 바꾸거나 지워 보세요.") : folderId !== null ? t("폴더에 메모를 만들거나 옮겨 보세요.") : VIEW_PLACEHOLDER[view]}
           </p>
         {:else}
           <header class="note-head">
@@ -1181,7 +1196,7 @@
                 data-help="folder-pick"
                 aria-haspopup="menu"
                 aria-expanded={folderMenuOpen}
-                title="폴더 옮기기"
+                title={t("폴더 옮기기")}
                 onclick={() => (folderMenuOpen = !folderMenuOpen)}
               >
                 {#if currentFolder}
@@ -1189,14 +1204,14 @@
                   <span class="chip-name">{currentFolder.name}</span>
                 {:else}
                   <span class="chip-swatch empty" aria-hidden="true"></span>
-                  <span class="chip-name muted">폴더 없음</span>
+                  <span class="chip-name muted">{t("폴더 없음")}</span>
                 {/if}
               </button>
-              <PopoverMenu bind:open={folderMenuOpen} label="폴더 옮기기">
-                <div class="menu-label">폴더로 옮기기</div>
+              <PopoverMenu bind:open={folderMenuOpen} label={t("폴더 옮기기")}>
+                <div class="menu-label">{t("폴더로 옮기기")}</div>
                 <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
                   <span class="chip-swatch empty" aria-hidden="true"></span>
-                  <span class="menu-name">폴더 없음</span>
+                  <span class="menu-name">{t("폴더 없음")}</span>
                   {#if current.folderId === null}<Check size={15} />{/if}
                 </button>
                 {#each folders as folder (folder.id)}
@@ -1207,7 +1222,7 @@
                   </button>
                 {/each}
                 {#if folders.length === 0}
-                  <p class="menu-hint">왼쪽 폴더 옆의 +로 폴더를 만들어요</p>
+                  <p class="menu-hint">{t("왼쪽 폴더 옆의 +로 폴더를 만들어요")}</p>
                 {/if}
               </PopoverMenu>
             </div>
@@ -1216,8 +1231,8 @@
                 type="button"
                 class="pn-icon-button"
                 data-help="detach"
-                aria-label="바탕화면에 띄우기"
-                title={isDetached ? "바탕화면에 띄워 둔 메모예요" : "바탕화면에 띄우기"}
+                aria-label={t("바탕화면에 띄우기")}
+                title={isDetached ? t("바탕화면에 띄워 둔 메모예요") : t("바탕화면에 띄우기")}
                 disabled={busy || isDetached}
                 onclick={detach}
               >
@@ -1228,7 +1243,7 @@
                 class="pn-icon-button star"
                 bind:this={starButton}
                 data-help="favorite"
-                aria-label="즐겨찾기"
+                aria-label={t("즐겨찾기")}
                 aria-pressed={current.favorite}
                 onclick={toggleFavorite}
               >
@@ -1239,19 +1254,19 @@
                   type="button"
                   class="pn-icon-button"
                   data-help="more"
-                  aria-label="더보기"
+                  aria-label={t("더보기")}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   onclick={() => (menuOpen = !menuOpen)}
                 >
                   <Ellipsis size={19} />
                 </button>
-                <PopoverMenu bind:open={menuOpen} label="더보기">
+                <PopoverMenu bind:open={menuOpen} label={t("더보기")}>
                   {#if fontPage}
                     <FontPicker value={currentFont} onselect={chooseFont} onback={() => (fontPage = false)} />
                   {:else}
                     <div class="menu-page" in:fadeIn={{ duration: 180 }}>
-                      <div class="menu-label">메모 색상</div>
+                      <div class="menu-label">{t("메모 색상")}</div>
                       <ColorSwatches value={current.color} onselect={chooseColor} />
                       <div class="menu-separator"></div>
                       <FontMenuItem
@@ -1267,7 +1282,7 @@
                         onclick={openVersions}
                       >
                         <History size={16} />
-                        버전 기록
+                        {t("버전 기록")}
                       </button>
                       <button
                         type="button"
@@ -1280,7 +1295,7 @@
                         }}
                       >
                         <Trash2 size={16} />
-                        메모 지우기
+                        {t("메모 지우기")}
                       </button>
                     </div>
                   {/if}
@@ -1291,9 +1306,9 @@
 
           {#if isDetached}
             <div class="detached" in:fadeIn>
-              <p>이 메모는 바탕화면의 메모 창에서 편집하고 있어요. 그 창을 닫으면 여기에서 다시 편집할 수 있어요.</p>
+              <p>{t("이 메모는 바탕화면의 메모 창에서 편집하고 있어요. 그 창을 닫으면 여기에서 다시 편집할 수 있어요.")}</p>
               <button type="button" class="pn-button" onclick={() => void openNoteWindow(current.id).catch(report)}>
-                메모 창 보기
+                {t("메모 창 보기")}
               </button>
             </div>
           {:else}
@@ -1326,9 +1341,9 @@
 
 {#if deleteTarget}
   <ConfirmDialog
-    title={`메모 ${deleteTarget.length}개를 지울까요?`}
-    message={`지운 직후에는 실행 취소로 되돌릴 수 있어요. 그 뒤에도 ${keepDays}일 동안 보관하니 설정의 백업에 있는 '지운 메모'에서 되돌릴 수 있어요.`}
-    confirmLabel={`${deleteTarget.length}개 지우기`}
+    title={t("메모 {0}개를 지울까요?", deleteTarget.length)}
+    message={t("지운 직후에는 실행 취소로 되돌릴 수 있어요. 그 뒤에도 {0}일 동안 보관하니 설정의 백업에 있는 '지운 메모'에서 되돌릴 수 있어요.", keepDays)}
+    confirmLabel={t("{0}개 지우기", deleteTarget.length)}
     onconfirm={() => void answerDelete(true)}
     oncancel={() => void answerDelete(false)}
   />
@@ -1336,10 +1351,10 @@
 
 {#if keptNotice !== null}
   <ConfirmDialog
-    title="휴지통에 있던 메모를 보관하고 있어요"
-    message={`휴지통 화면이 없어졌어요. 휴지통에 있던 메모 ${keptNotice}개는 지워지지 않았고, 자동으로 지워지지도 않아요. 설정의 백업에 있는 '지운 메모'에서 언제든 되돌리거나 완전히 지울 수 있어요.`}
-    confirmLabel="모두 되돌리기"
-    cancelLabel="그대로 두기"
+    title={t("휴지통에 있던 메모를 보관하고 있어요")}
+    message={t("휴지통 화면이 없어졌어요. 휴지통에 있던 메모 {0}개는 지워지지 않았고, 자동으로 지워지지도 않아요. 설정의 백업에 있는 '지운 메모'에서 언제든 되돌리거나 완전히 지울 수 있어요.", keptNotice)}
+    confirmLabel={t("모두 되돌리기")}
+    cancelLabel={t("그대로 두기")}
     danger={false}
     onconfirm={() => void closeKeptNotice(true)}
     oncancel={() => void closeKeptNotice(false)}
@@ -1360,9 +1375,9 @@
 
 {#if folderTarget}
   <ConfirmDialog
-    title="폴더를 지울까요?"
-    message={`"${folderTarget.name}" 폴더만 지워져요. 폴더에 있던 메모는 지워지지 않고 모든 메모에 남아요.`}
-    confirmLabel="폴더 지우기"
+    title={t("폴더를 지울까요?")}
+    message={t("\"{0}\" 폴더만 지워져요. 폴더에 있던 메모는 지워지지 않고 모든 메모에 남아요.", folderTarget.name)}
+    confirmLabel={t("폴더 지우기")}
     onconfirm={deleteFolderConfirmed}
     oncancel={() => (folderTarget = null)}
   />

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
 
+  import { t } from "../i18n";
   import type { PresetColor, TaskbarGrouping, TaskbarPolicy } from "../ipc/notes";
   import { enter } from "../motion/enter";
   import { fadeIn, listFlip, popIn, popOut } from "../motion/transitions";
@@ -23,18 +24,18 @@
   /** 메모 창을 표시하는 방식이다. 묶는 방식 세 가지와 표시하지 않는 것이다. */
   type Mode = TaskbarGrouping | "hidden";
   const MODES: { id: Mode; label: string; caption: string }[] = [
-    { id: "app", label: "하나로 묶기", caption: "메인 앱과 메모 창을 하나로 묶어요." },
-    { id: "kind", label: "메인 앱과 메모 구분", caption: "메인 앱과 메모 창을 별도로 묶어요." },
-    { id: "window", label: "메모마다 개별 표시", caption: "메모 창마다 따로 표시해요." },
-    { id: "hidden", label: "바탕화면 메모 숨기기", caption: "바탕화면 메모는 작업표시줄에 표시하지 않아요." },
+    { id: "app", label: t("하나로 묶기"), caption: t("메인 앱과 메모 창을 하나로 묶어요.") },
+    { id: "kind", label: t("메인 앱과 메모 구분"), caption: t("메인 앱과 메모 창을 별도로 묶어요.") },
+    { id: "window", label: t("메모마다 개별 표시"), caption: t("메모 창마다 따로 표시해요.") },
+    { id: "hidden", label: t("바탕화면 메모 숨기기"), caption: t("바탕화면 메모는 작업표시줄에 표시하지 않아요.") },
   ];
   /** 미리보기에 입혀 볼 테마 색이다. 시안의 순서대로다. */
   const TEST_COLORS: { id: PresetColor; label: string }[] = [
-    { id: "lavender", label: "라벤더" },
-    { id: "sage", label: "세이지" },
-    { id: "butter", label: "버터" },
-    { id: "rose", label: "로즈" },
-    { id: "sky", label: "스카이" },
+    { id: "lavender", label: t("라벤더") },
+    { id: "sage", label: t("세이지") },
+    { id: "butter", label: t("버터") },
+    { id: "rose", label: t("로즈") },
+    { id: "sky", label: t("스카이") },
   ];
   /** 단추가 이보다 많으면 미리보기의 아이콘을 줄여 한 줄에 놓는다. */
   const ROOMY_LIMIT = 3;
@@ -76,8 +77,8 @@
 
 <!-- 시안의 작업표시줄 설정이다. 고른 방식과 아이콘 연동이 작업표시줄에서 어떻게 보이는지 미리보기로 보여 준다. -->
 <div class="block first" use:enter={{ index: 0 }}>
-  <strong class="block-title" id="taskbar-mode-title">메모 창 표시 방식</strong>
-  <span class="muted">바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요. 시작 메뉴에서 "새 메모"를 검색하면 새 메모를 바로 열 수 있어요. 메모마다 개별 표시이면 메모 단추를 작업표시줄에 고정했을 때 그 메모가 다시 열려요.</span>
+  <strong class="block-title" id="taskbar-mode-title">{t("메모 창 표시 방식")}</strong>
+  <span class="muted">{t("바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요. 시작 메뉴에서 \"새 메모\"를 검색하면 새 메모를 바로 열 수 있어요. 메모마다 개별 표시이면 메모 단추를 작업표시줄에 고정했을 때 그 메모가 다시 열려요.")}</span>
   <div class="modes" role="radiogroup" aria-labelledby="taskbar-mode-title">
     {#each MODES as item (item.id)}
       {@const chosen = mode === item.id}
@@ -101,7 +102,7 @@
 </div>
 
 <!-- 스크롤해도 위에 붙어 있어 아래의 스위치와 색을 바꾸는 동안에도 보인다. -->
-<div class="preview" role="img" aria-label={`작업표시줄 미리보기. ${caption}`} use:enter={{ index: 1 }}>
+<div class="preview" role="img" aria-label={t("작업표시줄 미리보기. {0}", caption)} use:enter={{ index: 1 }}>
   <div class="shelf">
     <svg class="system logo" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z" />
@@ -122,7 +123,7 @@
       </span>
     {/each}
   </div>
-  <strong class="preview-title">작업표시줄 미리보기</strong>
+  <strong class="preview-title">{t("작업표시줄 미리보기")}</strong>
   <span class="preview-caption">
     {#key caption}
       <span in:fadeIn={{ duration: 220 }}>{caption}</span>
@@ -132,57 +133,57 @@
 
 <div class="row" use:enter={{ index: 2 }}>
   <div class="label">
-    <strong>앱 테마와 아이콘 연동</strong>
-    <span>앱 테마에 맞춰 메인 아이콘 색상을 변경해요.</span>
+    <strong>{t("앱 테마와 아이콘 연동")}</strong>
+    <span>{t("앱 테마에 맞춰 메인 아이콘 색상을 변경해요.")}</span>
   </div>
   <Toggle
     checked={policy?.themeIcon ?? true}
     disabled={policy === null}
-    label="앱 테마와 아이콘 연동"
+    label={t("앱 테마와 아이콘 연동")}
     onchange={(next) => policy && onchange({ ...policy, themeIcon: next })}
   />
 </div>
 <div class="row" use:enter={{ index: 3 }}>
   <div class="label">
-    <strong>메모 색상과 아이콘 연동</strong>
-    <span>각 메모의 색상에 맞춰 메모 창 아이콘을 변경해요.</span>
+    <strong>{t("메모 색상과 아이콘 연동")}</strong>
+    <span>{t("각 메모의 색상에 맞춰 메모 창 아이콘을 변경해요.")}</span>
   </div>
   <Toggle
     checked={policy?.noteIcon ?? true}
     disabled={policy === null}
-    label="메모 색상과 아이콘 연동"
+    label={t("메모 색상과 아이콘 연동")}
     onchange={(next) => policy && onchange({ ...policy, noteIcon: next })}
   />
 </div>
 <div class="row" use:enter={{ index: 4 }}>
   <div class="label">
-    <strong>캘린더 위젯 표시</strong>
-    <span>띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 위젯만 바로 열려요. 시작 메뉴에서 "캘린더"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
+    <strong>{t("캘린더 위젯 표시")}</strong>
+    <span>{t("띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 위젯만 바로 열려요. 시작 메뉴에서 \"캘린더\"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.")}</span>
   </div>
   <Toggle
     checked={policy?.calendar ?? true}
     disabled={policy === null}
-    label="캘린더 위젯 표시"
+    label={t("캘린더 위젯 표시")}
     onchange={(next) => policy && onchange({ ...policy, calendar: next })}
   />
 </div>
 <div class="row" use:enter={{ index: 5 }}>
   <div class="label">
-    <strong>세네카 계산기 표시</strong>
-    <span>띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 계산기만 바로 열려요. 시작 메뉴에서 "세네카"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.</span>
+    <strong>{t("세네카 계산기 표시")}</strong>
+    <span>{t("띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 단추를 작업표시줄에 고정하면 계산기만 바로 열려요. 시작 메뉴에서 \"세네카\"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.")}</span>
   </div>
   <Toggle
     checked={policy?.seneca ?? true}
     disabled={policy === null}
-    label="세네카 계산기 표시"
+    label={t("세네카 계산기 표시")}
     onchange={(next) => policy && onchange({ ...policy, seneca: next })}
   />
 </div>
 
 <div class="block" use:enter={{ index: 6 }}>
-  <strong class="block-title">테마 색상 연동 테스트</strong>
-  <span class="muted">색을 누르면 그 테마에서 아이콘이 어떻게 보이는지 미리보기에 나와요. 앱의 테마는 바뀌지 않아요.</span>
-  <div class="swatches" role="group" aria-label="미리 볼 테마 색">
+  <strong class="block-title">{t("테마 색상 연동 테스트")}</strong>
+  <span class="muted">{t("색을 누르면 그 테마에서 아이콘이 어떻게 보이는지 미리보기에 나와요. 앱의 테마는 바뀌지 않아요.")}</span>
+  <div class="swatches" role="group" aria-label={t("미리 볼 테마 색")}>
     {#each TEST_COLORS as item (item.id)}
       <button
         type="button"

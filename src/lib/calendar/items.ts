@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { DateString } from "../editor/dday";
 import { dayLabel } from "../ui/calendar";
 import type { CalendarItem } from "../ipc/calendar";
@@ -53,7 +54,7 @@ export function withTaskDone(items: CalendarItem[], noteId: string, blockId: str
 /** 날짜 칸의 접근성 레이블이다. 메인 캘린더와 미니 달력이 함께 쓴다. 예: 12월 18일 (금), 오늘, Todo 2개 */
 export function dayAriaLabel(date: DateString, today: DateString, items: CalendarItem[]): string {
   const summary = daySummary(items);
-  return [dayLabel(date), date === today ? "오늘" : null, summary === "" ? null : summary]
+  return [dayLabel(date), date === today ? t("오늘") : null, summary === "" ? null : summary]
     .filter((part) => part !== null)
     .join(", ");
 }
@@ -62,7 +63,7 @@ export function dayAriaLabel(date: DateString, today: DateString, items: Calenda
 export function daySummary(items: CalendarItem[]): string {
   const tasks = items.filter((item) => item.kind === "task").length;
   const events = items.length - tasks;
-  return [tasks > 0 ? `Todo ${tasks}개` : null, events > 0 ? `일정 ${events}개` : null]
+  return [tasks > 0 ? t("Todo {0}개", tasks) : null, events > 0 ? t("일정 {0}개", events) : null]
     .filter((part) => part !== null)
     .join(", ");
 }
@@ -78,5 +79,5 @@ export function dayItemsOf(byDate: Map<DateString, CalendarItem[]>, date: DateSt
 
 /** 항목의 이름이다. 비어 있으면 종류에 맞는 말을 쓴다. */
 export function itemName(item: Pick<CalendarItem, "title" | "kind">): string {
-  return item.title.trim() || (item.kind === "task" ? "내용 없는 Todo" : "제목 없음");
+  return item.title.trim() || (item.kind === "task" ? t("내용 없는 Todo") : t("제목 없음"));
 }

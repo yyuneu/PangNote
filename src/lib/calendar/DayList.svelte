@@ -2,6 +2,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Repeat from "@lucide/svelte/icons/repeat";
 
+  import { t } from "../i18n";
   import type { CalendarItem } from "../ipc/calendar";
   import { springPop } from "../motion/transitions";
   import { itemKey, itemName, timeRange } from "./items";
@@ -44,7 +45,7 @@
           class="check"
           role="checkbox"
           aria-checked={item.done}
-          aria-label={`${name} 완료`}
+          aria-label={t("{0} 완료", name)}
           onclick={(event) => toggle(item, event.currentTarget)}
         >
           <span class="box">
@@ -58,7 +59,7 @@
         <span class="entry-title">{name}</span>
         {#if time || item.repeats}
           <span class="entry-meta">
-            {#if item.repeats}<Repeat size={12} aria-label="반복" />{/if}
+            {#if item.repeats}<Repeat size={12} aria-label={t("반복")} />{/if}
             {#if time}<span>{time}</span>{/if}
           </span>
         {/if}

@@ -4,6 +4,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
 
+  import { t } from "../i18n";
   import { smoothHeight } from "../motion/smoothHeight";
   import { expand, fadeIn } from "../motion/transitions";
   import SelectMenu from "../ui/SelectMenu.svelte";
@@ -33,7 +34,7 @@
 
   const FORMAT_OPTIONS = [
     ...TRIM_FORMATS.map((format) => ({ value: format.id, label: formatLabel(format) })),
-    { value: CUSTOM_FORMAT, label: "직접 입력" },
+    { value: CUSTOM_FORMAT, label: t("직접 입력") },
   ];
 
   const input = $derived(coverInput(cover, spineMm));
@@ -46,18 +47,18 @@
   const formula = $derived.by(() => {
     if (!outcome.ok || spineMm === null) return "";
     const parts = [`(${formatInput(input.trimWidth ?? 0)} × 2)`, formatMm(spineMm)];
-    if (cover.flaps) parts.push(`날개(${formatInput(input.flapFront ?? 0)} × 2)`);
-    if (cover.bleedIncluded) parts.push(`도련(${formatInput(input.bleedLeft ?? 0)} × 2)`);
+    if (cover.flaps) parts.push(t("날개({0} × 2)", formatInput(input.flapFront ?? 0)));
+    if (cover.bleedIncluded) parts.push(t("도련({0} × 2)", formatInput(input.bleedLeft ?? 0)));
     // 항의 안에서는 줄을 바꾸지 않는다. 좁은 창에서는 더하기 기호 앞에서만 줄이 바뀐다.
     return parts.map((part) => part.replaceAll(" ", " ")).join(" + ");
   });
   /** 크기를 구하지 못한 까닭이다. 책등이 없으면 위쪽의 입력부터 채워야 한다. */
   const problem = $derived.by(() => {
     if (outcome.ok) return null;
-    if (failed.has("trimWidth") || failed.has("trimHeight")) return "판형의 가로와 세로를 0보다 큰 숫자로 입력해 주세요.";
-    if (failed.has("bleedLeft")) return "도련을 0 이상의 숫자로 입력해 주세요.";
-    if (failed.has("flapFront")) return "날개의 폭을 0 이상의 숫자로 입력해 주세요.";
-    return "책등 두께가 구해지면 작업 크기가 나와요.";
+    if (failed.has("trimWidth") || failed.has("trimHeight")) return t("판형의 가로와 세로를 0보다 큰 숫자로 입력해 주세요.");
+    if (failed.has("bleedLeft")) return t("도련을 0 이상의 숫자로 입력해 주세요.");
+    if (failed.has("flapFront")) return t("날개의 폭을 0 이상의 숫자로 입력해 주세요.");
+    return t("책등 두께가 구해지면 작업 크기가 나와요.");
   });
 
   /** 크기를 복사한 뒤 잠깐 체크 표시를 보인다. */
@@ -102,7 +103,7 @@
     onclick={() => onchange({ ...cover, open: !cover.open })}
   >
     <BookOpen size={17} />
-    <span id="{uid}-title">표지 작업 크기 (펼침면)</span>
+    <span id="{uid}-title">{t("표지 작업 크기 (펼침면)")}</span>
     {#if !cover.open && sizeText}
       <span class="summary" in:fadeIn>{sizeText}</span>
     {/if}
@@ -113,14 +114,14 @@
     <div class="body" id="{uid}-body" transition:expand={{ duration: 280 }}>
       <div class="fields">
         <div class="cell format">
-          <span class="sn-label" id="{uid}-format">판형</span>
+          <span class="sn-label" id="{uid}-format">{t("판형")}</span>
           <SelectMenu options={FORMAT_OPTIONS} value={cover.format} labelledby="{uid}-format" onchange={chooseFormat} />
         </div>
         <div class="cell">
-          <span class="sn-label">도련</span>
+          <span class="sn-label">{t("도련")}</span>
           <NumberField
             value={cover.bleed}
-            label="도련"
+            label={t("도련")}
             unit="mm"
             step={1}
             invalid={failed.has("bleedLeft")}
@@ -128,10 +129,10 @@
           />
         </div>
         <div class="cell flaps">
-          <span class="sn-label">날개</span>
+          <span class="sn-label">{t("날개")}</span>
           <span class="flap-toggle">
-            <Toggle checked={cover.flaps} label="날개 사용" onchange={(next) => onchange({ ...cover, flaps: next })} />
-            <span class="sn-hint">{cover.flaps ? "사용" : "없음"}</span>
+            <Toggle checked={cover.flaps} label={t("날개 사용")} onchange={(next) => onchange({ ...cover, flaps: next })} />
+            <span class="sn-hint">{cover.flaps ? t("사용") : t("없음")}</span>
           </span>
         </div>
       </div>
@@ -140,20 +141,20 @@
         <div class="extra" transition:expand={{ duration: 220 }}>
           {#if cover.format === CUSTOM_FORMAT}
             <div class="cell">
-              <span class="sn-label">가로</span>
+              <span class="sn-label">{t("가로")}</span>
               <NumberField
                 value={cover.width}
-                label="판형의 가로"
+                label={t("판형의 가로")}
                 unit="mm"
                 invalid={failed.has("trimWidth")}
                 oninput={(text) => onchange({ ...cover, width: text })}
               />
             </div>
             <div class="cell">
-              <span class="sn-label">세로</span>
+              <span class="sn-label">{t("세로")}</span>
               <NumberField
                 value={cover.height}
-                label="판형의 세로"
+                label={t("판형의 세로")}
                 unit="mm"
                 invalid={failed.has("trimHeight")}
                 oninput={(text) => onchange({ ...cover, height: text })}
@@ -162,10 +163,10 @@
           {/if}
           {#if cover.flaps}
             <div class="cell">
-              <span class="sn-label">날개 폭</span>
+              <span class="sn-label">{t("날개 폭")}</span>
               <NumberField
                 value={cover.flap}
-                label="날개 폭"
+                label={t("날개 폭")}
                 unit="mm"
                 step={5}
                 invalid={failed.has("flapFront")}
@@ -178,22 +179,22 @@
 
       <div class="result">
         <!-- 펼친 표지의 그림이다. 폭은 실제 비율이 아니라 자리의 순서만 보여 준다. -->
-        <div class="diagram" class:flapped={cover.flaps} role="img" aria-label="뒷표지, 책등, 앞표지의 순서로 놓인 펼침면">
-          {#if cover.flaps}<span class="part flap">날개</span>{/if}
+        <div class="diagram" class:flapped={cover.flaps} role="img" aria-label={t("뒷표지, 책등, 앞표지의 순서로 놓인 펼침면")}>
+          {#if cover.flaps}<span class="part flap">{t("날개")}</span>{/if}
           <span class="part">
-            뒷표지
+            {t("뒷표지")}
             <small>{formatInput(input.trimWidth ?? 0)} mm</small>
           </span>
           <span class="part spine">
-            책등
+            {t("책등")}
             <strong>{spineMm === null ? "–" : formatMm(spineMm)}</strong>
             <small>mm</small>
           </span>
           <span class="part">
-            앞표지
+            {t("앞표지")}
             <small>{formatInput(input.trimWidth ?? 0)} mm</small>
           </span>
-          {#if cover.flaps}<span class="part flap">날개</span>{/if}
+          {#if cover.flaps}<span class="part flap">{t("날개")}</span>{/if}
         </div>
         <!--
           시안의 오른쪽 카드다. 도련을 넣을지는 이름 옆의 작은 알약으로 바꾸고, 크기는 눌러서 복사한다. 버튼을 따로 늘어놓지 않는다.
@@ -201,19 +202,19 @@
         -->
         <div class="final">
           <div class="final-head">
-            <span class="sn-label">최종 작업 크기</span>
+            <span class="sn-label">{t("최종 작업 크기")}</span>
             <button
               type="button"
               class="bleed"
               aria-pressed={cover.bleedIncluded}
-              aria-label="작업 크기에 도련 포함"
-              title={cover.bleedIncluded ? "도련을 뺀 크기로 바꿔요" : "도련을 더한 크기로 바꿔요"}
+              aria-label={t("작업 크기에 도련 포함")}
+              title={cover.bleedIncluded ? t("도련을 뺀 크기로 바꿔요") : t("도련을 더한 크기로 바꿔요")}
               onclick={() => onchange({ ...cover, bleedIncluded: !cover.bleedIncluded })}
             >
               <span class="bleed-dot" aria-hidden="true"></span>
               <span class="bleed-text" aria-hidden="true">
                 {#key cover.bleedIncluded}
-                  <span in:fadeIn={{ duration: 200 }}>{cover.bleedIncluded ? "도련 포함" : "도련 제외"}</span>
+                  <span in:fadeIn={{ duration: 200 }}>{cover.bleedIncluded ? t("도련 포함") : t("도련 제외")}</span>
                 {/key}
               </span>
             </button>
@@ -225,8 +226,8 @@
                   type="button"
                   class="size"
                   class:copied
-                  aria-label={`최종 작업 크기 ${sizeText} 복사`}
-                  title="눌러서 복사"
+                  aria-label={t("최종 작업 크기 {0} 복사", sizeText)}
+                  title={t("눌러서 복사")}
                   onclick={() => void copySize()}
                 >
                   <span class="size-text">{sizeText}</span>

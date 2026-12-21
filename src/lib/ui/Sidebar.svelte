@@ -13,6 +13,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { tick } from "svelte";
 
+  import { t } from "../i18n";
   import { MAX_FOLDER_NAME_CHARS, type Folder, type NoteColor, type NoteCounts } from "../ipc/notes";
   import { dragReorder } from "../motion/dragReorder";
   import { SlidingIndicator } from "../motion/slidingIndicator";
@@ -57,11 +58,11 @@
 
   /** 시안의 사이드바 항목이다. 시안에서 개수가 붙는 항목만 개수를 표시한다. 캘린더는 메모 목록이 아닌 화면이다. */
   const VIEWS = [
-    { id: "all", label: "모든 메모", icon: NotepadText, count: true },
-    { id: "tasks", label: "할 일", icon: CircleCheck, count: true },
-    { id: "scheduled", label: "예정된 항목", icon: Calendar, count: true },
-    { id: "calendar", label: "캘린더", icon: CalendarDays, count: false },
-    { id: "favorites", label: "즐겨찾기", icon: Star, count: false },
+    { id: "all", label: t("모든 메모"), icon: NotepadText, count: true },
+    { id: "tasks", label: t("할 일"), icon: CircleCheck, count: true },
+    { id: "scheduled", label: t("예정된 항목"), icon: Calendar, count: true },
+    { id: "calendar", label: t("캘린더"), icon: CalendarDays, count: false },
+    { id: "favorites", label: t("즐겨찾기"), icon: Star, count: false },
   ] as const;
 
   /** 폴더 메뉴의 대략적인 높이다. 아래 공간이 이보다 좁으면 위로 연다. */
@@ -190,13 +191,13 @@
 <aside class="sidebar" bind:this={sidebar}>
   <button type="button" class="pn-button-primary new" data-help="new-note" disabled={busy} onclick={onnew}>
     <Plus size={18} />
-    새 메모
+    {t("새 메모")}
   </button>
 
   <!-- 폴더는 끌어서 순서를 바꾼다. 이름을 고치거나 새 폴더를 만드는 중에는 끌지 않는다. -->
   <nav
     class="views"
-    aria-label="메모 보기"
+    aria-label={t("메모 보기")}
     onscroll={() => (menuOpen = false)}
     bind:this={group}
     use:dragReorder={{
@@ -237,8 +238,8 @@
     </div>
 
     <div class="section" data-help="folders">
-      <span>폴더</span>
-      <button type="button" class="pn-icon-button small" aria-label="폴더 추가" title="폴더 추가" onclick={startAdding}>
+      <span>{t("폴더|묶음")}</span>
+      <button type="button" class="pn-icon-button small" aria-label={t("폴더 추가")} title={t("폴더 추가")} onclick={startAdding}>
         <Plus size={16} />
       </button>
     </div>
@@ -255,7 +256,7 @@
         {#if renamingId === folder.id}
           <input
             class="folder-input"
-            aria-label="폴더 이름"
+            aria-label={t("폴더 이름")}
             maxlength={MAX_FOLDER_NAME_CHARS}
             bind:value={draft}
             use:focusInput
@@ -280,7 +281,7 @@
             type="button"
             class="pn-icon-button tiny folder-more"
             class:open={menuOpen && menuFolder?.id === folder.id}
-            aria-label={`${folder.name} 폴더 메뉴`}
+            aria-label={t("{0} 폴더 메뉴", folder.name)}
             aria-haspopup="menu"
             data-no-drag
             onclick={(event) => openMenu(folder, event.currentTarget)}
@@ -295,8 +296,8 @@
       <div class="folder-row" in:popIn={{ y: -4, scale: 0.96 }}>
         <input
           class="folder-input"
-          placeholder="새 폴더 이름"
-          aria-label="새 폴더 이름"
+          placeholder={t("새 폴더 이름")}
+          aria-label={t("새 폴더 이름")}
           maxlength={MAX_FOLDER_NAME_CHARS}
           bind:value={draft}
           use:focusInput
@@ -305,7 +306,7 @@
         />
       </div>
     {:else if folders.length === 0}
-      <p class="hint">+를 눌러 폴더를 만들어요</p>
+      <p class="hint">{t("+를 눌러 폴더를 만들어요")}</p>
     {/if}
   </nav>
 
@@ -316,18 +317,18 @@
         bind:open={menuOpen}
         placement={menuAbove ? "above" : "below"}
         align="start"
-        label={`${target.name} 폴더 메뉴`}
+        label={t("{0} 폴더 메뉴", target.name)}
       >
-        <div class="menu-label">폴더 색상</div>
+        <div class="menu-label">{t("폴더 색상")}</div>
         <ColorSwatches value={target.color} customizable={false} onselect={(color) => void oncolorfolder(target.id, color)} />
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" onclick={() => startRename(target)}>
           <Pencil size={16} />
-          이름 바꾸기
+          {t("이름 바꾸기")}
         </button>
         <button type="button" class="menu-item danger" role="menuitem" onclick={() => ondeletefolder(target)}>
           <Trash2 size={16} />
-          폴더 지우기
+          {t("폴더 지우기")}
         </button>
       </PopoverMenu>
     </div>
@@ -337,13 +338,13 @@
     <button type="button" class="item settings" data-help="settings" onclick={onsettings}>
       <span class="content">
         <Settings size={18} />
-        <span class="label">설정</span>
+        <span class="label">{t("설정")}</span>
       </span>
     </button>
-    <button type="button" class="pn-icon-button" data-help="seneca" aria-label="세네카 계산기" title="세네카 계산기 (책등 두께)" onclick={onseneca}>
+    <button type="button" class="pn-icon-button" data-help="seneca" aria-label={t("세네카 계산기")} title={t("세네카 계산기 (책등 두께)")} onclick={onseneca}>
       <Calculator size={18} />
     </button>
-    <button type="button" class="pn-icon-button" data-help="help" aria-label="사용법" title="사용법 (F1)" onclick={onhelp}>
+    <button type="button" class="pn-icon-button" data-help="help" aria-label={t("사용법")} title={t("사용법 (F1)")} onclick={onhelp}>
       <CircleQuestionMark size={18} />
     </button>
   </div>

@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 /** 읽기 전용으로 보여 줄 문단 하나다. 편집기를 띄우지 않고 저장된 문서에서 바로 만든다. */
 export interface PreviewBlock {
   kind: "paragraph" | "heading";
@@ -26,7 +28,7 @@ function textOf(node: DocNode): string {
   if (node.type === "fileLink") return `[${String(node.attrs?.name || node.attrs?.path || "")}]`;
   if (node.type === "copyChip") return String(node.attrs?.text ?? "");
   // 버전 기록의 미리보기는 글자만 보인다. 이미지는 자리만 표시한다.
-  if (node.type === "image") return "[이미지]";
+  if (node.type === "image") return t("[이미지]");
   return (node.content ?? []).map(textOf).join("");
 }
 

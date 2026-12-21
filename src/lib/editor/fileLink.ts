@@ -1,5 +1,6 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import { t } from "../i18n";
 import { springPop } from "../motion/transitions";
 import { chipLeave } from "./chipLeave";
 import { checkLinkPath, type LinkKind } from "./linkPath";
@@ -176,7 +177,7 @@ export const FileLink = Node.create<FileLinkOptions, { inserted: Set<string> }>(
         label.textContent = text;
         // 실제 경로는 마우스를 올리면 볼 수 있다.
         dom.title = current.path;
-        dom.setAttribute("aria-label", `${text} 열기, 경로 ${current.path}`);
+        dom.setAttribute("aria-label", t("{0} 열기, 경로 {1}", text, current.path));
       };
       render();
 
