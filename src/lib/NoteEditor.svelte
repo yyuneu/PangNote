@@ -61,7 +61,7 @@
     type DroppedPath,
     type Note,
   } from "./ipc/notes";
-  import { prefersReducedMotion } from "./motion/prefersReducedMotion";
+  import { glideTo } from "./motion/glideScroll";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
   import WaterDrop from "./ui/WaterDrop.svelte";
@@ -449,7 +449,7 @@
         editorElement.scrollTop += target.getBoundingClientRect().top - body.top - body.height * 0.4;
       });
     } else {
-      editorElement.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      glideTo(editorElement, { top });
     }
   }
 
