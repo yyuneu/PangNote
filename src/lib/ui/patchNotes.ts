@@ -74,3 +74,18 @@ export function parsePatchNotes(text: string): NoteBlock[] {
   flush();
   return blocks;
 }
+
+/** 설치 파일로 받은 사람에게만 맞는 절의 제목이다. 릴리스의 패치노트마다 같은 제목으로 넣는다. */
+const INSTALLER_GUIDE = "업데이트 안내";
+
+/** 설치 파일의 안내 절을 뺀다. 스토어판은 스토어에서 업데이트하므로 맞지 않는다. 절을 나누던 바로 앞의 구분선도 뺀다. */
+export function withoutInstallerGuide(blocks: NoteBlock[]): NoteBlock[] {
+  const isSection = (block: NoteBlock): boolean => block.kind === "heading" && block.level <= 2;
+  const start = blocks.findIndex(
+    (block) => isSection(block) && "spans" in block && block.spans.map((span) => span.text).join("").trim() === INSTALLER_GUIDE,
+  );
+  if (start === -1) return blocks;
+  const next = blocks.findIndex((block, index) => index > start && isSection(block));
+  const from = blocks[start - 1]?.kind === "rule" ? start - 1 : start;
+  return [...blocks.slice(0, from), ...(next === -1 ? [] : blocks.slice(next))];
+}

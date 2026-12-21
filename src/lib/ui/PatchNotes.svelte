@@ -3,10 +3,10 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
-  import { describeError } from "../ipc/notes";
+  import { appInfo, describeError } from "../ipc/notes";
   import { getReleaseImage, getReleaseNotes, openReleasePage } from "../ipc/update";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
-  import { parsePatchNotes, type NoteBlock } from "./patchNotes";
+  import { parsePatchNotes, withoutInstallerGuide, type NoteBlock } from "./patchNotes";
 
   let {
     version = null,
@@ -20,6 +20,12 @@
   let blocks = $state.raw<NoteBlock[] | null>(null);
   let shown = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** 스토어판인지다. 설치 파일의 안내와 받는 곳을 보이지 않는다. 알기 전에는 `null`이다. */
+  let store = $state<boolean | null>(null);
+  const origin = appInfo().then(
+    (info) => (store = info.store),
+    () => (store = false),
+  );
   /** 받아 온 이미지다. 주소마다 화면에 그릴 주소를 둔다. 받는 중이면 없고, 받지 못했으면 `null`이다. */
   let pictures = $state<Record<string, string | null>>({});
   /** 지금 불러오는 차례다. 다시 불러오면 앞의 차례가 받은 이미지는 버린다. */
@@ -58,7 +64,8 @@
       const notes = await getReleaseNotes(version);
       shown = notes.version;
       // 첫 줄의 큰 제목은 창의 제목과 같으므로 뺀다.
-      const parsed = parsePatchNotes(notes.text);
+      const read = parsePatchNotes(notes.text);
+      const parsed = (await origin) ? withoutInstallerGuide(read) : read;
       if (mine !== round) return;
       blocks = parsed[0]?.kind === "heading" && parsed[0].level === 1 ? parsed.slice(1) : parsed;
       loadPictures(blocks, mine);
@@ -156,9 +163,11 @@
       {#if error}
         <button type="button" class="pn-button" onclick={() => void load()}>다시 불러오기</button>
       {/if}
-      <button type="button" class="pn-button" onclick={() => void openReleasePage(shown ?? version).catch(() => {})}>
-        브라우저에서 보기
-      </button>
+      {#if store === false}
+        <button type="button" class="pn-button" onclick={() => void openReleasePage(shown ?? version).catch(() => {})}>
+          브라우저에서 보기
+        </button>
+      {/if}
       <button type="button" class="pn-button pn-button-primary" onclick={onclose}>닫기</button>
     </footer>
   </div>

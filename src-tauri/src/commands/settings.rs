@@ -23,6 +23,8 @@ pub struct AppInfo {
     backup_dir: String,
     /// 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다.
     autostart_managed: bool,
+    /// Microsoft Store에서 받은 앱인지다. 설치 파일에만 맞는 안내를 보이지 않는다.
+    store: bool,
 }
 
 #[tauri::command]
@@ -31,6 +33,7 @@ pub fn app_info(app: AppHandle, storage: State<'_, Storage>) -> AppInfo {
         version: app.package_info().version.to_string(),
         backup_dir: storage.backup_dir().display().to_string(),
         autostart_managed: autostart::target().1,
+        store: crate::update::from_store(),
     }
 }
 

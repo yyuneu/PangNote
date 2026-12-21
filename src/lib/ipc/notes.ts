@@ -140,6 +140,8 @@ export interface AppInfo {
   backupDir: string;
   /** 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다. */
   autostartManaged: boolean;
+  /** Microsoft Store에서 받은 앱인지다. */
+  store: boolean;
 }
 
 /** 메모 목록의 종류다. */
