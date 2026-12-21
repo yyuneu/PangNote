@@ -1,6 +1,7 @@
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
-import type { Fragment } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import UniqueID from "@tiptap/extension-unique-id";
 import StarterKit from "@tiptap/starter-kit";
@@ -336,6 +337,24 @@ export interface NoteEditorConfig {
   scrollInset?: () => ScrollInset;
 }
 
+/** 고른 내용을 줄마다 줄바꿈 하나로 나눈 글로 만든다. 기본 동작은 문단과 목록을 감싼 블록마다 빈 줄을 더 넣는다. */
+export function plainText(slice: Slice): string {
+  const leaf = (node: ProseMirrorNode): string => {
+    // 칩과 링크처럼 글자가 아닌 노드는 각 확장의 `renderText`가 준 글로 적는다.
+    const toText = node.type.spec.toText as ((props: { node: ProseMirrorNode }) => string) | undefined;
+    return toText?.({ node }) ?? "";
+  };
+  return slice.content.textBetween(0, slice.content.size, "\n", leaf);
+}
+
+/** 글을 줄마다 문단 하나로 만든다. 기본 동작은 빈 줄을 버린다. */
+function parsePlainText(text: string, $context: ResolvedPos, _plain: boolean, view: EditorView): Slice {
+  const { schema } = view.state;
+  const marks = $context.marks();
+  const lines = text.split(/\r\n?|\n/).map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line, marks) : null));
+  return new Slice(Fragment.from(lines), 1, 1);
+}
+
 export function createNoteEditor(config: NoteEditorConfig): Editor {
   return new Editor({
     element: config.element,
@@ -348,6 +367,8 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
     // 사용자가 적용한 밑줄 서식(<u>)과는 관계없다.
     editorProps: {
       attributes: { spellcheck: "false", autocorrect: "off", autocapitalize: "off" },
+      clipboardTextSerializer: plainText,
+      clipboardTextParser: parsePlainText,
     },
     extensions: [
       StarterKit.configure({
