@@ -1,8 +1,9 @@
 //! 독립 메모 창을 만들고 그 상태를 다루는 명령이다.
 
 use tauri::window::Color;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
 
+use crate::i18n;
 use crate::storage::{NoteWindowState, Storage, StorageError};
 use crate::taskbar::{self, TaskbarPolicy};
 
@@ -149,7 +150,7 @@ pub fn open_note_window_for(
         return window.set_focus();
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
-    let url = WebviewUrl::App(format!("index.html?note={note_id}").into());
+    let url = i18n::page(&format!("note={note_id}"));
     let window = super::build_webview_window(app, &label, || {
         WebviewWindowBuilder::new(app, &label, url.clone())
             .title("pangnote")

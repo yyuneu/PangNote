@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface NoteLabel {
   /** 목록에 보일 이름이다. 제목이 없으면 본문 첫 줄, 본문도 비었으면 "제목 없음"이다. */
   name: string;
@@ -12,10 +14,12 @@ export interface NoteLabel {
  * 예전에 저장한 미리보기에는 줄바꿈이 없으므로 앞부분 전체를 이름으로 쓴다. 메모를 다시 저장하면 나뉜다.
  */
 export function noteLabel(note: { title: string; preview: string }): NoteLabel {
+  // 저장소는 이미지를 "[이미지]"로 적어 둔다. 화면의 언어로 보인다.
+  const preview = note.preview.replaceAll("[이미지]", t("[이미지]"));
   const title = note.title.trim();
-  if (title !== "") return { name: title, rest: note.preview, empty: false };
-  const cut = note.preview.indexOf("\n");
-  const first = (cut === -1 ? note.preview : note.preview.slice(0, cut)).trim();
-  if (first === "") return { name: "제목 없음", rest: "", empty: true };
-  return { name: first, rest: cut === -1 ? "" : note.preview.slice(cut + 1), empty: false };
+  if (title !== "") return { name: title, rest: preview, empty: false };
+  const cut = preview.indexOf("\n");
+  const first = (cut === -1 ? preview : preview.slice(0, cut)).trim();
+  if (first === "") return { name: t("제목 없음"), rest: "", empty: true };
+  return { name: first, rest: cut === -1 ? "" : preview.slice(cut + 1), empty: false };
 }

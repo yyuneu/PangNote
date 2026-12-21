@@ -8,6 +8,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
+  import { t } from "../i18n";
   import { MAX_NAME_CHARS, type HistoryEntry } from "../ipc/seneca";
   import { fold } from "./catalog";
   import { expand, listFlip, springPop } from "../motion/transitions";
@@ -37,8 +38,8 @@
   } = $props();
 
   const FILTERS = [
-    { value: "all", label: "전체" },
-    { value: "favorites", label: "즐겨찾기" },
+    { value: "all", label: t("전체") },
+    { value: "favorites", label: t("즐겨찾기") },
   ] as const;
 
   let filter = $state<"all" | "favorites">("all");
@@ -93,14 +94,14 @@
   }
 </script>
 
-<Sheet title="계산 기록" {onclose}>
+<Sheet title={t("계산 기록")} {onclose}>
   <div class="tools">
     <label class="sn-field search">
       <Search size={16} />
       <input
         type="text"
-        placeholder="기록 이름 검색"
-        aria-label="기록 이름 검색"
+        placeholder={t("기록 이름 검색")}
+        aria-label={t("기록 이름 검색")}
         autocomplete="off"
         spellcheck="false"
         maxlength="40"
@@ -108,15 +109,15 @@
         bind:value={query}
       />
     </label>
-    <Segmented options={FILTERS} value={filter} label="보기" size="sm" onchange={(next) => (filter = next)} />
+    <Segmented options={FILTERS} value={filter} label={t("보기")} size="sm" onchange={(next) => (filter = next)} />
   </div>
 
   {#if shown.length === 0}
     <p class="sn-empty">
       {#if history.length === 0}
-        저장한 계산이 없어요. 더보기 메뉴의 "계산 기록 저장"으로 지금 계산을 남길 수 있어요.
+        {t("저장한 계산이 없어요. 더보기 메뉴의 \"계산 기록 저장\"으로 지금 계산을 남길 수 있어요.")}
       {:else}
-        조건에 맞는 기록이 없어요.
+        {t("조건에 맞는 기록이 없어요.")}
       {/if}
     </p>
   {:else}
@@ -128,7 +129,7 @@
               <span class="sn-field rename">
                 <input
                   type="text"
-                  aria-label="기록 이름"
+                  aria-label={t("기록 이름")}
                   maxlength={MAX_NAME_CHARS}
                   bind:value={draft}
                   use:focusInput
@@ -145,7 +146,7 @@
                 />
               </span>
             {:else}
-              <button type="button" class="sn-row-main" title="이 기록의 입력을 계산기로 불러와요" onclick={() => onload(entry)}>
+              <button type="button" class="sn-row-main" title={t("이 기록의 입력을 계산기로 불러와요")} onclick={() => onload(entry)}>
                 <span class="sn-row-title">{entry.title}</span>
                 <span class="sn-row-sub">{formatMm(entry.spineMm)} mm · {when(entry)}</span>
               </button>
@@ -153,9 +154,9 @@
             <button
               type="button"
               class="pn-icon-button star"
-              aria-label="즐겨찾기"
+              aria-label={t("즐겨찾기")}
               aria-pressed={entry.favorite}
-              title={entry.favorite ? "즐겨찾기에서 빼기" : "즐겨찾기에 넣기"}
+              title={entry.favorite ? t("즐겨찾기에서 빼기") : t("즐겨찾기에 넣기")}
               onclick={(event) => toggleFavorite(entry, event.currentTarget)}
             >
               <Star size={16} fill={entry.favorite ? "currentColor" : "none"} />
@@ -163,7 +164,7 @@
             <button
               type="button"
               class="pn-icon-button"
-              aria-label={`${entry.title} 동작`}
+              aria-label={t("{0} 동작", entry.title)}
               aria-expanded={openId === entry.id}
               onclick={() => (openId = openId === entry.id ? null : entry.id)}
             >
@@ -172,11 +173,11 @@
           </div>
           {#if openId === entry.id}
             <div class="actions" transition:expand={{ duration: 220 }}>
-              <button type="button" class="sn-link" onclick={() => onload(entry)}><Undo2 size={14} /> 불러오기</button>
-              <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> 이름</button>
-              <button type="button" class="sn-link" onclick={() => oncopy(entry)}><Copy size={14} /> 복사</button>
-              <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> 메모에</button>
-              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> 지우기</button>
+              <button type="button" class="sn-link" onclick={() => onload(entry)}><Undo2 size={14} /> {t("불러오기")}</button>
+              <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> {t("이름")}</button>
+              <button type="button" class="sn-link" onclick={() => oncopy(entry)}><Copy size={14} /> {t("복사")}</button>
+              <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> {t("메모에")}</button>
+              <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> {t("지우기")}</button>
             </div>
           {/if}
         </li>
@@ -184,7 +185,7 @@
     </ul>
   {/if}
   <p class="sn-hint foot">
-    기록은 저장한 때의 용지 두께를 그대로 담아요. 불러와도 카탈로그의 새 값으로 바꾸지 않아요.
+    {t("기록은 저장한 때의 용지 두께를 그대로 담아요. 불러와도 카탈로그의 새 값으로 바꾸지 않아요.")}
   </p>
 </Sheet>
 

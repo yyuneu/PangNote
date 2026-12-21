@@ -13,6 +13,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { getContext, onMount, type Snippet } from "svelte";
 
+  import { t } from "../i18n";
   import { fadeSoft, riseIn } from "../motion/transitions";
   import { trapFocus } from "../ui/focusTrap";
 
@@ -85,7 +86,7 @@
   out:fadeSoft={{ duration: 140 }}
 >
   <header class="head">
-    <button type="button" class="pn-icon-button" aria-label="돌아가기" title="돌아가기 (Esc)" onclick={onclose}>
+    <button type="button" class="pn-icon-button" aria-label={t("돌아가기")} title={t("돌아가기 (Esc)")} onclick={onclose}>
       <ArrowLeft size={18} />
     </button>
     <h2>{title}</h2>

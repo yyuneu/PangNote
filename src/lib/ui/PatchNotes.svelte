@@ -3,6 +3,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { appInfo, describeError } from "../ipc/notes";
   import { getReleaseImage, getReleaseNotes, openReleasePage } from "../ipc/update";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
@@ -124,8 +125,8 @@
     out:popOut={{ scale: 0.96 }}
   >
     <header>
-      <h2 id="patch-notes-title">{shown ?? version ? `v${shown ?? version} 패치노트` : "패치노트"}</h2>
-      <button type="button" class="pn-icon-button" aria-label="닫기" onclick={onclose}><X size={16} /></button>
+      <h2 id="patch-notes-title">{shown ?? version ? t("v{0} 패치노트", shown ?? version) : t("패치노트")}</h2>
+      <button type="button" class="pn-icon-button" aria-label={t("닫기")} onclick={onclose}><X size={16} /></button>
     </header>
     <!-- 긴 패치노트를 키보드로 넘길 수 있게 포커스를 받는다. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -133,7 +134,7 @@
       {#if error}
         <p class="failed" role="alert">{error}</p>
       {:else if blocks === null}
-        <p class="waiting">패치노트를 불러오고 있어요</p>
+        <p class="waiting">{t("패치노트를 불러오고 있어요")}</p>
       {:else}
         {#each blocks as block, index (index)}
           {#if block.kind === "rule"}
@@ -161,14 +162,14 @@
     </div>
     <footer>
       {#if error}
-        <button type="button" class="pn-button" onclick={() => void load()}>다시 불러오기</button>
+        <button type="button" class="pn-button" onclick={() => void load()}>{t("다시 불러오기")}</button>
       {/if}
       {#if store === false}
         <button type="button" class="pn-button" onclick={() => void openReleasePage(shown ?? version).catch(() => {})}>
-          브라우저에서 보기
+          {t("브라우저에서 보기")}
         </button>
       {/if}
-      <button type="button" class="pn-button pn-button-primary" onclick={onclose}>닫기</button>
+      <button type="button" class="pn-button pn-button-primary" onclick={onclose}>{t("닫기")}</button>
     </footer>
   </div>
 </div>

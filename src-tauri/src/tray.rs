@@ -11,6 +11,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Manager};
 
 use crate::commands;
+use crate::i18n;
 
 const MENU_OPEN: &str = "open";
 const MENU_NEW_NOTE: &str = "new-note";
@@ -44,24 +45,42 @@ fn menu<M: Manager<tauri::Wry>>(app: &M, update: bool) -> tauri::Result<Menu<tau
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, MENU_OPEN, "pangnote 열기", true, None::<&str>)?,
-            &MenuItem::with_id(app, MENU_NEW_NOTE, "새 메모", true, None::<&str>)?,
-            &MenuItem::with_id(app, MENU_CALENDAR, "캘린더 위젯", true, None::<&str>)?,
-            &MenuItem::with_id(app, MENU_SENECA, "세네카 계산기", true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_OPEN, i18n::t("pangnote 열기"), true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_NEW_NOTE, i18n::t("새 메모"), true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                MENU_CALENDAR,
+                i18n::t("캘린더 위젯"),
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                MENU_SENECA,
+                i18n::t("세네카 계산기"),
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, MENU_QUIT, "종료", true, None::<&str>)?,
+            &MenuItem::with_id(app, MENU_QUIT, i18n::t("종료"), true, None::<&str>)?,
         ],
     )?;
     if update {
         menu.prepend_items(&[
-            &MenuItem::with_id(app, MENU_UPDATE, "새 버전으로 업데이트", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                MENU_UPDATE,
+                i18n::t("새 버전으로 업데이트"),
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
         ])?;
     }
     Ok(menu)
 }
 
-/// 새 버전이 있는지에 맞게 메뉴를 바꾼다.
+/// 새 버전이 있는지와 지금 언어에 맞게 메뉴를 바꾼다.
 pub fn set_update(app: &AppHandle, update: bool) -> tauri::Result<()> {
     match app.tray_by_id(TRAY_ID) {
         Some(tray) => tray.set_menu(Some(menu(app, update)?)),

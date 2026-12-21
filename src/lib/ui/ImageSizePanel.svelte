@@ -3,6 +3,7 @@
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import X from "@lucide/svelte/icons/x";
 
+  import { t } from "../i18n";
   import { popIn, popOut } from "../motion/transitions";
 
   interface Props {
@@ -33,9 +34,9 @@
 
   const clamp = (value: number): number => Math.round(Math.min(max, Math.max(Math.min(min, max), value)));
   const presets = $derived([
-    { label: "작게", width: clamp(body * 0.25) },
-    { label: "중간", width: clamp(body * 0.5) },
-    { label: "본문 폭", width: clamp(body) },
+    { label: t("작게"), width: clamp(body * 0.25) },
+    { label: t("중간"), width: clamp(body * 0.5) },
+    { label: t("본문 폭"), width: clamp(body) },
   ]);
 
   function commit(value: number): void {
@@ -63,7 +64,7 @@
 <div
   class="panel"
   role="dialog"
-  aria-label="이미지 크기"
+  aria-label={t("이미지 크기")}
   tabindex="-1"
   onkeydown={onKeydown}
   in:popIn={{ y: -6, scale: 0.96, origin: "top left" }}
@@ -71,13 +72,13 @@
 >
   <header>
     <SlidersHorizontal size={16} />
-    <strong>이미지 크기</strong>
-    <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}><X size={16} /></button>
+    <strong>{t("이미지 크기")}</strong>
+    <button type="button" class="pn-icon-button close" aria-label={t("닫기")} onclick={onclose}><X size={16} /></button>
   </header>
 
   <div class="fields">
     <label>
-      <span>너비</span>
+      <span>{t("너비")}</span>
       <span class="field">
         <input
           type="number"
@@ -90,9 +91,9 @@
         <em>px</em>
       </span>
     </label>
-    <span class="linked" title="비율은 그대로 유지돼요"><Link2 size={16} /></span>
+    <span class="linked" title={t("비율은 그대로 유지돼요")}><Link2 size={16} /></span>
     <label>
-      <span>높이</span>
+      <span>{t("높이")}</span>
       <span class="field">
         <input
           type="number"
@@ -108,7 +109,7 @@
   <input
     class="range"
     type="range"
-    aria-label="너비"
+    aria-label={t("너비")}
     min={Math.min(min, max)}
     max={max}
     step="1"
@@ -121,7 +122,7 @@
     onchange={(event) => commit(event.currentTarget.valueAsNumber)}
   />
 
-  <div class="presets" role="group" aria-label="크기 고르기">
+  <div class="presets" role="group" aria-label={t("크기 고르기")}>
     {#each presets as preset (preset.label)}
       <button type="button" aria-pressed={Math.abs(shown - preset.width) < 1} onclick={() => commit(preset.width)}>
         {preset.label}
@@ -130,8 +131,8 @@
   </div>
 
   <footer>
-    <span class="keep"><Link2 size={14} />원본 비율 유지</span>
-    <button type="button" class="reset" onclick={() => oncommit(null)}>원래 크기</button>
+    <span class="keep"><Link2 size={14} />{t("원본 비율 유지")}</span>
+    <button type="button" class="reset" onclick={() => oncommit(null)}>{t("원래 크기")}</button>
   </footer>
 </div>
 

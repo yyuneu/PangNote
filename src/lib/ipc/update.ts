@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
 
 /** 새 버전이 있음을 모든 창에 알리는 이벤트다. */
 export const UPDATE_AVAILABLE = "update-available";
@@ -101,5 +102,5 @@ export function openUpdate(): Promise<void> {
 
 /** 알림에 쓰는 새 버전의 이름이다. */
 export function updateLabel(update: Update): string {
-  return update.version === null ? "새 버전이 있어요" : `새 버전 ${update.version}`;
+  return update.version === null ? t("새 버전이 있어요") : t("새 버전 {0}", update.version);
 }

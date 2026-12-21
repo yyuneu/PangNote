@@ -6,6 +6,7 @@
  */
 import { emit, listen } from "@tauri-apps/api/event";
 
+import { t } from "../i18n";
 import { getSetting, setSetting } from "../ipc/notes";
 import { applyThemeIcons } from "./icons";
 import { EMPTY_THEME, parseTheme, themeCss, withSaved, type ThemeColors, type ThemeSettings } from "./theme";
@@ -83,7 +84,7 @@ export async function saveTheme(settings: ThemeSettings): Promise<void> {
   if (!loaded) {
     // 다시 읽어 둔다. 읽히면 다음 저장부터는 저장된 테마에서 만든 값이 온다.
     await loadTheme();
-    throw new Error("저장된 테마를 읽지 못했어요. 다시 시도해 주세요.");
+    throw new Error(t("저장된 테마를 읽지 못했어요. 다시 시도해 주세요."));
   }
   const notes = JSON.stringify(settings.notes);
   const app = settings.app ? JSON.stringify(settings.app) : "";

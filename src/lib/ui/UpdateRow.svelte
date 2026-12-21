@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { describeError } from "../ipc/notes";
   import {
     availableUpdate,
@@ -38,31 +39,31 @@
   const label = $derived(
     progress !== null
       ? installing
-        ? "설치하는 중"
-        : `받는 중 ${progress}%`
+        ? t("설치하는 중")
+        : t("받는 중 {0}%", progress)
       : checking
-        ? "확인하는 중"
+        ? t("확인하는 중")
         : failed
-          ? "다시 시도"
+          ? t("다시 시도")
           : update
-            ? "업데이트"
+            ? t("업데이트")
             : latest
-              ? "최신이에요"
-              : "확인하기",
+              ? t("최신이에요")
+              : t("확인하기"),
   );
   /** 단추의 모습이다. 진행률의 숫자가 바뀔 때는 글자를 다시 등장시키지 않는다. */
   const step = $derived(progress !== null && !installing ? "download" : label);
 
   const description = $derived(
     installing
-      ? "다 받았어요. 저장을 마치고 잠시 닫혔다가 다시 열려요."
+      ? t("다 받았어요. 저장을 마치고 잠시 닫혔다가 다시 열려요.")
       : progress !== null
-        ? "새 버전을 받고 있어요. 다 받으면 잠시 닫혔다가 다시 열려요."
+        ? t("새 버전을 받고 있어요. 다 받으면 잠시 닫혔다가 다시 열려요.")
         : update
-          ? `${update.version ? `${update.version} 버전이 나왔어요.` : "새 버전이 나왔어요."} 메모와 설정은 그대로 이어져요.`
+          ? t("{0} 메모와 설정은 그대로 이어져요.", update.version ? t("{0} 버전이 나왔어요.", update.version) : t("새 버전이 나왔어요."))
           : version
-            ? `지금 ${version} 버전을 쓰고 있어요.`
-            : "새 버전이 있는지 확인해요.",
+            ? t("지금 {0} 버전을 쓰고 있어요.", version)
+            : t("새 버전이 있는지 확인해요."),
   );
 
   async function press(): Promise<void> {
@@ -124,7 +125,7 @@
 </script>
 
 <div class="label" aria-live="polite">
-  <strong>업데이트</strong>
+  <strong>{t("업데이트")}</strong>
   {#if error}
     <span class="failed" role="alert" in:popIn={{ y: -4 }}>{error}</span>
   {:else}
@@ -135,13 +136,13 @@
 </div>
 
 {#if version && !busy}
-  <button type="button" class="pn-button" onclick={() => (notesOpen = true)}>패치노트</button>
+  <button type="button" class="pn-button" onclick={() => (notesOpen = true)}>{t("패치노트")}</button>
 {/if}
 {#if notesOpen}
   <PatchNotes version={version} onclose={() => (notesOpen = false)} />
 {/if}
 {#if failed && !busy}
-  <button type="button" class="pn-button" in:popIn onclick={() => void openPage()}>직접 받기</button>
+  <button type="button" class="pn-button" in:popIn onclick={() => void openPage()}>{t("직접 받기")}</button>
 {/if}
 <button
   type="button"

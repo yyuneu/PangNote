@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+const EN = resolve(root, "src/lib/i18n/en.ts");
+
 /** 창마다 처음 그리는 화면이다. 이 파일에서 불러오는 코드를 따라가며 그 창에 나올 글자를 모은다. */
 const WINDOWS = {
   main: "src/lib/windows/MainWindow.svelte",
@@ -36,7 +38,8 @@ export function uiGlyphs() {
   };
   /** @param {string} start @param {boolean} followLazy @param {Set<string>} glyphs @param {Set<string>} seen */
   const collect = (start, followLazy, glyphs, seen) => {
-    if (seen.has(start)) return;
+    // 영어 사전에는 모든 창의 문구가 들어 있어 창마다 나누어 모을 수 없다. 한국어 화면에는 쓰지 않으므로 뺀다.
+    if (seen.has(start) || start === EN) return;
     seen.add(start);
     const code = strip(readFileSync(start, "utf8"));
     for (const char of code) if (char.charCodeAt(0) > 0x7f && !/\s/.test(char)) glyphs.add(char);

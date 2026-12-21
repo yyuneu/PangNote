@@ -3,6 +3,8 @@ use std::fmt;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+use crate::i18n;
+
 /// 저장소 계층의 오류다. 프론트엔드에는 `code`와 `message`로 전달한다.
 #[derive(Debug)]
 pub enum StorageError {
@@ -32,17 +34,21 @@ impl StorageError {
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StorageError::NotFound => write!(f, "찾을 수 없어요. 이미 지웠을 수 있어요."),
-            StorageError::RevisionConflict { current } => {
-                write!(f, "다른 창에서 이 메모를 먼저 고쳤어요. (리비전 {current})")
+            StorageError::NotFound => {
+                f.write_str(i18n::t("찾을 수 없어요. 이미 지웠을 수 있어요."))
             }
-            StorageError::StorageFull => {
-                write!(f, "디스크 공간이 부족해요. 공간을 비운 뒤 다시 해 주세요.")
-            }
+            StorageError::RevisionConflict { current } => f.write_str(&i18n::fill(
+                "다른 창에서 이 메모를 먼저 고쳤어요. (리비전 {0})",
+                &[&current.to_string()],
+            )),
+            StorageError::StorageFull => f.write_str(i18n::t(
+                "디스크 공간이 부족해요. 공간을 비운 뒤 다시 해 주세요.",
+            )),
             StorageError::WriterStopped => {
-                write!(f, "저장 기능이 멈췄어요. 앱을 다시 시작해 주세요.")
+                f.write_str(i18n::t("저장 기능이 멈췄어요. 앱을 다시 시작해 주세요."))
             }
-            StorageError::Other(message) => write!(f, "{message}"),
+            // 문구는 코드에 한국어로 적혀 있다. 사전에 없는 글(운영체제의 설명 등)은 그대로 보인다.
+            StorageError::Other(message) => f.write_str(i18n::t(message)),
         }
     }
 }

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { getSetting, setSetting } from "../ipc/notes";
 
 /** 마지막으로 정한 이미지 크기를 기억하는 설정 키다. 값은 본문 폭에 대한 비율이다. */
@@ -12,9 +13,9 @@ const FULL_SHARE = 0.98;
 
 /** 막대와 크기 창에서 바로 고르는 크기다. `share`는 본문 폭에 대한 비율이다. */
 export const IMAGE_SIZES = [
-  { label: "작게", share: 0.25 },
-  { label: "중간", share: 0.5 },
-  { label: "크게", share: 1 },
+  { label: t("작게"), share: 0.25 },
+  { label: t("중간"), share: 0.5 },
+  { label: t("크게"), share: 1 },
 ] as const;
 
 /** 이미지가 놓이는 자리의 크기다. `body`는 본문의 폭이고 `tallest`는 이미지 높이의 한도다. */

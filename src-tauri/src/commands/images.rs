@@ -4,10 +4,11 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow,
     WebviewWindowBuilder,
 };
 
+use crate::i18n;
 use crate::image::{self, ImageError, MAX_INPUT_BYTES};
 use crate::storage::{ImageMeta, ImageUsage, Storage, StorageError};
 
@@ -193,8 +194,8 @@ pub async fn save_image_as(
         let storage = app.state::<Storage>();
         let image = storage.read_image(&id)?.ok_or(StorageError::NotFound)?;
         let extension = extension_of(&image.mime);
-        let Some(path) =
-            crate::links::save_as("이미지", extension, owner).map_err(StorageError::Other)?
+        let Some(path) = crate::links::save_as(i18n::t("이미지"), extension, owner)
+            .map_err(StorageError::Other)?
         else {
             return Ok(false);
         };
@@ -289,10 +290,10 @@ fn show_image_window(
     });
     let (width, height) = image_window_size((meta.width, meta.height), screen);
     // 식별자는 저장소에서 찾은 것이라 16진수 글자뿐이다.
-    let url = WebviewUrl::App(format!("index.html?widget=image&id={}", meta.id).into());
+    let url = i18n::page(&format!("widget=image&id={}", meta.id));
     let window = super::build_webview_window(app, IMAGE_WINDOW, || {
         WebviewWindowBuilder::new(app, IMAGE_WINDOW, url.clone())
-            .title("pangnote 이미지")
+            .title(i18n::t("pangnote 이미지"))
             .inner_size(width, height)
             .min_inner_size(IMAGE_WINDOW_MIN_SIZE.0, IMAGE_WINDOW_MIN_SIZE.1)
             // 메모 창처럼 창 틀 없이 만든다. 끌기와 닫기는 화면의 막대가 맡는다.

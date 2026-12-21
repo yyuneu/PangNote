@@ -5,6 +5,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { popIn, popOut } from "../motion/transitions";
 
   /** 메모 안에서 찾기 줄이다. 찾는 일은 하지 않고 입력과 단추만 알린다. */
@@ -55,7 +56,7 @@
 <div
   class="find-bar"
   role="search"
-  aria-label="메모 안에서 찾기"
+  aria-label={t("메모 안에서 찾기")}
   in:popIn|global={{ y: -10, scale: 0.94, duration: 320, origin: "top right" }}
   out:popOut={{ y: -8, scale: 0.96, duration: 180, origin: "top right" }}
 >
@@ -66,27 +67,27 @@
       type="text"
       spellcheck="false"
       autocomplete="off"
-      placeholder="메모에서 찾기"
-      aria-label="찾을 글자"
+      placeholder={t("메모에서 찾기")}
+      aria-label={t("찾을 글자")}
       maxlength="200"
       bind:this={input}
       bind:value={query}
       {oninput}
     />
     {#if query !== ""}
-      <span class="count" role="status" aria-label="{total}개 중 {index + 1}번째" in:popIn={{ y: 0, scale: 0.8 }}>
+      <span class="count" role="status" aria-label={t("{0}개 중 {1}번째", total, index + 1)} in:popIn={{ y: 0, scale: 0.8 }}>
         {index + 1}/{total}{more ? "+" : ""}
       </span>
     {/if}
   </div>
-  <button type="button" class="pn-icon-button step up" aria-label="이전 결과" title="이전 (Shift+Enter)" disabled={total === 0} onmousedown={keepFocus} onclick={() => onstep(-1)} {onkeydown}>
+  <button type="button" class="pn-icon-button step up" aria-label={t("이전 결과")} title={t("이전 (Shift+Enter)")} disabled={total === 0} onmousedown={keepFocus} onclick={() => onstep(-1)} {onkeydown}>
     <ChevronUp size={17} />
   </button>
-  <button type="button" class="pn-icon-button step down" aria-label="다음 결과" title="다음 (Enter)" disabled={total === 0} onmousedown={keepFocus} onclick={() => onstep(1)} {onkeydown}>
+  <button type="button" class="pn-icon-button step down" aria-label={t("다음 결과")} title={t("다음 (Enter)")} disabled={total === 0} onmousedown={keepFocus} onclick={() => onstep(1)} {onkeydown}>
     <ChevronDown size={17} />
   </button>
   <span class="line" aria-hidden="true"></span>
-  <button type="button" class="pn-icon-button step" aria-label="찾기 닫기" title="닫기 (Esc)" onmousedown={keepFocus} onclick={onclose} {onkeydown}>
+  <button type="button" class="pn-icon-button step" aria-label={t("찾기 닫기")} title={t("닫기 (Esc)")} onmousedown={keepFocus} onclick={onclose} {onkeydown}>
     <X size={16} />
   </button>
 </div>

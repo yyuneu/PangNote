@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { hexToHsv, hsvToHex, normalizeHex } from "../theme/color";
 
   let {
@@ -100,11 +101,11 @@
     class:dragging={dragging === "area"}
     role="slider"
     tabindex="0"
-    aria-label={`${label} 채도와 밝기`}
+    aria-label={t("{0} 채도와 밝기", label)}
     aria-valuemin={0}
     aria-valuemax={100}
     aria-valuenow={Math.round(saturation * 100)}
-    aria-valuetext={`채도 ${Math.round(saturation * 100)}%, 밝기 ${Math.round(brightness * 100)}%`}
+    aria-valuetext={t("채도 {0}%, 밝기 {1}%", Math.round(saturation * 100), Math.round(brightness * 100))}
     onpointerdown={(event) => start("area", event)}
     onpointermove={(event) => move("area", event)}
     onpointerup={() => (dragging = null)}
@@ -118,7 +119,7 @@
     class:dragging={dragging === "hue"}
     role="slider"
     tabindex="0"
-    aria-label={`${label} 색상`}
+    aria-label={t("{0} 색상", label)}
     aria-valuemin={0}
     aria-valuemax={360}
     aria-valuenow={Math.round(hue)}

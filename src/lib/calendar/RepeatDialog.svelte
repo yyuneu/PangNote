@@ -4,6 +4,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import type { DateString } from "../editor/dday";
   import { MAX_REPEAT_COUNT } from "../ipc/calendar";
   import { expand, fadeSoft, popIn, popOut } from "../motion/transitions";
@@ -14,7 +15,7 @@
   import {
     clampsToMonthEnd,
     FREQ_OPTIONS,
-    INTERVAL_UNITS,
+    intervalLabel,
     WEEKDAY_BITS,
     weekdayBit,
     type RepeatForm,
@@ -42,9 +43,9 @@
   /** 간격 목록에 놓는 값의 수다. 이미 더 큰 값이 정해져 있으면 그 값도 함께 놓는다. */
   const INTERVAL_CHOICES = 30;
   const ENDS: { value: RepeatForm["end"]; label: string }[] = [
-    { value: "never", label: "계속 반복" },
-    { value: "until", label: "특정 날짜까지" },
-    { value: "count", label: "정해진 횟수만큼" },
+    { value: "never", label: t("계속 반복") },
+    { value: "until", label: t("특정 날짜까지") },
+    { value: "count", label: t("정해진 횟수만큼") },
   ];
 
   let dialog: HTMLElement;
@@ -93,8 +94,8 @@
   >
     <header class="head">
       <span class="head-icon" aria-hidden="true"><Repeat size={17} /></span>
-      <h2 id="repeat-dialog-title">반복 규칙</h2>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+      <h2 id="repeat-dialog-title">{t("반복 규칙")}</h2>
+      <button type="button" class="pn-icon-button close" aria-label={t("닫기")} onclick={onclose}>
         <X size={18} />
       </button>
     </header>
@@ -103,7 +104,7 @@
       <Segmented
         options={FREQ_OPTIONS}
         value={form.freq}
-        label="반복 주기"
+        label={t("반복 주기")}
         stretch
         onchange={(freq) => onchange({ freq })}
       />
@@ -113,7 +114,7 @@
         <div class="rules" transition:expand>
           {#if freq === "weekly"}
             <div class="group" transition:expand>
-              <span class="group-label" id="repeat-weekdays">반복 요일</span>
+              <span class="group-label" id="repeat-weekdays">{t("반복 요일")}</span>
               <div class="weekdays" role="group" aria-labelledby="repeat-weekdays">
                 {#each WEEKDAY_BITS as day (day.bit)}
                   {@const start = day.bit === weekdayBit(ruleDate)}
@@ -121,10 +122,10 @@
                   <button
                     type="button"
                     class="weekday"
-                    aria-label={`${day.label}요일`}
+                    aria-label={t("{0}요일", day.label)}
                     aria-pressed={start || (form.weekdays & day.bit) !== 0}
                     disabled={start}
-                    title={start ? "일정이 있는 날의 요일이에요" : undefined}
+                    title={start ? t("일정이 있는 날의 요일이에요") : undefined}
                     onclick={() => onchange({ weekdays: form.weekdays ^ day.bit })}
                   >
                     {day.label}
@@ -135,9 +136,9 @@
           {/if}
 
           <div class="row">
-            <span class="group-label" id="repeat-interval">반복 간격</span>
+            <span class="group-label" id="repeat-interval">{t("반복 간격")}</span>
             <SelectMenu
-              options={intervals.map((count) => ({ value: count, label: `${count}${INTERVAL_UNITS[freq]}마다` }))}
+              options={intervals.map((count) => ({ value: count, label: intervalLabel(freq, count) }))}
               value={form.interval}
               labelledby="repeat-interval"
               onchange={(interval) => onchange({ interval })}
@@ -145,7 +146,7 @@
           </div>
 
           <div class="group">
-            <span class="group-label" id="repeat-end">종료 조건</span>
+            <span class="group-label" id="repeat-end">{t("종료 조건")}</span>
             <div class="ends" role="radiogroup" aria-labelledby="repeat-end">
               {#each ENDS as option (option.value)}
                 {@const chosen = form.end === option.value}
@@ -172,7 +173,7 @@
                       <DateField
                         value={form.until}
                         {today}
-                        label="반복을 끝내는 날짜"
+                        label={t("반복을 끝내는 날짜")}
                         disabled={!chosen}
                         onchange={(next) => onchange({ until: next < minUntil ? minUntil : next })}
                       />
@@ -182,7 +183,7 @@
                       <input
                         type="number"
                         class="input"
-                        aria-label="반복 횟수"
+                        aria-label={t("반복 횟수")}
                         min="1"
                         max={MAX_REPEAT_COUNT}
                         inputmode="numeric"
@@ -190,7 +191,7 @@
                         value={form.count}
                         oninput={(event) => onchange({ count: event.currentTarget.valueAsNumber })}
                       />
-                      <span>회</span>
+                      <span>{t("회")}</span>
                     </span>
                   {/if}
                 </div>
@@ -199,7 +200,7 @@
           </div>
 
           {#if clampsToMonthEnd(freq, ruleDate)}
-            <p class="hint">그 날이 없는 달에는 그 달의 마지막 날에 보여요.</p>
+            <p class="hint">{t("그 날이 없는 달에는 그 달의 마지막 날에 보여요.")}</p>
           {/if}
         </div>
       {/if}

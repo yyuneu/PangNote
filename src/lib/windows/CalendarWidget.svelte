@@ -8,6 +8,9 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount, tick, untrack } from "svelte";
 
+  import { t } from "../i18n";
+  import { monthDayText } from "../i18n/dates";
+  import { followLanguage, reloadWindow } from "../i18n/reload";
   import { CalendarData } from "../calendar/calendarData.svelte";
   import DayLegend from "../calendar/DayLegend.svelte";
   import DayList from "../calendar/DayList.svelte";
@@ -134,7 +137,7 @@
   const listTitle = $derived.by(() => {
     if (selected !== today) return dayLabel(selected);
     const [, month, day] = today.split("-").map(Number);
-    return `오늘 (${month}월 ${day}일)`;
+    return t("오늘 ({0})", monthDayText(month, day));
   });
 
   // 보이는 달의 여섯 주를 조회한다. 오늘 중심형은 오늘이 든 달을 조회한다.
@@ -198,7 +201,7 @@
 
   async function persist(json: string): Promise<void> {
     if (!appearanceLoaded) {
-      error = "위젯 모양을 불러오지 못해 바꾼 모양을 저장하지 않았어요. 위젯을 다시 열어 주세요.";
+      error = t("위젯 모양을 불러오지 못해 바꾼 모양을 저장하지 않았어요. 위젯을 다시 열어 주세요.");
       return;
     }
     try {
@@ -391,8 +394,9 @@
     keep(appWindow.onMoved(scheduleGeometrySave));
     keep(appWindow.onResized(scheduleGeometrySave));
     keep(appWindow.onCloseRequested(beforeClose));
+    keep(followLanguage(settleForUpdate));
     // 백업으로 되돌리면 저장된 모양과 일정이 모두 바뀐다. 화면을 다시 불러온다.
-    keep(listen("data-restored", () => location.reload()));
+    keep(listen("data-restored", () => void reloadWindow()));
     // 작업 표시줄 설정에 따라 큰 아이콘이 달라진다. 설정을 바꾸면 다시 그린다.
     void getTaskbarPolicy()
       .then((policy) => {
@@ -422,14 +426,14 @@
 {#snippet addButton(date: DateString)}
   <button type="button" class="add-link" data-help="cal-add" onclick={() => openNew(date)}>
     <Plus size={15} />
-    일정 추가
+    {t("일정 추가")}
   </button>
 {/snippet}
 
 {#snippet dayList()}
   <DayList
     items={listItems}
-    empty={listDate === today ? "오늘은 비어 있어요." : "이 날은 비어 있어요."}
+    empty={listDate === today ? t("오늘은 비어 있어요.") : t("이 날은 비어 있어요.")}
     ontoggle={(item) => void data.toggleTask(item)}
     onopen={(item) => openDialog({ type: "edit", item })}
   />
@@ -460,9 +464,9 @@
         class="strip-button"
         data-help="pin"
         bind:this={pinButton}
-        aria-label="항상 위에 고정"
+        aria-label={t("항상 위에 고정")}
         aria-pressed={pinned}
-        title={pinned ? "고정 해제" : "항상 위에 고정"}
+        title={pinned ? t("고정 해제") : t("항상 위에 고정")}
         onclick={togglePin}
       >
         <Pin size={16} fill={pinned ? "currentColor" : "none"} />
@@ -472,10 +476,10 @@
           type="button"
           class="strip-button"
           data-help="widget-more"
-          aria-label="위젯 종류와 모양"
+          aria-label={t("위젯 종류와 모양")}
           aria-haspopup="dialog"
           aria-expanded={panelOpen}
-          title="위젯 종류와 모양"
+          title={t("위젯 종류와 모양")}
           onclick={() => (panelOpen = !panelOpen)}
         >
           <Ellipsis size={18} />
@@ -490,7 +494,7 @@
           />
         {/if}
       </div>
-      <button type="button" class="strip-button" aria-label="닫기" title="닫기" onclick={() => void appWindow.close()}>
+      <button type="button" class="strip-button" aria-label={t("닫기")} title={t("닫기")} onclick={() => void appWindow.close()}>
         <X size={16} />
       </button>
     </div>
@@ -503,7 +507,7 @@
   {#if type === "basic"}
     <!-- 기본형: 달력과 고른 날의 목록을 나란히 둔다. 좁으면 위아래로 둔다. 달 이름은 달력 카드 위로 솟은 탭에 놓인다. -->
     <div class="basic">
-      <section class="card month" aria-label="달력">
+      <section class="card month" aria-label={t("달력")}>
         <MiniMonth
           {selected}
           {today}
@@ -514,7 +518,7 @@
           onopen={openNew}
         />
       </section>
-      <section class="card day" aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
+      <section class="card day" aria-label={t("{0}의 Todo와 일정", dayLabel(selected))}>
         <!-- 시안의 기본형에는 목록 아래의 추가 버튼이 없다. 머리글 끝의 작은 버튼으로 더한다. -->
         <div class="day-head">
           <h2>{listTitle}</h2>
@@ -522,8 +526,8 @@
             type="button"
             class="strip-button"
             data-help="cal-add"
-            aria-label="일정 추가"
-            title="일정 추가"
+            aria-label={t("일정 추가")}
+            title={t("일정 추가")}
             onclick={() => openNew(selected)}
           >
             <Plus size={16} />
@@ -535,7 +539,7 @@
     </div>
   {:else if type === "today"}
     <!-- 오늘 중심형: 오늘의 Todo와 일정만 둔다. -->
-    <section class="today" aria-label="오늘의 Todo와 일정">
+    <section class="today" aria-label={t("오늘의 Todo와 일정")}>
       {@render dayList()}
       <div class="today-foot">
         {@render addButton(today)}
@@ -544,7 +548,7 @@
     </section>
   {:else}
     <!-- 미니형: 월간 달력만 둔다. 날짜를 두 번 누르면 그 날에 일정을 더한다. -->
-    <section class="mini" aria-label="달력">
+    <section class="mini" aria-label={t("달력")}>
       <MiniMonth
         {selected}
         {today}

@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 /** 링크의 종류다. 아이콘만 다르고 여는 방법은 같다. */
 export type LinkKind = "file" | "folder" | "network";
 
@@ -17,18 +19,18 @@ export type PathCheck = { ok: true; path: string } | { ok: false; message: strin
  */
 export function checkLinkPath(raw: string): PathCheck {
   const path = raw.trim().replaceAll("/", "\\");
-  if (path === "") return { ok: false, message: "경로를 입력해 주세요." };
+  if (path === "") return { ok: false, message: t("경로를 입력해 주세요.") };
   if (/^[A-Za-z][A-Za-z0-9+.-]+:/.test(path)) {
-    return { ok: false, message: "인터넷 주소나 다른 프로그램의 주소는 연결할 수 없어요. 파일, 폴더, 네트워크 경로를 적어 주세요." };
+    return { ok: false, message: t("인터넷 주소나 다른 프로그램의 주소는 연결할 수 없어요. 파일, 폴더, 네트워크 경로를 적어 주세요.") };
   }
-  if ([...path].length > MAX_PATH_CHARS) return { ok: false, message: "경로가 너무 길어요." };
+  if ([...path].length > MAX_PATH_CHARS) return { ok: false, message: t("경로가 너무 길어요.") };
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f<>"|?*]/.test(path)) {
-    return { ok: false, message: "경로에 쓸 수 없는 문자가 있어요." };
+    return { ok: false, message: t("경로에 쓸 수 없는 문자가 있어요.") };
   }
   const driveLetter = /^[A-Za-z]:/.test(path);
   for (let at = path.indexOf(":"); at !== -1; at = path.indexOf(":", at + 1)) {
-    if (!(driveLetter && at === 1)) return { ok: false, message: "경로에 쓸 수 없는 문자가 있어요." };
+    if (!(driveLetter && at === 1)) return { ok: false, message: t("경로에 쓸 수 없는 문자가 있어요.") };
   }
   if (driveLetter) {
     return path[2] === "\\" ? withoutDotNames(path) : { ok: false, message: NOT_ABSOLUTE };
@@ -46,10 +48,10 @@ export function checkLinkPath(raw: string): PathCheck {
  */
 function withoutDotNames(path: string): PathCheck {
   const dotName = path.split("\\").some((name) => name !== "" && name.replace(/[ .]+$/, "") === "");
-  return dotName ? { ok: false, message: "점(.)으로만 된 이름은 경로에 쓸 수 없어요." } : { ok: true, path };
+  return dotName ? { ok: false, message: t("점(.)으로만 된 이름은 경로에 쓸 수 없어요.") } : { ok: true, path };
 }
 
-const NOT_ABSOLUTE = "D:\\폴더\\파일.pdf나 \\\\NAS\\공유 폴더처럼 드라이브나 네트워크 위치부터 적어 주세요.";
+const NOT_ABSOLUTE = t("D:\\폴더\\파일.pdf나 \\\\NAS\\공유 폴더처럼 드라이브나 네트워크 위치부터 적어 주세요.");
 
 function segments(path: string): string[] {
   return path.split("\\").filter((part) => part !== "");

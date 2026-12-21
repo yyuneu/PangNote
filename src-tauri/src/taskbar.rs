@@ -18,6 +18,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+use crate::i18n::t;
 use crate::package;
 use crate::storage::Storage;
 
@@ -192,15 +193,15 @@ pub struct Relaunch {
 /// 새 메모를 연다. 종류별로 묶은 메모 단추는 시작 메뉴의 새 메모 바로가기와 같은 단추다.
 pub fn relaunch(kind: &str, note: Option<&str>, exe: &Path) -> Option<Relaunch> {
     let (argument, name) = match (kind, note) {
-        (CALENDAR_KIND, _) => (format!("{WIDGET_ARG_PREFIX}{kind}"), "pangnote 캘린더"),
+        (CALENDAR_KIND, _) => (format!("{WIDGET_ARG_PREFIX}{kind}"), t("pangnote 캘린더")),
         (SENECA_KIND, _) => (
             format!("{WIDGET_ARG_PREFIX}{kind}"),
-            "pangnote 세네카 계산기",
+            t("pangnote 세네카 계산기"),
         ),
         (NOTE_KIND, Some(id)) if is_note_id(id) => {
-            (format!("{NOTE_ARG_PREFIX}{id}"), "pangnote 메모")
+            (format!("{NOTE_ARG_PREFIX}{id}"), t("pangnote 메모"))
         }
-        (NOTE_KIND, _) => (NEW_NOTE_ARG.to_owned(), "pangnote 새 메모"),
+        (NOTE_KIND, _) => (NEW_NOTE_ARG.to_owned(), t("pangnote 새 메모")),
         _ => return None,
     };
     Some(Relaunch {

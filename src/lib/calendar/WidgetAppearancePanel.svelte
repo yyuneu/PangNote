@@ -3,6 +3,7 @@
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, popIn, popOut } from "../motion/transitions";
   import { currentTheme } from "../theme/store";
@@ -95,14 +96,14 @@
 <div
   class="panel"
   role="dialog"
-  aria-label="위젯 모양"
+  aria-label={t("위젯 모양")}
   data-no-drag
   bind:this={panel}
   in:popIn={{ y: -6, scale: 0.9, origin: "top right" }}
   out:popOut={{ y: -4, scale: 0.94, origin: "top right" }}
 >
   <!-- 시안의 세 종류다. 고르기 전에 모양을 알 수 있게 작은 그림으로 보여 준다. 고르면 창이 그 종류의 크기로 바뀐다. -->
-  <div class="types" role="group" aria-label="위젯 종류" bind:this={types}>
+  <div class="types" role="group" aria-label={t("위젯 종류")} bind:this={types}>
     <span class="type-pick" aria-hidden="true" bind:this={typePick}></span>
     {#each WIDGET_TYPES as option (option.value)}
       <button
@@ -176,7 +177,7 @@
   </p>
 
   <label class="row">
-    <span class="row-label">투명도</span>
+    <span class="row-label">{t("투명도")}</span>
     <input
       class="range"
       type="range"
@@ -191,10 +192,10 @@
   </label>
 
   <div class="row between">
-    <span class="row-title">앱 테마와 같은 색</span>
+    <span class="row-title">{t("앱 테마와 같은 색")}</span>
     <Toggle
       checked={colors === null}
-      label="앱 테마와 같은 색 쓰기"
+      label={t("앱 테마와 같은 색 쓰기")}
       onchange={(same) => onchange({ ...appearance, colors: same ? null : startColors(currentTheme()) })}
     />
   </div>
@@ -214,7 +215,7 @@
     }}
   >
     <LayoutList size={16} />
-    메모 목록 열기
+    {t("메모 목록 열기")}
   </button>
   <button
     type="button"
@@ -225,7 +226,7 @@
     }}
   >
     <CircleQuestionMark size={16} />
-    사용법
+    {t("사용법")}
   </button>
 </div>
 

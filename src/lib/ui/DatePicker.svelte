@@ -6,6 +6,7 @@
   import CircleDot from "@lucide/svelte/icons/circle-dot";
   import { onMount, tick } from "svelte";
 
+  import { t } from "../i18n";
   import { formatDday, type DateString } from "../editor/dday";
   import type { CalendarItem } from "../ipc/calendar";
   import { prefersReducedMotion } from "../motion/prefersReducedMotion";
@@ -194,7 +195,7 @@
         {#if selected}
           {fullDayLabel(selected)}<span class="sep" aria-hidden="true">·</span><span class="dday">{formatDday(selected, today)}</span>
         {:else}
-          날짜를 골라 주세요
+          {t("날짜를 골라 주세요")}
         {/if}
       </span>
     {/key}
@@ -207,10 +208,10 @@
       {/key}
     </div>
     <div class="nav">
-      <button type="button" class="nav-button" aria-label="이전 달" onclick={() => changeMonth(-1)}>
+      <button type="button" class="nav-button" aria-label={t("이전 달")} onclick={() => changeMonth(-1)}>
         <ChevronLeft size={17} strokeWidth={2.2} />
       </button>
-      <button type="button" class="nav-button" aria-label="다음 달" onclick={() => changeMonth(1)}>
+      <button type="button" class="nav-button" aria-label={t("다음 달")} onclick={() => changeMonth(1)}>
         <ChevronRight size={17} strokeWidth={2.2} />
       </button>
     </div>
@@ -239,7 +240,7 @@
           data-date={cell.date}
           aria-pressed={cell.date === selected}
           aria-current={cell.date === today ? "date" : undefined}
-          aria-label={`${dayLabel(cell.date)}${cell.date === today ? " 오늘" : ""}${dots ? ` 항목 ${dots.length}개` : ""}`}
+          aria-label={`${dayLabel(cell.date)}${cell.date === today ? t(" 오늘") : ""}${dots ? t(" 항목 {0}개", dots.length) : ""}`}
           tabindex={cell.date === focused ? 0 : -1}
           onfocus={() => (focused = cell.date)}
           onclick={(event) => onDayClick(event, cell.date)}
@@ -270,16 +271,16 @@
   <footer>
     <button type="button" class="pn-soft-button tint today-button" onclick={() => select(today)}>
       <CircleDot size={16} strokeWidth={2.2} />
-      오늘
+      {t("오늘")}
     </button>
     <div class="actions">
       {#if value !== null && onclear}
-        <button type="button" class="pn-soft-button danger" onclick={onclear}>지우기</button>
+        <button type="button" class="pn-soft-button danger" onclick={onclear}>{t("지우기|날짜")}</button>
       {/if}
-      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
+      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>{t("취소")}</button>
       <button type="button" class="pn-soft-button primary" disabled={selected === null} onclick={apply}>
         <Check size={17} strokeWidth={2.6} />
-        적용
+        {t("적용")}
       </button>
     </div>
   </footer>
@@ -391,6 +392,15 @@
     letter-spacing: -0.02em;
     line-height: 28px;
     white-space: nowrap;
+  }
+
+  /* 영어의 가장 긴 제목(September 2026)이 들어가는 크기다. */
+  :global(html:lang(en)) .month-wrap {
+    width: 158px;
+  }
+
+  :global(html:lang(en)) .month {
+    font-size: 19px;
   }
 
   .nav {

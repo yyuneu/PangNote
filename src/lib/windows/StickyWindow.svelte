@@ -12,6 +12,8 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, untrack, type Snippet } from "svelte";
 
+  import { t } from "../i18n";
+  import { followLanguage } from "../i18n/reload";
   import NoteEditor from "../NoteEditor.svelte";
   import {
     createNote,
@@ -337,6 +339,14 @@
 
     keep(appWindow.onMoved(scheduleGeometrySave));
     keep(appWindow.onResized(scheduleGeometrySave));
+    // 접은 창은 편 다음 다시 불러온다. 다시 불러온 화면은 펴진 모양으로 시작한다.
+    keep(
+      followLanguage(async () => {
+        if ((await noteEditor?.flush()) === false) return "unsaved";
+        await unroll();
+        return rolled === null ? "ready" : "unsaved";
+      }),
+    );
     // 메모 관리 창에서 색상을 바꾸면 이 창도 맞춘다.
     keep(
       listen<{ id: string; color: NoteColor }>("note-color-changed", (event) => {
@@ -417,8 +427,8 @@
       type="button"
       class="strip-button"
       data-help="new-sticky"
-      aria-label="새 메모"
-      title="새 메모"
+      aria-label={t("새 메모")}
+      title={t("새 메모")}
       disabled={busy}
       onclick={newNote}
     >
@@ -431,9 +441,9 @@
         class="strip-button"
         data-help="pin"
         bind:this={pinButton}
-        aria-label="항상 위에 고정"
+        aria-label={t("항상 위에 고정")}
         aria-pressed={pinned}
-        title={pinned ? "고정 해제" : "항상 위에 고정"}
+        title={pinned ? t("고정 해제") : t("항상 위에 고정")}
         onclick={togglePin}
       >
         <Pin size={16} fill={pinned ? "currentColor" : "none"} />
@@ -443,35 +453,35 @@
           type="button"
           class="strip-button"
           data-help="sticky-more"
-          aria-label="더보기"
-          title="더보기"
+          aria-label={t("더보기")}
+          title={t("더보기")}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onclick={() => (menuOpen = !menuOpen)}
         >
           <Ellipsis size={18} />
         </button>
-        <PopoverMenu bind:open={menuOpen} label="더보기">
+        <PopoverMenu bind:open={menuOpen} label={t("더보기")}>
           {#if fontPage}
             <FontPicker value={font} onselect={chooseFont} onback={() => (fontPage = false)} />
           {:else}
             <div class="menu-page" in:fadeIn={{ duration: 180 }}>
-              <div class="menu-label">메모 색상</div>
+              <div class="menu-label">{t("메모 색상")}</div>
               <ColorSwatches value={color} onselect={chooseColor} />
               <div class="menu-separator"></div>
               <FontMenuItem value={font} onopen={() => (fontPage = true)} />
               <!-- 제목이 길어 머리띠에 두 번 누를 빈 곳이 없을 때도 접을 수 있게 한다. -->
               <button type="button" class="menu-item" role="menuitem" onclick={roll}>
                 <ChevronsDownUp size={16} />
-                머리띠만 남기고 접기
+                {t("머리띠만 남기고 접기")}
               </button>
               <button type="button" class="menu-item" role="menuitem" onclick={showMain}>
                 <LayoutList size={16} />
-                메모 목록 열기
+                {t("메모 목록 열기")}
               </button>
               <button type="button" class="menu-item" role="menuitem" onclick={onhelp}>
                 <CircleQuestionMark size={16} />
-                사용법
+                {t("사용법")}
               </button>
             </div>
           {/if}
@@ -480,8 +490,8 @@
       <button
         type="button"
         class="strip-button"
-        aria-label="닫기"
-        title="닫기"
+        aria-label={t("닫기")}
+        title={t("닫기")}
         onclick={() => void appWindow.close()}
       >
         <X size={18} />
@@ -500,9 +510,9 @@
             type="button"
             class="strip-button"
             bind:this={barPin}
-            aria-label="항상 위에 고정"
+            aria-label={t("항상 위에 고정")}
             aria-pressed={pinned}
-            title={pinned ? "고정 해제" : "항상 위에 고정"}
+            title={pinned ? t("고정 해제") : t("항상 위에 고정")}
             onclick={togglePin}
           >
             <Pin size={16} fill={pinned ? "currentColor" : "none"} />
@@ -511,18 +521,18 @@
           <button
             type="button"
             class="strip-button"
-            aria-label="더보기"
-            title="더보기"
+            aria-label={t("더보기")}
+            title={t("더보기")}
             onclick={() => void unroll().then(() => (menuOpen = true))}
           >
             <Ellipsis size={18} />
           </button>
-          <button type="button" class="strip-button" aria-label="닫기" title="닫기" onclick={() => void appWindow.close()}>
+          <button type="button" class="strip-button" aria-label={t("닫기")} title={t("닫기")} onclick={() => void appWindow.close()}>
             <X size={18} />
           </button>
           <span class="bar-line" aria-hidden="true"></span>
         </div>
-        <button type="button" class="strip-button open" aria-label="펴기" title="펴기" onclick={() => void unroll()}>
+        <button type="button" class="strip-button open" aria-label={t("펴기")} title={t("펴기")} onclick={() => void unroll()}>
           <ChevronDown size={18} />
         </button>
       </div>

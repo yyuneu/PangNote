@@ -6,6 +6,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
+  import { t } from "../i18n";
   import type { CustomPaper } from "../ipc/seneca";
   import { expand, popIn, springPop } from "../motion/transitions";
   import SelectMenu from "../ui/SelectMenu.svelte";
@@ -86,13 +87,13 @@
     (paper?.weights ?? []).map((item) => {
       // 칸에는 평량만 보이고, 펼친 목록에서 평량마다 기본 두께를 함께 본다.
       const value = defaultValue(item, basis);
-      const note = !value ? "두께 미확인" : `${isEstimate(value) ? "추정 " : ""}${formatUm(value.um)} μm`;
+      const note = !value ? t("두께 미확인") : `${isEstimate(value) ? t("추정 ") : ""}${formatUm(value.um)} μm`;
       return { value: item.gsm, label: `${item.gsm} g/m²`, note };
     }),
   );
   /** 용지 아래에 보이는 설명이다. 제지사와 분류다. */
   const meta = $derived.by(() => {
-    if (custom) return [custom.maker, "사용자 지정"].filter((part) => part !== "");
+    if (custom) return [custom.maker, t("사용자 지정")].filter((part) => part !== "");
     if (!paper) return [];
     const category = CATEGORIES.find((item) => item.value === paper.category)?.label ?? "";
     return [paper.maker ?? "", paper.line && paper.line !== paper.name ? paper.line : "", category].filter(
@@ -102,15 +103,15 @@
   /** 기본값이 어느 출처의 값인지다. 칸 옆에 한 줄로 알린다. */
   const originText = $derived.by(() => {
     if (origin.kind === "none") {
-      if (group.paper === null) return "용지를 고르거나 두께를 직접 입력해 주세요.";
-      return fallback === null ? "확인한 두께가 없어요. 인쇄소에서 받은 두께를 직접 입력해 주세요." : "두께를 입력하거나 기본값으로 되돌려 주세요.";
+      if (group.paper === null) return t("용지를 고르거나 두께를 직접 입력해 주세요.");
+      return fallback === null ? t("확인한 두께가 없어요. 인쇄소에서 받은 두께를 직접 입력해 주세요.") : t("두께를 입력하거나 기본값으로 되돌려 주세요.");
     }
-    if (origin.kind === "user") return "직접 입력한 값으로 계산해요.";
-    if (origin.kind === "source") return `${sourceOf(origin.source).name}의 값이에요.`;
-    if (origin.source === null) return "용지에 넣어 둔 값이에요.";
-    if (origin.source === "estimate") return "추정값이에요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.";
+    if (origin.kind === "user") return t("직접 입력한 값으로 계산해요.");
+    if (origin.kind === "source") return t("{0}의 값이에요.", sourceOf(origin.source).name);
+    if (origin.source === null) return t("용지에 넣어 둔 값이에요.");
+    if (origin.source === "estimate") return t("추정값이에요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.");
     if (basis && !basis.sources.includes(origin.source)) {
-      return `${basis.name}에는 이 평량의 값이 없어 ${sourceOf(origin.source).name}의 값을 써요.`;
+      return t("{0}에는 이 평량의 값이 없어 {1}의 값을 써요.", basis.name, sourceOf(origin.source).name);
     }
     return `${sourceOf(origin.source).name} · ${SOURCE_KIND_LABELS[sourceOf(origin.source).kind]}`;
   });
@@ -121,9 +122,9 @@
   /** 잘못 넣은 값을 알린다. 아직 비워 둔 칸은 잘못으로 보지 않고 안내만 한다. */
   const issueText = $derived(
     issue === "tooLarge"
-      ? "두께가 너무 커요. μm 단위인지 확인해 주세요."
+      ? t("두께가 너무 커요. μm 단위인지 확인해 주세요.")
       : issue === "invalid"
-        ? "0보다 큰 숫자로 입력해 주세요."
+        ? t("0보다 큰 숫자로 입력해 주세요.")
         : null,
   );
 
@@ -143,12 +144,12 @@
     <!-- 혼합 내지면 여럿이다. 사용법 안내는 화면에서 처음 나오는 내지 1의 버튼을 가리킨다. -->
     <button type="button" class="paper-button" data-help="seneca-paper" aria-haspopup="dialog" onclick={onpick}>
       <Layers size={17} />
-      <span class="paper-name" class:placeholder={group.name === ""}>{group.name === "" ? "용지 선택" : group.name}</span>
+      <span class="paper-name" class:placeholder={group.name === ""}>{group.name === "" ? t("용지 선택") : group.name}</span>
       <ChevronDown size={16} />
     </button>
     <!-- 저장해 둔 평량이 지금 카탈로그에 없으면(카탈로그 개정 뒤의 옛 기록) 고정 글자로 보인다. -->
     {#if paper && group.gsm !== null && weightOptions.some((option) => option.value === group.gsm)}
-      <div class="weight" id="{uid}-weight" aria-label="평량" role="group">
+      <div class="weight" id="{uid}-weight" aria-label={t("평량")} role="group">
         <SelectMenu
           options={weightOptions}
           value={group.gsm}
@@ -163,9 +164,9 @@
       type="button"
       class="pn-icon-button favorite"
       bind:this={favoriteButton}
-      aria-label="즐겨찾기"
+      aria-label={t("즐겨찾기")}
       aria-pressed={favorite}
-      title={favorite ? "즐겨찾기에서 빼기" : "이 용지와 평량을 즐겨찾기에 넣기"}
+      title={favorite ? t("즐겨찾기에서 빼기") : t("이 용지와 평량을 즐겨찾기에 넣기")}
       disabled={group.paper === null || (missing && !favorite)}
       onclick={toggleFavorite}
     >
@@ -178,14 +179,14 @@
 
   <div class="thickness">
     <span class="thickness-label">
-      <span class="sn-label">용지 1장 두께</span>
+      <span class="sn-label">{t("용지 1장 두께")}</span>
       {#if origin.kind === "user"}
-        <span class="sn-tag" in:popIn={{ y: 0, scale: 0.7, duration: 240 }}>직접 입력</span>
+        <span class="sn-tag" in:popIn={{ y: 0, scale: 0.7, duration: 240 }}>{t("직접 입력")}</span>
       {/if}
     </span>
     <NumberField
       value={group.thickness}
-      label="용지 1장 두께"
+      label={t("용지 1장 두께")}
       unit="μm"
       width={104}
       step={1}
@@ -196,12 +197,12 @@
     <button
       type="button"
       class="sn-link restore"
-      title={fallback === null ? "확인한 기본값이 없어요" : `기본값 ${formatInput(fallback)} μm로 되돌리기`}
+      title={fallback === null ? t("확인한 기본값이 없어요") : t("기본값 {0} μm로 되돌리기", formatInput(fallback))}
       disabled={fallback === null || origin.kind === "default"}
       onclick={() => onchange(restoreThickness(group, papers, basis))}
     >
       <RotateCcw size={14} />
-      기본값
+      {t("기본값")}
     </button>
   </div>
   {#if issueText}
@@ -220,9 +221,9 @@
     >
       <span class="chevron" class:open={sourcesOpen}><ChevronDown size={14} /></span>
       {#if sourced === 0}
-        추정한 방법
+        {t("추정한 방법")}
       {:else}
-        출처별 두께 {sourced}곳
+        {t("출처별 두께 {0}곳", sourced)}
       {/if}
       {#if range && range.min !== range.max}
         <span class="range">{formatUm(range.min)}–{formatUm(range.max)} μm</span>
@@ -230,7 +231,7 @@
     </button>
     {#if sourcesOpen}
       <div class="sources" id="{uid}-sources" transition:expand={{ duration: 240 }}>
-        <ul class="source-list" role="radiogroup" aria-label="두께의 출처">
+        <ul class="source-list" role="radiogroup" aria-label={t("두께의 출처")}>
           {#each values as entry (entry.source)}
             {@const source = sourceOf(entry.source)}
             {@const picked =
@@ -253,22 +254,22 @@
                     {#if entry.method}
                       {entry.method}
                     {:else}
-                      {SOURCE_KIND_LABELS[source.kind]}{entry.tolerance ? ` · 허용 오차 ±${formatUm(entry.tolerance)} μm` : ""}
+                      {SOURCE_KIND_LABELS[source.kind]}{entry.tolerance ? t(" · 허용 오차 ±{0} μm", formatUm(entry.tolerance)) : ""}
                     {/if}
                   </span>
                   {#if entry.doubt}
                     <span class="doubt"><TriangleAlert size={12} /> {entry.doubt}</span>
                   {/if}
                 </span>
-                {#if entry === chosen}<span class="sn-tag">기본</span>{/if}
+                {#if entry === chosen}<span class="sn-tag">{t("기본")}</span>{/if}
                 <span class="um">{formatUm(entry.um)} μm</span>
               </button>
             </li>
           {/each}
         </ul>
         <p class="sn-hint">
-          {chosen ? defaultReason(chosen, basis) : "믿을 수 있는 값이 없어 기본값을 두지 않았어요. 직접 입력해 주세요."}
-          {#if sourced > 1}출처마다 값이 다르면 평균하지 않고 그대로 보여 줘요.{/if}
+          {chosen ? defaultReason(chosen, basis) : t("믿을 수 있는 값이 없어 기본값을 두지 않았어요. 직접 입력해 주세요.")}
+          {#if sourced > 1}{t("출처마다 값이 다르면 평균하지 않고 그대로 보여 줘요.")}{/if}
         </p>
         {#if paper?.note}<p class="sn-hint">{paper.note}</p>{/if}
       </div>

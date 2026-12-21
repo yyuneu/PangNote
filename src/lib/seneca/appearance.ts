@@ -2,6 +2,7 @@
  * 세네카 계산기 창의 모양이다. 바탕색, 강조색, 글자색, 창의 투명도를 설정 표의 값 하나에 JSON으로 보관한다.
  * 색을 정하지 않으면 앱의 테마를 그대로 따른다. 색을 정하면 앱 화면과 같은 방식으로 나머지 색을 만든다.
  */
+import { t } from "../i18n";
 import { clampOpacity, MAX_OPACITY, parseColors } from "../calendar/widgetAppearance";
 import { contrast, ensureContrast, mix, normalizeHex } from "../theme/color";
 import { appTokens, type ThemeColors } from "../theme/theme";
@@ -93,5 +94,5 @@ export function colorNotice(colors: ThemeColors | null): string | null {
   const used = appTokens(colors)["--pn-accent"];
   if (used === picked) return null;
   const ratio = contrast(picked, normalizeHex(colors.background) ?? "#ffffff");
-  return `강조색이 바탕색과 비슷해요(명암비 ${ratio.toFixed(1)}:1). 버튼이 보이도록 ${used.toUpperCase()}로 맞춰 보여요.`;
+  return t("강조색이 바탕색과 비슷해요(명암비 {0}:1). 버튼이 보이도록 {1}로 맞춰 보여요.", ratio.toFixed(1), used.toUpperCase());
 }

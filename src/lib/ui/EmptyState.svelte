@@ -1,6 +1,7 @@
 <script lang="ts">
   import Plus from "@lucide/svelte/icons/plus";
 
+  import { t } from "../i18n";
   import illustration from "../../assets/empty-notes.png";
 
   let { oncreate, disabled = false }: { oncreate: () => void; disabled?: boolean } = $props();
@@ -9,11 +10,11 @@
 <div class="wrap">
   <section class="card">
     <img src={illustration} alt="" width="200" height="174" />
-    <h2>아직 메모가 없어요</h2>
-    <p>새 메모를 만들어보세요!</p>
+    <h2>{t("아직 메모가 없어요")}</h2>
+    <p>{t("새 메모를 만들어보세요!")}</p>
     <button type="button" class="pn-button-primary" {disabled} onclick={oncreate}>
       <Plus size={18} />
-      새 메모 작성
+      {t("새 메모 작성")}
     </button>
   </section>
 </div>

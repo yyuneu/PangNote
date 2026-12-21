@@ -6,6 +6,7 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
 };
 
+use crate::i18n;
 use crate::storage::{Storage, StorageError, WindowGeometry};
 use crate::taskbar;
 
@@ -56,6 +57,7 @@ pub fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     };
     // 설정에서 숨긴 채 만든다. 화면이 첫 내용을 그린 뒤 보이게 한다.
     let mut config = config.clone();
+    config.url = i18n::page("");
     config.browser_accelerator_keys = BROWSER_KEYS;
     config.additional_browser_args = Some(browser_args());
     let window = super::build_webview_window(app, MAIN_WINDOW, || {

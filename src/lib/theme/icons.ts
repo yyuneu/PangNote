@@ -16,6 +16,7 @@ import { Image } from "@tauri-apps/api/image";
 import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { t } from "../i18n";
 import { parseAppearance, WIDGET_KEY } from "../calendar/widgetAppearance";
 import {
   getSetting,
@@ -63,7 +64,7 @@ export function drawArt(layers: IconLayer[], size: number): ImageData {
   element.width = size;
   element.height = size;
   const context = element.getContext("2d");
-  if (!context) throw new Error("캔버스를 쓸 수 없어요");
+  if (!context) throw new Error(t("캔버스를 쓸 수 없어요"));
   context.scale(size / ART_SIZE, size / ART_SIZE);
   context.lineCap = "round";
   for (const layer of layers) {

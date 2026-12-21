@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { ImageMeta } from "../ipc/images";
 
 /**
@@ -56,7 +57,7 @@ function messageOf(cause: unknown): string {
   if (typeof cause === "object" && cause !== null && "message" in cause && typeof cause.message === "string") {
     return cause.message;
   }
-  return "이미지를 넣지 못했어요. 다시 해 주세요.";
+  return t("이미지를 넣지 못했어요. 다시 해 주세요.");
 }
 
 /**
@@ -72,7 +73,7 @@ export function startImage(id: string, store: () => Promise<ImageMeta>, preview:
     try {
       const meta = await store();
       // 넣는 사이에 파일의 내용이 바뀌면 다른 이미지가 저장된다. 문서의 식별자와 맞지 않으므로 실패로 다룬다.
-      if (meta.id !== id) throw new Error("이미지를 넣지 못했어요. 다시 해 주세요.");
+      if (meta.id !== id) throw new Error(t("이미지를 넣지 못했어요. 다시 해 주세요."));
       entry.stored = true;
       for (const listener of [...entry.listeners]) listener();
       setTimeout(() => release(id, entry), RELEASE_MILLISECONDS);

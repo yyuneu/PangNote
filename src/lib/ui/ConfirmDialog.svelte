@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import { fadeSoft, popIn, popOut } from "../motion/transitions";
 
   let {
     title,
     message,
     confirmLabel,
-    cancelLabel = "취소",
+    cancelLabel = t("취소"),
     danger = true,
     onconfirm,
     oncancel,

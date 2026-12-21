@@ -5,6 +5,7 @@
   import Search from "@lucide/svelte/icons/search";
   import { onMount, tick } from "svelte";
 
+  import { t } from "../i18n";
   import { cachedFonts, cssFontFamily, filterFonts, findFont, FONT_SAMPLE, loadFonts } from "../fonts";
   import type { FontFamily } from "../ipc/notes";
   import { popIn, slideFrom } from "../motion/transitions";
@@ -27,18 +28,18 @@
   /** 쓰는 곳에 따라 달라지는 글이다. 글꼴을 고르지 않은 줄은 메모에서는 기본 글꼴, 설정에서는 앱에 실린 글꼴이다. */
   const COPY = {
     note: {
-      title: "메모 글꼴",
-      hint: "이 메모의 본문에만 적용돼요.",
-      none: "기본 글꼴",
+      title: t("메모 글꼴"),
+      hint: t("이 메모의 본문에만 적용돼요."),
+      none: t("기본 글꼴"),
       noneFont: "var(--pn-body-font)",
-      missing: "이 PC에 없는 글꼴이라 기본 글꼴로 보여요.",
+      missing: t("이 PC에 없는 글꼴이라 기본 글꼴로 보여요."),
     },
     default: {
-      title: "기본 글꼴",
-      hint: "글꼴을 따로 고르지 않은 모든 메모의 본문에 적용돼요.",
-      none: "Pretendard (처음 글꼴)",
+      title: t("기본 글꼴"),
+      hint: t("글꼴을 따로 고르지 않은 모든 메모의 본문에 적용돼요."),
+      none: t("Pretendard (처음 글꼴)"),
       noneFont: "var(--pn-font)",
-      missing: "이 PC에 없는 글꼴이라 Pretendard로 보여요.",
+      missing: t("이 PC에 없는 글꼴이라 Pretendard로 보여요."),
     },
   } as const;
   const copy = $derived(COPY[scope]);
@@ -130,7 +131,7 @@
 <!-- 글꼴을 고르는 화면이다. 메모의 더보기 메뉴와 설정의 일반 항목에서 처음 화면 대신 보인다. 고르는 대로 본문에 바로 적용된다. -->
 <div class="font-page" class:fill={scope === "default"} class:with-missing={missing} bind:this={page}>
   <div class="head">
-    <button type="button" class="head-button" data-keep-open aria-label="뒤로" title="뒤로" onclick={onback}>
+    <button type="button" class="head-button" data-keep-open aria-label={t("뒤로")} title={t("뒤로")} onclick={onback}>
       <ChevronLeft size={16} />
     </button>
     <span class="title">{copy.title}</span>
@@ -139,8 +140,8 @@
       class="head-button"
       class:spinning={loading}
       data-keep-open
-      aria-label="글꼴 목록 새로 고침"
-      title="글꼴 목록 새로 고침"
+      aria-label={t("글꼴 목록 새로 고침")}
+      title={t("글꼴 목록 새로 고침")}
       disabled={loading}
       onclick={() => void load(true)}
     >
@@ -155,8 +156,8 @@
       type="text"
       spellcheck="false"
       autocomplete="off"
-      placeholder="글꼴 검색"
-      aria-label="글꼴 검색"
+      placeholder={t("글꼴 검색")}
+      aria-label={t("글꼴 검색")}
       bind:this={searchInput}
       bind:value={query}
       oninput={onQueryInput}
@@ -187,7 +188,7 @@
   <div
     class="list"
     role="group"
-    aria-label="설치된 글꼴"
+    aria-label={t("설치된 글꼴")}
     bind:this={list}
     bind:clientHeight={viewHeight}
     onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
@@ -195,14 +196,14 @@
     {#if fonts === null}
       <div class="state">
         {#if failed}
-          <p>글꼴 목록을 읽지 못했어요.</p>
-          <button type="button" class="retry" data-keep-open onclick={() => void load(true)}>다시 시도</button>
+          <p>{t("글꼴 목록을 읽지 못했어요.")}</p>
+          <button type="button" class="retry" data-keep-open onclick={() => void load(true)}>{t("다시 시도")}</button>
         {:else}
-          <p>글꼴을 불러오는 중이에요.</p>
+          <p>{t("글꼴을 불러오는 중이에요.")}</p>
         {/if}
       </div>
     {:else if filtered.length === 0}
-      <div class="state"><p>찾는 글꼴이 없어요.</p></div>
+      <div class="state"><p>{t("찾는 글꼴이 없어요.")}</p></div>
     {:else}
       <div class="rows" style:height="{filtered.length * ROW_HEIGHT}px">
         {#each visible as font, offset (font.family)}

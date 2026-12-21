@@ -1,5 +1,7 @@
 import glyphs from "virtual:ui-glyphs";
 
+import { language } from "../i18n";
+
 export type GlyphWindow = keyof typeof glyphs;
 
 /**
@@ -12,6 +14,8 @@ export type GlyphWindow = keyof typeof glyphs;
 let warmed = false;
 
 export function warmGlyphs(kind: GlyphWindow): void {
+  // 모아 둔 글자는 한국어 문구의 것이다. 영어 화면의 글자는 첫 화면에서 이미 불러온다.
+  if (language !== "ko") return;
   if (warmed || typeof document === "undefined" || !document.fonts?.load) return;
   warmed = true;
   const run = (): void => {
