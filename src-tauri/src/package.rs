@@ -134,6 +134,30 @@ pub fn relaunch_for_startup() -> bool {
     false
 }
 
+/// 스토어판의 자동 시작이 Windows에서 켜져 있는지다. 알 수 없으면 꺼진 것으로 본다.
+#[cfg(windows)]
+pub fn startup_enabled() -> bool {
+    use windows::ApplicationModel::{StartupTask, StartupTaskState};
+    use windows::core::HSTRING;
+
+    // `set_startup`과 같은 까닭으로 따로 실행한다.
+    let work = std::thread::spawn(|| -> windows::core::Result<bool> {
+        let state = StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?
+            .join()?
+            .State()?;
+        Ok(matches!(
+            state,
+            StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy
+        ))
+    });
+    matches!(work.join(), Ok(Ok(true)))
+}
+
+#[cfg(not(windows))]
+pub fn startup_enabled() -> bool {
+    false
+}
+
 /// 스토어판의 자동 시작을 켜거나 끈다. 사용자가 작업 관리자에서 꺼 두었으면 Windows가 켜지 않는다.
 #[cfg(windows)]
 pub fn set_startup(enabled: bool) -> Result<(), String> {

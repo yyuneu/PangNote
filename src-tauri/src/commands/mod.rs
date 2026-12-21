@@ -22,7 +22,7 @@ use crate::storage::StorageError;
 
 pub use note_roll::RolledNotes;
 pub use note_windows::{open_new_note_window, open_note_window_for};
-pub use settings::autostart_enabled;
+pub use settings::planned_autostart;
 pub use widgets::{
     WidgetRoom, WidgetStart, open_calendar_widget_for, open_seneca_widget_for,
     show_calendar_widget, show_seneca_widget,

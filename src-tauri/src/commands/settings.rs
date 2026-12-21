@@ -37,7 +37,7 @@ pub fn app_info(app: AppHandle, storage: State<'_, Storage>) -> AppInfo {
 /// Windows를 켤 때 앱을 자동으로 실행할지 여부다.
 #[tauri::command]
 pub async fn get_autostart(storage: State<'_, Storage>) -> Result<bool, StorageError> {
-    Ok(autostart_enabled(&storage))
+    Ok(planned_autostart(&storage).unwrap_or_else(package::startup_enabled))
 }
 
 #[tauri::command]
@@ -51,16 +51,14 @@ pub async fn set_autostart(storage: State<'_, Storage>, enabled: bool) -> Result
     autostart::apply(enabled).map_err(StorageError::Other)
 }
 
-/// 설정에 저장된 자동 시작 여부다. 값이 없으면 켜진 것으로 본다.
-pub fn autostart_enabled(storage: &Storage) -> bool {
-    !matches!(
-        storage
-            .get_setting(autostart::SETTING_KEY)
-            .ok()
-            .flatten()
-            .as_deref(),
-        Some("0")
-    )
+/// 앱을 시작할 때 적용할 자동 시작 여부다. `None`이면 사용자가 아직 고르지 않은 스토어판이다.
+pub fn planned_autostart(storage: &Storage) -> Option<bool> {
+    let saved = storage
+        .get_setting(autostart::SETTING_KEY)
+        .ok()
+        .flatten()
+        .map(|value| value != "0");
+    autostart::planned(saved, package::is_packaged())
 }
 
 /// 설정 값을 조회한다. 저장된 값이 없으면 `null`을 반환한다.
