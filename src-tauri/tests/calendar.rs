@@ -1740,6 +1740,48 @@ fn 기준_일만_바뀌어도_다른_날의_예외를_남기지_않는다() {
     storage.shutdown();
 }
 
+#[test]
+fn 첫_일정부터_이후를_고치면_하나만_고친_값이_남지_않는다() {
+    let (_dir, _path, storage) = open();
+    let at = |time: &str, date: &str| EventInput {
+        start_time: Some(time.into()),
+        end_time: None,
+        ..repeating("회의", date, repeat(Freq::Weekly))
+    };
+    let id = block_on(storage.create_event(at("10:00", "2026-12-04")))
+        .unwrap()
+        .id;
+    // 첫 일정은 시각과 날짜를 따로 고치고, 뒤의 하루는 지워 둔다.
+    let update = |occurrence: &str, scope, input| {
+        block_on(storage.update_event(id.clone(), Some(occurrence.into()), scope, input)).unwrap();
+    };
+    update("2026-12-04", Scope::One, at("15:00", "2026-12-05"));
+    block_on(storage.delete_event(id.clone(), Some("2026-12-18".into()), Scope::One)).unwrap();
+
+    update("2026-12-04", Scope::Following, at("16:00", "2026-12-05"));
+    let shown = |storage: &Storage| -> Vec<(String, Option<String>)> {
+        december(storage)
+            .iter()
+            .map(|item| (item.date.clone(), item.start_time.clone()))
+            .collect()
+    };
+    let at16 = |date: &str| (date.to_owned(), Some("16:00".to_owned()));
+    assert_eq!(
+        shown(&storage),
+        [
+            at16("2026-12-05"),
+            at16("2026-12-11"),
+            at16("2026-12-18"),
+            at16("2026-12-25")
+        ]
+    );
+
+    // 하루 더 옮기면 첫 일정은 화면에서 고른 날에 보인다.
+    update("2026-12-04", Scope::Following, at("16:00", "2026-12-06"));
+    assert_eq!(shown(&storage)[0], at16("2026-12-06"));
+    storage.shutdown();
+}
+
 /// 매주 금요일의 회의를 만들고 12월 18일만 제목, 설명, 시각, 날짜(토요일)를 고쳐 둔다.
 fn meeting_with_special_day(storage: &Storage) -> String {
     let made = block_on(storage.create_event(EventInput {
