@@ -42,14 +42,13 @@ export function applyMotion(next: MotionChoice): void {
   for (const listener of listeners) listener();
 }
 
+/** 저장된 값을 읽어 적용한다. 읽지 못하면 지금 적용한 값을 그대로 둔다. 처음에는 Windows를 따르는 상태다. */
 async function loadMotion(): Promise<void> {
-  let next: MotionChoice = null;
   try {
-    next = parseMotion(await getSetting(KEY));
+    applyMotion(parseMotion(await getSetting(KEY)));
   } catch {
-    // 읽지 못하면 Windows를 따른다
+    // 지금 값을 그대로 쓴다
   }
-  applyMotion(next);
 }
 
 /** 움직임을 켜거나 끄고 모든 창에 알린다. */

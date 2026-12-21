@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const setSetting = vi.hoisted(() => vi.fn(async (_key: string, _value: string) => {}));
-vi.mock("../ipc/notes", () => ({ getSetting: vi.fn(async () => null), setSetting }));
-vi.mock("@tauri-apps/api/event", () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }));
+const { getSetting, setSetting, heard } = vi.hoisted(() => ({
+  getSetting: vi.fn(async (_key: string): Promise<string | null> => null),
+  setSetting: vi.fn(async (_key: string, _value: string) => {}),
+  heard: [] as (() => void)[],
+}));
+vi.mock("../ipc/notes", () => ({ getSetting, setSetting }));
+vi.mock("@tauri-apps/api/event", () => ({
+  emit: vi.fn(async () => {}),
+  listen: vi.fn(async (_event: string, handler: () => void) => {
+    heard.push(handler);
+    return () => {};
+  }),
+}));
 
-import { applyMotion, motionEnabled, onMotionChange, parseMotion, saveMotion } from "./preference";
+import { applyMotion, motionEnabled, motionReady, onMotionChange, parseMotion, saveMotion, startMotion } from "./preference";
 import { prefersReducedMotion } from "./prefersReducedMotion";
 
 describe("움직임 설정", () => {
@@ -13,7 +23,7 @@ describe("움직임 설정", () => {
   beforeEach(() => {
     reduced = false;
     setSetting.mockClear();
-    vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+    vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener: () => {} }));
   });
 
   afterEach(() => {
@@ -65,6 +75,23 @@ describe("움직임 설정", () => {
     setSetting.mockRejectedValueOnce(new Error("저장 실패"));
     await expect(saveMotion(false)).rejects.toThrow();
     expect(motionEnabled()).toBe(true);
+  });
+
+  it("다른 창에서 바꾼 값을 따르고, 읽지 못하면 지금 값을 지킨다", async () => {
+    reduced = true;
+    getSetting.mockResolvedValueOnce("on");
+    startMotion();
+    expect(motionEnabled()).toBe(false);
+    await motionReady;
+    expect(motionEnabled()).toBe(true);
+    getSetting.mockRejectedValueOnce(new Error("읽기 실패"));
+    heard.at(-1)?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(motionEnabled()).toBe(true);
+    getSetting.mockResolvedValueOnce("");
+    heard.at(-1)?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(motionEnabled()).toBe(false);
   });
 
   it("바뀌면 알린다", () => {
