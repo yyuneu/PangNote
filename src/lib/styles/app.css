@@ -465,10 +465,12 @@ input {
   scale: 1 !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+/* 움직임을 줄이는지는 앱 설정과 Windows 설정으로 정한다(motion/preference.ts). 미디어 쿼리를 바로 쓰지 않는다. */
+:root[data-motion="reduced"] {
+  &,
+  & *,
+  & *::before,
+  & *::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;

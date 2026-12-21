@@ -945,10 +945,8 @@
     scale: 0.96;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .widget {
-      animation: none;
-      transition: none;
-    }
+  :global([data-motion="reduced"]) .widget {
+    animation: none;
+    transition: none;
   }
 </style>

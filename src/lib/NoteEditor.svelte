@@ -2998,10 +2998,8 @@
     --pn-image-max-height: 300px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .body :global(.pn-image[data-state="storing"]::after) {
-      animation: none;
-    }
+  :global([data-motion="reduced"]) .body :global(.pn-image[data-state="storing"]::after) {
+    animation: none;
   }
 
   /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
@@ -3029,11 +3027,9 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .body :global(.pn-filelink.opening) {
-      animation: none;
-      opacity: 0.6;
-    }
+  :global([data-motion="reduced"]) .body :global(.pn-filelink.opening) {
+    animation: none;
+    opacity: 0.6;
   }
 
   .style-pick {

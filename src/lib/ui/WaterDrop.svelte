@@ -589,10 +589,8 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .icon.new {
-      animation: none;
-    }
+  :global([data-motion="reduced"]) .icon.new {
+    animation: none;
   }
 
   .icon.warn {

@@ -496,9 +496,7 @@
     background: var(--pn-hover);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .head-button.spinning :global(svg) {
-      animation: none;
-    }
+  :global([data-motion="reduced"]) .head-button.spinning :global(svg) {
+    animation: none;
   }
 </style>
