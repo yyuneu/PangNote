@@ -585,7 +585,7 @@
               <span class="muted">버전 {info?.version ?? ""}</span>
             </div>
             <p class="text" use:enter={{ index: 1 }}>
-              모든 메모는 이 PC에만 저장되고 어디로도 보내지 않아요. 인터넷은 새 버전을 확인하고 받을 때만 써요.
+              모든 메모는 이 PC에만 저장되고 어디로도 보내지 않아요. 인터넷은 새 버전을 확인하고 받을 때와 패치노트를 볼 때만 써요.
             </p>
             <div class="block" use:enter={{ index: 2 }}>
               <strong class="block-title">백업 위치</strong>

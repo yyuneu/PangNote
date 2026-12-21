@@ -1499,6 +1499,8 @@
   .folder-pick :global(.menu) {
     right: auto;
     left: 0;
+    /* 사이드바와 목록을 뺀 폭이다. 이름이 길어도 메뉴가 창 밖으로 나가지 않는다. */
+    max-width: min(320px, calc(100vw - 508px));
     max-height: 320px;
     overflow-y: auto;
   }
