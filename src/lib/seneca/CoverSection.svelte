@@ -341,7 +341,7 @@
   }
 
   /* 계산기는 창을 가득 채우므로 창의 폭으로 좁은 때를 안다. 좁으면 그림과 크기를 위아래로 둔다. */
-  @media (max-width: 400px) {
+  @media (max-width: 432px) {
     .result {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -497,9 +497,9 @@
 
   /* 크기를 누르면 복사한다. 올리면 옅은 바탕과 복사 아이콘이 나타나고, 복사하면 아이콘이 체크로 바뀐다. */
   .size {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
     max-width: calc(100% + 12px);
     margin: 0 -6px;
     padding: 2px 6px;
@@ -526,9 +526,14 @@
     white-space: nowrap;
   }
 
+  /* 기본 폭의 창에서 크기가 잘리지 않도록 자리를 차지하지 않고 글자 끝에 겹친다. */
   .size-icon {
+    position: absolute;
+    right: 4px;
     display: inline-flex;
-    flex: none;
+    padding: 2px;
+    border-radius: 4px;
+    background: var(--pn-accent-soft);
     color: var(--pn-accent-text);
     opacity: 0;
     scale: 0.6;
