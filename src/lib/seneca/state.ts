@@ -378,7 +378,8 @@ export function historyTitle(state: CalcState, sheets: number): string {
   const groups = activeGroups(state);
   const first = groups[0];
   if (groups.length === 1) {
-    return clipName(`${paperLabel(first)} · ${numberText(first.count)}${first.unit === "sheets" ? t("장") : t("쪽")}`);
+    const count = numberText(first.count);
+    return clipName(`${paperLabel(first)} · ${first.unit === "sheets" ? t("{0}장", count) : t("{0}쪽", count)}`);
   }
   return clipName(t("{0} 외 {1}종 · {2}장", paperLabel(first), groups.length - 1, sheets));
 }

@@ -1049,6 +1049,7 @@ export const EN: Record<string, string> = {
   // 세네카: 메모에 넣는 계산 내역
   "직접 입력한 용지": "Custom paper",
   "{0}장": "{0} {0|sheet|sheets}",
+  "{0}쪽": "{0} {0|page|pages}",
   "{0}쪽({1})": "{0} {0|page|pages} ({1})",
   "{0} 외 {1}종 · {2}장": "{0} + {1} more · {2} sheets",
   "사용자 지정 용지": "Custom paper",
