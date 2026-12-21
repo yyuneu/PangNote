@@ -8,7 +8,8 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
-  import { t } from "../i18n";
+  import { language, t } from "../i18n";
+  import { formatDateTime } from "../time";
   import { MAX_NAME_CHARS, type HistoryEntry } from "../ipc/seneca";
   import { fold } from "./catalog";
   import { expand, listFlip, springPop } from "../motion/transitions";
@@ -67,7 +68,8 @@
 
   function when(entry: HistoryEntry): string {
     const date = new Date(entry.createdAt);
-    return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
+    if (Number.isNaN(date.getTime())) return "";
+    return language === "en" ? formatDateTime(date) : dateFormat.format(date);
   }
 
   function startRename(entry: HistoryEntry): void {
