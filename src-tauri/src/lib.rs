@@ -1,6 +1,8 @@
 mod autostart;
 #[cfg(feature = "bench")]
 mod bench;
+#[cfg(windows)]
+mod com;
 mod commands;
 mod fonts;
 pub mod image;

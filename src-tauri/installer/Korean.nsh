@@ -25,4 +25,4 @@ LangString webview2DownloadSuccess ${LANG_KOREAN} "WebView2 부트스트래퍼�
 LangString webview2Downloading ${LANG_KOREAN} "WebView2 부트스트래퍼 다운로드 중..."
 LangString webview2InstallError ${LANG_KOREAN} "오류: 종료 코드 $Webview2InstallExitCode로 WebView2를 설치하지 못했습니다."
 LangString webview2InstallSuccess ${LANG_KOREAN} "WebView2가 성공적으로 설치되었습니다."
-LangString deleteAppData ${LANG_KOREAN} "메모와 백업까지 모두 삭제하기 (되돌릴 수 없어요)"
+LangString deleteAppData ${LANG_KOREAN} "메모와 백업 삭제하기 (되돌릴 수 없어요. .pangnote 폴더는 남아요)"

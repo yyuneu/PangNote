@@ -533,6 +533,7 @@ mod shell {
 
     /// Windows가 이 확장자를 열면 위험한 형식으로 보는지 확인한다. `ext`는 점 없는 확장자다.
     pub fn is_dangerous(ext: &str) -> bool {
+        crate::com::keep_mta();
         let assoc = HSTRING::from(format!(".{ext}"));
         unsafe { AssocIsDangerous(&assoc) }.as_bool()
     }

@@ -144,6 +144,7 @@ mod platform {
 
     impl Com {
         fn new() -> Self {
+            crate::com::keep_mta();
             // SAFETY: 이 스레드에서만 쓰고, 성공했을 때만 짝이 되는 해제를 부른다.
             Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
         }

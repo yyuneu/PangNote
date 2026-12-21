@@ -493,7 +493,7 @@
         {/each}
       </ul>
       {#if notes.length >= limit}
-        <p class="more">최근 {limit}개까지 보여요. 검색으로 더 찾아 주세요.</p>
+        <p class="more">앞에서부터 {limit}개까지 보여요. 검색으로 더 찾아 주세요.</p>
       {/if}
     {/if}
     {/key}

@@ -612,6 +612,9 @@ pub fn update(
             let mut anchor_day = None;
             // 예외를 남길 연 날의 원래 날짜와 새 날짜다.
             let mut opened = None;
+            // 첫 일정부터 이후를 모두 고치면 일정을 나누지 않고, 새로 시작하는 것처럼 예외를 모두 지운다.
+            let restart = target.is_some() && scope == Scope::Following && input.repeat.is_some();
+            let shown = input.date.clone();
             if let Some((occurrence, index)) = target
                 && input.repeat.is_some()
             {
@@ -647,7 +650,17 @@ pub fn update(
                 && anchor_day == row.anchor_day
                 && same_pattern(&input.repeat, &row.repeat);
             update_row(&tx, id, &input, anchor_day)?;
-            if !same_dates {
+            if restart {
+                tx.execute("DELETE FROM event_exceptions WHERE event_id = ?1", [id])?;
+                // 첫 일정만 다른 날로 옮겨 두었으면 그 날에 보이게 한다.
+                if shown != input.date {
+                    tx.execute(
+                        "INSERT INTO event_exceptions (event_id, occurrence_date, date)
+                         VALUES (?1, ?2, ?3)",
+                        params![id, input.date, shown],
+                    )?;
+                }
+            } else if !same_dates {
                 // 반복의 날짜가 바뀌면 원래 날짜를 키로 하는 예외가 맞지 않는다.
                 let (from, to) = opened.unzip();
                 tx.execute(

@@ -46,6 +46,11 @@
   const allowanceOk = $derived(inRange(allowanceText));
   const bleedOk = $derived(inRange(bleedText));
 
+  // 고치던 프리셋을 지우면 입력 칸을 닫는다.
+  $effect(() => {
+    if (editing !== null && editing !== "new" && !presets.some((preset) => preset.id === editing)) editing = null;
+  });
+
   function startNew(): void {
     editing = "new";
     name = "";
