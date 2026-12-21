@@ -352,10 +352,8 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .water .wave,
-    .drops i {
-      animation: none;
-    }
+  :global([data-motion="reduced"]) .water .wave,
+  :global([data-motion="reduced"]) .drops i {
+    animation: none;
   }
 </style>

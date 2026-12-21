@@ -953,11 +953,9 @@
   }
 
   /* 움직임을 줄이는 설정에서는 차례로 나타나는 지연도 없앤다. */
-  @media (prefers-reduced-motion: reduce) {
-    .arrow,
-    .label.placed {
-      animation-delay: 0s;
-    }
+  :global([data-motion="reduced"]) .arrow,
+  :global([data-motion="reduced"]) .label.placed {
+    animation-delay: 0s;
   }
 
   @keyframes fade {

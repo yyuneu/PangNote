@@ -178,10 +178,8 @@
       opacity 200ms var(--pn-ease-soft);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .pill {
-      transition: none;
-    }
+  :global([data-motion="reduced"]) .pill {
+    transition: none;
   }
 
   /* 강조 배경의 위에 그린다. */

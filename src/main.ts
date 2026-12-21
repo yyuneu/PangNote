@@ -3,6 +3,7 @@ import "./lib/styles/app.css";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { startDefaultFont } from "./lib/defaultFont";
+import { startMotion } from "./lib/motion/preference";
 import { startTheme } from "./lib/theme/store";
 
 const target = document.getElementById("app");
@@ -14,6 +15,8 @@ if (!target) {
 startTheme();
 // 기본 글꼴도 창이 보이기 전에 입힌다.
 startDefaultFont();
+// 움직임 설정도 첫 화면이 나타나기 전에 정한다.
+startMotion();
 mount(App, { target });
 
 // 측정용 빌드에서만 포함된다. 일반 빌드에서는 조건이 거짓으로 고정되어 번들에서 제거된다.

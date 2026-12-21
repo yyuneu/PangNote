@@ -38,6 +38,8 @@
   import { getImageUsage, type ImageUsage } from "../ipc/images";
   import { UPDATE_NOTIFY_KEY } from "../ipc/update";
   import { enter } from "../motion/enter";
+  import { motionEnabled, onMotionChange, saveMotion } from "../motion/preference";
+  import { systemPrefersReducedMotion } from "../motion/prefersReducedMotion";
   import { SlidingIndicator } from "../motion/slidingIndicator";
   import { fadeIn, fadeSoft, popIn, popOut } from "../motion/transitions";
   import { formatDateTime } from "../time";
@@ -68,6 +70,10 @@
   let taskbar = $state<TaskbarPolicy | null>(null);
   /** 새 버전을 확인하고 알릴지 여부다. */
   let updateNotify = $state<boolean | null>(null);
+  /** 움직임을 보이는지다. */
+  let motion = $state(motionEnabled());
+  /** Windows에서 애니메이션을 꺼 두었는지다. */
+  let systemStill = $state(systemPrefersReducedMotion());
   let backups = $state<BackupInfo[] | null>(null);
   /** 메모의 이미지가 차지하는 용량이다. 읽기 전에는 `null`이다. */
   let imageUsage = $state<ImageUsage | null>(null);
@@ -167,6 +173,23 @@
       updateNotify = before;
       report(cause);
     }
+  }
+
+  /** 움직임 설정을 저장하는 줄이다. 잇달아 바꿔도 바꾼 차례대로 저장한다. */
+  let motionSaving: Promise<void> = Promise.resolve();
+
+  /** 움직임을 켜거나 끈다. 저장하면 열려 있는 모든 창에 바로 적용된다. 저장하지 못하면 저장된 값으로 되돌린다. */
+  function toggleMotion(next: boolean): void {
+    motion = next;
+    error = null;
+    motionSaving = motionSaving.then(async () => {
+      try {
+        await saveMotion(next);
+      } catch (cause) {
+        report(cause);
+        motion = motionEnabled();
+      }
+    });
   }
 
   /** 기본 글꼴을 저장하는 줄이다. 잇달아 골라도 고른 차례대로 저장해 마지막에 고른 글꼴이 남는다. */
@@ -343,8 +366,13 @@
     }
     // 다른 창에서 바꾸면 여기에도 반영한다.
     const stopFont = onDefaultFontChange((font) => (defaultFont = font));
+    const stopMotion = onMotionChange(() => {
+      motion = motionEnabled();
+      systemStill = systemPrefersReducedMotion();
+    });
     return () => {
       stopFont();
+      stopMotion();
       window.removeEventListener("keydown", onKeydown, true);
       previousFocus?.focus();
     };
@@ -433,6 +461,19 @@
             </div>
             <div class="row" use:enter={{ index: 1 }}>
               <div class="label">
+                <strong>움직임 효과</strong>
+                <span>
+                  {#if systemStill}
+                    Windows의 애니메이션이 꺼져 있어요. 켜면 pangnote만 움직여요.
+                  {:else}
+                    메뉴와 목록, 단추가 부드럽게 움직여요. 끄면 움직임 없이 바로 바뀌어요.
+                  {/if}
+                </span>
+              </div>
+              <Toggle checked={motion} label="움직임 효과" onchange={toggleMotion} />
+            </div>
+            <div class="row" use:enter={{ index: 2 }}>
+              <div class="label">
                 <strong>새 버전 알림</strong>
                 <span>하루에 한 번 새 버전이 있는지 확인하고 알려 드려요. 메모 내용은 보내지 않아요.</span>
               </div>
@@ -443,17 +484,17 @@
                 onchange={(next) => void toggleUpdateNotify(next)}
               />
             </div>
-            <div class="row" use:enter={{ index: 2 }}>
+            <div class="row" use:enter={{ index: 3 }}>
               <UpdateRow version={info?.version ?? ""} />
             </div>
-            <div class="row" use:enter={{ index: 3 }}>
+            <div class="row" use:enter={{ index: 4 }}>
               <div class="label">
                 <strong>자동 저장</strong>
                 <span>입력하는 내용을 바로 저장해요. 끌 수 없어요.</span>
               </div>
               <span class="always">항상 켜짐</span>
             </div>
-            <div class="row" use:enter={{ index: 4 }}>
+            <div class="row" use:enter={{ index: 5 }}>
               <div class="label">
                 <strong>기본 글꼴</strong>
                 <span>메모 본문에 쓰는 글꼴이에요. 이 PC에 설치된 글꼴에서 골라요. 메모마다 다른 글꼴은 메모의 더보기 메뉴에서 골라요.</span>
