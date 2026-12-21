@@ -29,9 +29,10 @@ for (const [key, value] of Object.entries(identity)) {
   if (!value) throw new Error(`패키지 정보가 없다: ${key}. MSIX_ 환경 변수를 지정한다`);
 }
 
-// 스토어는 버전의 첫 자리가 0인 패키지를 받지 않고, 넷째 자리는 0이어야 한다. 첫 자리에 1을 더한다(0.4.0 → 1.4.0.0).
+// 스토어는 버전의 첫 자리가 0인 패키지를 받지 않고, 넷째 자리는 0이어야 한다(1.0.0 → 1.0.0.0).
 const [major, minor, patch] = config.version.split(".").map(Number);
-const version = `${major + 1}.${minor}.${patch}.0`;
+if (major < 1) throw new Error(`스토어는 첫 자리가 0인 버전을 받지 않는다: ${config.version}`);
+const version = `${major}.${minor}.${patch}.0`;
 
 const exe = join(release, "pangnote.exe");
 const isBenchExe = readFileSync(exe).includes("com.pangnote.desktop.bench");
