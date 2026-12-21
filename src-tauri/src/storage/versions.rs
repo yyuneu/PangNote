@@ -53,12 +53,13 @@ pub(super) fn is_due(tx: &Transaction<'_>, note_id: &str) -> Result<bool, Storag
     Ok(elapsed.is_none_or(|seconds| !(0.0..VERSION_INTERVAL_SECONDS as f64).contains(&seconds)))
 }
 
-/// 메모의 지금 내용을 버전으로 남긴다. 제목과 본문 글자가 모두 비어 있으면(막 만든 메모) 남기지 않는다.
+/// 메모의 지금 내용을 버전으로 남긴다. 제목과 본문이 모두 비어 있으면(막 만든 메모) 남기지 않는다.
+/// 이미지만 있는 메모는 본문 글자는 없지만 미리보기에 이미지 표시가 있으므로 남긴다.
 pub(super) fn record_current(tx: &Transaction<'_>, note_id: &str) -> Result<(), StorageError> {
     let current: Option<(i64, String, String, String, bool)> = tx
         .query_row(
             "SELECT revision, title, doc, preview,
-                    trim(title) = '' AND trim(plain_text) = ''
+                    trim(title) = '' AND trim(plain_text) = '' AND trim(preview) = ''
              FROM notes WHERE id = ?1",
             [note_id],
             |row| {

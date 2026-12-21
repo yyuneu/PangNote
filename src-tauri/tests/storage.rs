@@ -2008,9 +2008,11 @@ fn 다시_쓰거나_버전_기록에_남은_이미지는_지우지_않는다() {
         )
         .unwrap();
     drop(conn);
-    let expected = usize::from(versions == 0);
+    // 이미지만 있던 메모도 버전을 남겨 되돌릴 수 있다.
+    assert_eq!(versions, 1);
     assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
     age_unused(&path, pangnote_lib::storage::KEEP_UNUSED_DAYS + 1);
-    assert_eq!(block_on(storage.sweep_images()).unwrap(), expected);
+    assert_eq!(block_on(storage.sweep_images()).unwrap(), 0);
+    assert!(storage.image_meta(&id).unwrap().is_some());
     storage.shutdown();
 }
