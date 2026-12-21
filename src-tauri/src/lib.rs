@@ -205,7 +205,7 @@ pub fn run() {
             app.manage(commands::images::ImageWindowTarget::default());
             let storage = app.state::<Storage>();
             // 다른 판에서 자동 시작을 껐으면 이 판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
-            if autostarted && !commands::autostart_enabled(&storage) {
+            if autostarted && commands::planned_autostart(&storage) == Some(false) {
                 let _ = autostart::apply(false);
                 app.handle().exit(0);
                 return Ok(());
@@ -260,9 +260,11 @@ pub fn run() {
 
             // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
             // 스토어판은 Windows의 대답을 기다리므로 창이 뜨는 것을 막지 않게 따로 한다.
-            let enabled = commands::autostart_enabled(&app.state::<Storage>());
+            let planned = commands::planned_autostart(&app.state::<Storage>());
             std::thread::spawn(move || {
-                let _ = autostart::apply(enabled);
+                if let Some(enabled) = planned {
+                    let _ = autostart::apply(enabled);
+                }
                 if moving && autostart::is_registered() {
                     show_message(OLD_APP_LEFT, Tone::Info);
                 }

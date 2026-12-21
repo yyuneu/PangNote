@@ -520,6 +520,15 @@ pub fn take_pending(app: &AppHandle) -> Option<Pending> {
         .and_then(|updates| updates.lock().pending.take())
 }
 
+/// Microsoft Store에서 받은 앱인지다. 측정용 빌드는 `PANGNOTE_BENCH_UPDATE=store`로 흉내 낸다.
+pub fn from_store() -> bool {
+    #[cfg(feature = "bench")]
+    if std::env::var(crate::bench::UPDATE_ENV).is_ok_and(|value| value == "store") {
+        return true;
+    }
+    crate::package::is_packaged()
+}
+
 /// 새 버전을 받는 곳을 연다. 설치 파일판은 릴리스 페이지, 스토어판은 스토어의 업데이트 화면이다.
 /// 열었으면 설치할 동안 같은 버전을 다시 알리지 않는다. 저장을 기다리므로 별도 스레드에서 부른다.
 pub fn open(app: &AppHandle) -> Result<(), String> {
