@@ -558,7 +558,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           if (morphing !== animation) return;
           morphing = null;
           img.style.objectFit = "";
-          if (opening && dom.isConnected) dom.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+          if (opening && dom.isConnected) dom.scrollIntoView({ block: "nearest", inline: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
           dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: false }));
         };
         animation.finished.then(done, done);

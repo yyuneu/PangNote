@@ -95,7 +95,7 @@ export class SlidingIndicator {
     if (axis === 'horizontal') {
       indicator.style.width = `${target.width}px`
       if (group.scrollWidth > group.clientWidth) {
-        group.scrollTo({ left: button.offsetLeft - SCROLL_PADDING, behavior: 'smooth' })
+        group.scrollTo({ left: button.offsetLeft - SCROLL_PADDING, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
       }
     } else if (axis === 'box') {
       indicator.style.width = `${target.width}px`
