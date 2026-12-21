@@ -6,14 +6,15 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::autostart;
+use crate::i18n;
 use crate::package;
 use crate::shortcut;
 use crate::storage::{Storage, StorageError};
 use crate::taskbar::{self, TaskbarPolicy};
 
 use super::{
-    CALENDAR_WINDOW, CALENDAR_WINDOW_ID, NOTE_WINDOW_PREFIX, SENECA_WINDOW, SENECA_WINDOW_ID,
-    TASKBAR_POLICY_CHANGED, window_error,
+    CALENDAR_WINDOW, CALENDAR_WINDOW_ID, IMAGE_WINDOW, LANGUAGE_CHANGED, NOTE_WINDOW_PREFIX,
+    SENECA_WINDOW, SENECA_WINDOW_ID, TASKBAR_POLICY_CHANGED, window_error,
 };
 
 #[derive(Serialize)]
@@ -80,6 +81,64 @@ pub async fn set_setting(
     value: String,
 ) -> Result<(), StorageError> {
     storage.set_setting(key, value).await
+}
+
+/// 화면의 언어다. `ko`나 `en`이다.
+#[tauri::command]
+pub fn language() -> &'static str {
+    i18n::code()
+}
+
+/// 언어를 저장하고 앱 전체에 적용한다. `choice`는 `ko`나 `en`이고, 비어 있으면 Windows의 언어를 따른다.
+/// 창은 알림을 받으면 저장을 마친 뒤 새 언어로 다시 불러온다.
+#[tauri::command]
+pub async fn set_language(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    choice: String,
+) -> Result<(), StorageError> {
+    storage
+        .set_setting(i18n::SETTING_KEY.to_owned(), choice.clone())
+        .await?;
+    let before = i18n::code();
+    i18n::apply(Some(&choice));
+    if i18n::code() == before {
+        return Ok(());
+    }
+    refresh_language(&app);
+    let _ = app.emit(LANGUAGE_CHANGED, i18n::code());
+    Ok(())
+}
+
+/// 알림 영역의 메뉴와 창의 제목을 지금 언어로 바꾼다.
+fn refresh_language(app: &AppHandle) {
+    let update = app.state::<crate::update::Updates>().available().is_some();
+    let _ = crate::tray::set_update(app, update);
+    for (label, title) in [
+        (CALENDAR_WINDOW, "pangnote 캘린더"),
+        (SENECA_WINDOW, "pangnote 세네카 계산기"),
+        (IMAGE_WINDOW, "pangnote 이미지"),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_title(i18n::t(title));
+        }
+    }
+}
+
+/// 되돌린 백업에 저장된 언어를 적용한다. 백업을 만든 뒤에 언어를 바꾸었으면 달라진다.
+/// 창은 백업을 되돌렸다는 알림을 받고 새 언어로 다시 불러온다.
+pub(super) fn reload_language(app: &AppHandle) {
+    let before = i18n::code();
+    i18n::apply(
+        app.state::<Storage>()
+            .get_setting(i18n::SETTING_KEY)
+            .ok()
+            .flatten()
+            .as_deref(),
+    );
+    if i18n::code() != before {
+        refresh_language(app);
+    }
 }
 
 /// 작업 표시줄 설정을 반환한다.

@@ -3,10 +3,11 @@
 use std::sync::{Mutex, PoisonError};
 
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow,
+    WebviewWindowBuilder,
 };
 
+use crate::i18n;
 use crate::storage::{
     CALENDAR_WIDGET, SENECA_WIDGET, Storage, StorageError, WidgetWindowState, WindowGeometry,
 };
@@ -225,16 +226,13 @@ pub fn open_calendar_widget_for(
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
     // 새로 띄울 때는 화면이 저장된 종류 대신 기본형으로 시작하도록 주소로 알린다.
-    let url = WebviewUrl::App(
-        match start {
-            WidgetStart::Restore => "index.html?widget=calendar",
-            WidgetStart::Fresh => "index.html?widget=calendar&start=basic",
-        }
-        .into(),
-    );
+    let url = i18n::page(match start {
+        WidgetStart::Restore => "widget=calendar",
+        WidgetStart::Fresh => "widget=calendar&start=basic",
+    });
     let window = super::build_webview_window(app, CALENDAR_WINDOW, || {
         WebviewWindowBuilder::new(app, CALENDAR_WINDOW, url.clone())
-            .title("pangnote 캘린더")
+            .title(i18n::t("pangnote 캘린더"))
             .inner_size(CALENDAR_WINDOW_SIZE.0, CALENDAR_WINDOW_SIZE.1)
             .min_inner_size(CALENDAR_WINDOW_MIN_SIZE.0, CALENDAR_WINDOW_MIN_SIZE.1)
             .decorations(false)
@@ -276,10 +274,10 @@ pub fn open_seneca_widget_for(app: &AppHandle, state: &WidgetWindowState) -> tau
         return window.set_focus();
     }
     let policy = TaskbarPolicy::load(&app.state::<Storage>());
-    let url = WebviewUrl::App("index.html?widget=seneca".into());
+    let url = i18n::page("widget=seneca");
     let window = super::build_webview_window(app, SENECA_WINDOW, || {
         WebviewWindowBuilder::new(app, SENECA_WINDOW, url.clone())
-            .title("pangnote 세네카 계산기")
+            .title(i18n::t("pangnote 세네카 계산기"))
             .inner_size(SENECA_WINDOW_SIZE.0, SENECA_WINDOW_SIZE.1)
             .min_inner_size(SENECA_WINDOW_MIN_SIZE.0, SENECA_WINDOW_MIN_SIZE.1)
             .decorations(false)

@@ -53,6 +53,8 @@ const NOTE_COLOR_CHANGED: &str = "note-color-changed";
 const NOTE_FONT_CHANGED: &str = "note-font-changed";
 /// 작업 표시줄 설정이 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 바뀐 설정이다.
 const TASKBAR_POLICY_CHANGED: &str = "taskbar-policy-changed";
+/// 화면의 언어가 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 새 언어다.
+const LANGUAGE_CHANGED: &str = "language-changed";
 /// 백업으로 되돌렸음을 메모 관리 창과 캘린더 위젯에 알리는 이벤트다. 받은 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
 /// 캘린더에 보이는 할 일이나 일정이 바뀌었음을 모든 창에 알리는 이벤트다. 캘린더를 보여 주는 창이 다시 읽는다.

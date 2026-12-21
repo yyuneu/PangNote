@@ -105,6 +105,7 @@ pub async fn restore_backup(
 
 /// 저장된 내용이 통째로 바뀌었음을 메모 관리 창과 위젯에 알린다.
 fn notify_restored(app: &AppHandle) {
+    super::settings::reload_language(app);
     let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());
     let _ = app.emit_to(SENECA_WINDOW, DATA_RESTORED, ());

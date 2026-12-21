@@ -324,8 +324,8 @@ pub fn latest(db_path: &Path) -> Option<(String, PathBuf)> {
     let created = Connection::open_in_memory()
         .ok()?
         .query_row(
-            "SELECT strftime('%Y년 %m월 %d일 %H:%M', ?1, 'unixepoch', 'localtime')",
-            [seconds],
+            "SELECT strftime(?1, ?2, 'unixepoch', 'localtime')",
+            rusqlite::params![crate::i18n::t("%Y년 %m월 %d일 %H:%M"), seconds],
             |row| row.get(0),
         )
         .ok()?;

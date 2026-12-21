@@ -5,6 +5,7 @@ mod bench;
 mod com;
 mod commands;
 mod fonts;
+mod i18n;
 pub mod image;
 mod links;
 mod package;
@@ -112,6 +113,8 @@ macro_rules! app_commands {
             commands::links::inspect_dropped_paths,
             commands::settings::get_setting,
             commands::settings::set_setting,
+            commands::settings::language,
+            commands::settings::set_language,
             commands::settings::get_taskbar_policy,
             commands::settings::set_taskbar_policy,
             commands::settings::set_taskbar_icon,
@@ -152,15 +155,17 @@ pub fn run() {
     // 업데이트를 마치고 다시 연 경우다. 업데이트하기 전에 열려 있던 창을 다시 연다.
     let reopened = update::reopened_from_args(std::env::args());
     let context = tauri::generate_context!();
+    // 저장된 언어를 읽기 전의 안내는 Windows의 언어로 보인다.
+    i18n::apply(None);
     // 화면을 그리는 구성 요소가 없으면 창을 하나도 만들지 못한다. 창마다 영어 오류가 뜨기 전에 한 번만 알린다.
     if tauri::webview_version().is_err() {
-        show_message(WEBVIEW_MISSING, Tone::Error);
+        show_message(i18n::t(WEBVIEW_MISSING), Tone::Error);
         return;
     }
     // 스토어판을 처음 실행해 설치 파일판의 메모를 옮길 차례인지다.
     let moving = first_store_run(&context.config().identifier);
     if moving && !autostarted && !wait_for_other_app(&context.config().identifier) {
-        show_message(CLOSE_OTHER_APP, Tone::Info);
+        show_message(i18n::t(CLOSE_OTHER_APP), Tone::Info);
         return;
     }
 
@@ -195,6 +200,14 @@ pub fn run() {
                     return Err(error);
                 }
             };
+            // 창의 제목과 주소에 언어가 들어가므로 창을 만들기 전에 정한다.
+            i18n::apply(
+                storage
+                    .get_setting(i18n::SETTING_KEY)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            );
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
@@ -266,7 +279,7 @@ pub fn run() {
                     let _ = autostart::apply(enabled);
                 }
                 if moving && autostart::is_registered() {
-                    show_message(OLD_APP_LEFT, Tone::Info);
+                    show_message(i18n::t(OLD_APP_LEFT), Tone::Info);
                 }
             });
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
@@ -334,7 +347,7 @@ pub fn run() {
             }
             // 저장을 모두 마쳤으므로 받아 둔 새 버전을 설치해도 된다.
             if pending.is_some_and(|pending| pending.launch().is_err()) {
-                show_message(INSTALL_FAILED, Tone::Error);
+                show_message(i18n::t(INSTALL_FAILED), Tone::Error);
             }
         }
         _ => {}
@@ -348,15 +361,16 @@ pub fn run() {
 fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>) -> String {
     let backup = backup
         .map(|(created, dir)| {
-            format!(
-                "가장 최근 백업은 {created}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{}\n\n",
-                dir.display()
+            i18n::fill(
+                "가장 최근 백업은 {0}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{1}\n\n",
+                &[&created, &dir.display().to_string()],
             )
         })
         .unwrap_or_default();
-    format!(
+    i18n::fill(
         "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
-         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{backup}{detail}"
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{0}{1}",
+        &[&backup, detail],
     )
 }
 
