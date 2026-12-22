@@ -275,13 +275,12 @@ pub fn run() {
             // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
             // 스토어판은 Windows의 대답을 기다리므로 창이 뜨는 것을 막지 않게 따로 한다.
             let planned = commands::planned_autostart(&app.state::<Storage>());
+            let handle = app.handle().clone();
             std::thread::spawn(move || {
                 if let Some(enabled) = planned {
                     let _ = autostart::apply(enabled);
                 }
-                if moving && let Some(uninstaller) = old_app::uninstaller() {
-                    offer_removal(&uninstaller);
-                }
+                offer_removal_once(&handle, moving);
             });
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
             let _ = tray::setup(app);
@@ -380,7 +379,8 @@ const WEBVIEW_MISSING: &str = "화면을 그리는 Microsoft Edge WebView2 Runti
 const INSTALL_FAILED: &str = "새 버전의 설치를 시작하지 못했어요. 메모와 설정은 그대로 있어요.\n\n\
      pangnote를 다시 실행해 한 번 더 업데이트해 주세요.";
 const CLOSE_OTHER_APP: &str = "설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n\
-     알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.";
+     알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.\n\n\
+     이미 종료했다면 메모를 옮기는 중일 수 있어요. 잠시 기다린 뒤 다시 실행해 주세요.";
 const REMOVE_OLD_APP: &str = "메모와 설정을 모두 옮겼어요.\n\n\
      설치 파일로 설치한 이전 pangnote를 지금 제거할까요? 제거해도 메모는 그대로 있어요.\n\n\
      작업 표시줄에 고정한 이전 아이콘은 사라지니 새로 고정해 주세요.";
@@ -451,10 +451,11 @@ fn show_message(text: &str, tone: Tone) {
 fn show_message(_text: &str, _tone: Tone) {}
 
 /// Windows의 알림 창으로 묻는다. "예"를 누르면 참이다. 단추의 말은 Windows의 언어를 따른다.
+/// 뒤이어 열리는 앱의 창에 가려지지 않게 맨 위에 둔다.
 #[cfg(windows)]
 fn ask(text: &str) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+        IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
     };
     use windows::core::HSTRING;
 
@@ -465,7 +466,7 @@ fn ask(text: &str) -> bool {
             None,
             &text,
             &HSTRING::from("pangnote"),
-            MB_YESNO | MB_SETFOREGROUND | MB_ICONQUESTION,
+            MB_YESNO | MB_SETFOREGROUND | MB_TOPMOST | MB_ICONQUESTION,
         )
     };
     answer == IDYES
@@ -476,12 +477,37 @@ fn ask(_text: &str) -> bool {
     false
 }
 
+/// 설치 파일판을 제거할지 묻고 아직 답을 듣지 못했음을 담는 설정 키다.
+const ASK_REMOVAL_KEY: &str = "old_app.ask";
+
+/// 메모를 옮긴 실행(`moving`)에서 설치 파일판을 제거할지 묻는다. 답하기 전에 앱이 끝났으면 다음 실행에서 다시 묻는다.
+fn offer_removal_once(app: &tauri::AppHandle, moving: bool) {
+    let storage = app.state::<Storage>();
+    let unanswered =
+        || matches!(storage.get_setting(ASK_REMOVAL_KEY), Ok(Some(value)) if value == "1");
+    if !package::is_packaged() || !(moving || unanswered()) {
+        return;
+    }
+    let Some(uninstaller) = old_app::uninstaller() else {
+        return;
+    };
+    let mark = |value: &str| {
+        let _ = tauri::async_runtime::block_on(
+            storage.set_setting(ASK_REMOVAL_KEY.into(), value.into()),
+        );
+    };
+    mark("1");
+    offer_removal(&uninstaller, || mark("0"));
+}
+
 /// 메모를 옮긴 뒤 남은 설치 파일판을 제거할지 묻고, 그러겠다고 하면 제거한다.
 ///
 /// 설치 파일판을 제거하면 자동 시작 등록도 사라진다. 스토어판은 동의 없이 자동 시작을 켤 수 없으므로(정책 10.2.8)
 /// 등록되어 있었으면 이어서 켤지 묻는다. 묻지 않으면 PC를 켤 때 띄워 둔 메모가 말없이 나타나지 않는다.
-fn offer_removal(uninstaller: &std::path::Path) {
-    if !ask(i18n::t(REMOVE_OLD_APP)) {
+fn offer_removal(uninstaller: &std::path::Path, answered: impl FnOnce()) {
+    let agreed = ask(i18n::t(REMOVE_OLD_APP));
+    answered();
+    if !agreed {
         return;
     }
     let autostarted = autostart::is_registered();
