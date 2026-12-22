@@ -92,7 +92,6 @@
   /** 글씨의 크기를 재기 위한 요소다. 항목의 `target`으로 찾는다. */
   const labelElements: Record<string, HTMLElement | null> = {};
 
-  let viewport = $state({ width: 0, height: 0 });
   /** 현재 창에 보이는 항목이다. */
   let visibleItems = $state<HelpItem[]>([]);
   /** 항목을 묶음과 자리에 맞춰 나눈 장이다. 창 크기가 바뀌면 다시 나눈다. */
@@ -114,6 +113,8 @@
   let sheetOpen = $state(false);
   /** 위치 계산에 사용한 값이다. 달라졌을 때만 화면을 갱신한다. */
   let signature = "";
+  /** 안내가 하던 일을 멈추고 창의 화면을 제자리로 돌린다. 닫히기 시작할 때 한 번 부른다. */
+  let leave: (() => void) | undefined;
 
   const marksById = $derived(new Map(layout.marks.map((mark) => [mark.id, mark])));
   const groups = $derived(shortcutGroupsFor(bar.kind));
@@ -197,10 +198,10 @@
     });
   }
 
-  /** 다음 장으로 넘긴다. 마지막 장이면 안내를 닫는다. */
+  /** 다음 장으로 넘긴다. 마지막 장이면 안내를 닫는다. 열린 직후 장을 나누기 전에 누른 것은 무시한다. */
   function advance(): void {
     if (page < pages.length - 1) turn(1);
-    else onclose();
+    else if (pages.length > 0) onclose();
   }
 
   /**
@@ -255,7 +256,6 @@
     if (next === signature) return;
     signature = next;
 
-    viewport = size;
     bar = nextBar;
     visibleItems = found;
     radii = nextRadii;
@@ -326,9 +326,13 @@
       scrolledTo = target;
       return;
     }
+    // 넘어가는 도중에 앞의 장으로 돌아가도 닿기 전에는 글씨를 놓지 않는다.
+    scrolledTo = null;
     glideTo(element, { top: target });
     const until = performance.now() + SCROLL_WAIT_MILLISECONDS;
     let frame = requestAnimationFrame(function wait() {
+      // 닫히는 동안에는 되돌린 자리를 건드리지 않는다.
+      if (leave === undefined) return;
       if (!arrived() && performance.now() < until) {
         frame = requestAnimationFrame(wait);
         return;
@@ -376,7 +380,9 @@
       // 포커스는 안내 안에서만 돈다. 뒤의 화면은 inert라 포커스를 받지 않는다.
       // 단축키 목록은 길면 안에서 굴러가므로 방향키로 굴릴 수 있게 포커스를 받는다.
       event.preventDefault();
-      const focusable = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), .sheet")];
+      const focusable = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), .sheet")].filter(
+        (element) => element.closest("[inert]") === null,
+      );
       const index = focusable.indexOf(document.activeElement as HTMLElement);
       const step = event.shiftKey ? -1 : 1;
       focusable[(index + step + focusable.length) % focusable.length]?.focus();
@@ -425,18 +431,25 @@
     // 손글씨 글꼴을 읽으면 글자의 크기가 달라지므로 다시 잰다.
     void loadHandFont().then(schedule);
 
-    return () => {
+    leave = () => {
+      leave = undefined;
       cancelAnimationFrame(frame);
-      viewSlider?.destroy();
-      viewSlider = undefined;
+      // 대기하던 글꼴 읽기가 끝나도 다시 재지 않는다.
+      frame = -1;
       observer.disconnect();
       window.removeEventListener("resize", schedule);
       document.removeEventListener("transitionend", schedule, true);
       document.removeEventListener("animationend", schedule, true);
       window.removeEventListener("keydown", onKeydown, true);
-      // 막이 걷힌 뒤에 창의 화면을 제자리로 돌린다.
+      // 막이 걷히는 동안 창의 화면을 제자리로 돌린다. 스크롤은 막에 가려 있을 때 바로 옮긴다.
+      // 미끄러지게 하면 되돌아가는 도중에 다시 열었을 때 보던 자리를 잃는다.
       delete document.documentElement.dataset.helpOpen;
-      if (scroller) glideTo(scroller, { top: cameFrom });
+      if (scroller) scroller.scrollTop = cameFrom;
+    };
+    return () => {
+      leave?.();
+      viewSlider?.destroy();
+      viewSlider = undefined;
     };
   });
 </script>
@@ -453,10 +466,11 @@
   aria-label={t("사용법")}
   tabindex="-1"
   bind:this={root}
-  out:fadeSoft={{ duration: 200 }}
+  out:fadeSoft|global={{ duration: 200 }}
+  onoutrostart={() => leave?.()}
 >
   <!-- 가리키는 버튼의 자리만 뚫어 둔 어두운 막과 손으로 그은 화살표다. 빈 곳을 누르면 다음 장으로 넘어간다. -->
-  <svg class="canvas" width={viewport.width} height={viewport.height} aria-hidden="true" onclick={onScrim}>
+  <svg class="canvas" aria-hidden="true" onclick={onScrim}>
     <defs>
       <mask id="help-spotlight">
         <rect width="100%" height="100%" fill="#fff" />
@@ -509,7 +523,7 @@
   </div>
 
   <!-- 장을 넘기는 줄이다. 어느 창에서나 아래 가운데에 있다. 한 장에 다 들어가면 완료만 둔다. 마지막 장에서는 다음 대신 완료다. -->
-  <div class="pager" class:waiting={pages.length === 0} role="group" aria-label={t("사용법 장 넘기기")} bind:this={pager}>
+  <div class="pager" class:waiting={pages.length === 0} inert={sheetOpen} role="group" aria-label={t("사용법 장 넘기기")} bind:this={pager}>
     {#if pages.length > 1}
       <button type="button" class="turn" disabled={page === 0} onclick={() => turn(-1)}>
         <span aria-hidden="true">‹</span> {t("이전")}
@@ -593,6 +607,8 @@
   .canvas {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
     cursor: pointer;
   }
 
@@ -865,7 +881,7 @@
     position: absolute;
     top: 44px;
     left: 50%;
-    z-index: 1;
+    z-index: 2;
     box-sizing: border-box;
     width: min(600px, calc(100vw - 24px));
     max-height: calc(100vh - 56px);

@@ -54,6 +54,14 @@
   // 같은 달 안에서 날짜를 옮기면 칸을 다시 만들지 않는다.
   const monthKey = $derived(selected.slice(0, 7));
   const days = $derived(monthGrid(yearMonthOf(`${monthKey}-01`), weekStart));
+  /**
+   * 사용법 안내가 가리킬 날짜다. 보통은 고른 날짜다. 안내가 열리면 달력의 아래 끝이 가려지므로
+   * 고른 날짜가 다섯째 줄부터면 같은 요일의 넷째 줄 날짜를 가리킨다.
+   */
+  const helpDate = $derived.by(() => {
+    const index = days.findIndex((cell) => cell.date === selected);
+    return index < 28 ? selected : days[21 + (index % 7)].date;
+  });
   const title = $derived(heading === "month" ? shortMonthLabel(selected) : monthLabel(yearMonthOf(selected)));
 
   function select(date: DateString): void {
@@ -121,7 +129,7 @@
         onclick={(event) => onDayClick(event, cell.date)}
         ondblclick={() => onopen(clicks.date ?? cell.date)}
       >
-        <span class="num" data-help={cell.date === selected ? "cal-day" : undefined}><span class="pn-digits">{cell.day}</span></span>
+        <span class="num" data-help={cell.date === helpDate ? "cal-day" : undefined}><span class="pn-digits">{cell.day}</span></span>
         <span class="dots">
           {#each list.slice(0, DAY_MARK_LIMIT) as item (itemKey(item))}
             <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>

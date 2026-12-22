@@ -705,7 +705,7 @@
     width={112}
     step={group.unit === "sheets" ? 1 : 2}
     invalid={marked(issue)}
-    help="seneca-count"
+    help={index > 0 ? undefined : group.unit === "sheets" ? "seneca-sheets" : "seneca-count"}
     oninput={(text) => setGroup(index, { ...group, count: text })}
   />
 {/snippet}
