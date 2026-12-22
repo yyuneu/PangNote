@@ -141,7 +141,7 @@
   );
   /** 반복 일정 가운데 한 날의 일정을 고치는 중이다. 저장하거나 지울 때 범위를 묻는다. */
   const inSeries = $derived(original !== null && original.repeat !== null && original.occurrence !== null);
-  const heading = $derived(mode === "new" ? t("일정 추가") : mode === "task" ? "Todo" : t("일정 수정"));
+  const heading = $derived(mode === "new" ? t("일정 추가") : mode === "task" ? t("Todo") : t("일정 수정"));
   /** 저장된 연결이 목록에 없을 때도 고른 값이 사라지지 않게 한다. */
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 

@@ -213,6 +213,11 @@
     font-weight: 800;
   }
 
+  /* 영어의 가장 긴 제목(September 2026)이 들어가는 폭이다. */
+  :global(html:lang(en)) .tabbed .title {
+    min-width: 128px;
+  }
+
   .step {
     display: grid;
     flex: none;

@@ -179,12 +179,13 @@
   <label class="row">
     <span class="row-label">{t("투명도")}</span>
     <input
-      class="range"
+      class="pn-range range"
       type="range"
       min="0"
       max={MAX_OPACITY - MIN_OPACITY}
       step={OPACITY_STEP}
       value={transparency}
+      style:--fill="{(transparency / (MAX_OPACITY - MIN_OPACITY)) * 100}%"
       aria-valuetext={`${transparency}%`}
       oninput={(event) => onchange({ ...appearance, opacity: MAX_OPACITY - event.currentTarget.valueAsNumber })}
     />
@@ -404,6 +405,10 @@
     font-size: 12.5px;
   }
 
+  :global(html:lang(en)) .row-label {
+    width: 82px;
+  }
+
   .row-title {
     font-size: 13px;
   }
@@ -411,10 +416,6 @@
   .range {
     flex: 1;
     min-width: 0;
-    height: 20px;
-    margin: 0;
-    accent-color: var(--pn-accent);
-    cursor: pointer;
   }
 
   .range-value {

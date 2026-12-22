@@ -200,7 +200,7 @@
           </div>
 
           {#if clampsToMonthEnd(freq, ruleDate)}
-            <p class="hint">{t("그 날이 없는 달에는 그 달의 마지막 날에 보여요.")}</p>
+            <p class="hint">{t("그날이 없는 달에는 그달의 마지막 날에 보여요.")}</p>
           {/if}
         </div>
       {/if}
