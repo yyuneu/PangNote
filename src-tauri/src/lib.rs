@@ -129,7 +129,7 @@ macro_rules! app_commands {
             commands::update::release_image,
             commands::update::open_release_page,
             commands::update::finish_update_notice,
-            commands::update::snooze_update,
+            commands::update::dismiss_update,
             commands::update::update_progress,
             commands::update::update_settled,
             commands::update::install_update,

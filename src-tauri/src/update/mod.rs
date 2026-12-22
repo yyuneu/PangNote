@@ -25,17 +25,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::{IMAGE_WINDOW, MAIN_WINDOW};
-use crate::storage::{Storage, StorageError};
+use crate::storage::Storage;
 use crate::{links, package, tray};
 use installer::Installer;
 pub use installer::Pending;
 
 /// 새 버전을 알릴지 여부를 담는 설정 키다. 값이 없으면 알린다.
 const SETTING_KEY: &str = "update.notify";
-/// 사용자가 미룬 버전과 다시 알릴 시각(`버전|밀리초`)을 담는 설정 키다.
-const SNOOZE_KEY: &str = "update.snooze";
-/// 알림을 닫은 뒤 같은 버전을 다시 알리기까지의 시간이다.
-const SNOOZE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 /// 앱을 시작한 뒤 처음 확인하기까지 기다리는 시간이다. 시작을 느리게 하지 않기 위함이다.
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -136,6 +132,8 @@ struct State {
     available: Option<Update>,
     /// 어느 창이 이번 알림을 보였는지 여부다. 다음 확인 때 지운다.
     shown: bool,
+    /// 사용자가 알림을 닫은 버전이다. 저장하지 않으므로 앱을 다시 실행하면 다시 알린다.
+    dismissed: Option<String>,
     /// 지금 알림을 보이고 있는 창의 라벨이다. 사용자가 다 보기 전에 창이 닫히거나 가려지면 차례를 돌려놓는다.
     holder: Option<String>,
     /// 받거나 설치하는 중이면 진행률이다. 한 번에 하나만 진행한다.
@@ -190,6 +188,40 @@ impl Updates {
             state.holder = None;
             state.shown = seen;
         }
+    }
+
+    /// 새로 확인한 결과를 담는다. 업데이트하는 중이거나 알림이 떠 있으면 다른 창이 또 알리지 않게 둔다.
+    fn found(&self, update: Option<Update>) {
+        let mut state = self.lock();
+        state.available = update;
+        if state.progress.is_none() && state.holder.is_none() {
+            state.shown = false;
+        }
+    }
+
+    /// 이 창이 알릴 차례를 얻는다. 알림을 띄운 창이 다시 불러와졌으면 그 창이 이어서 알린다.
+    fn take(&self, label: &str) -> Option<Update> {
+        let mut state = self.lock();
+        let update = state.available.clone()?;
+        let mine = state.holder.as_deref() == Some(label);
+        if state.progress.is_some()
+            || (state.shown && !mine)
+            || state.dismissed.as_deref() == Some(update.key())
+        {
+            return None;
+        }
+        state.shown = true;
+        state.holder = Some(label.to_owned());
+        Some(update)
+    }
+
+    /// 사용자가 알림을 닫았다. 앱을 다시 실행하거나 더 새로운 버전이 나올 때까지 알리지 않는다.
+    pub fn dismiss(&self) {
+        let mut state = self.lock();
+        state.dismissed = state
+            .available
+            .as_ref()
+            .map(|update| update.key().to_owned());
     }
 }
 
@@ -372,16 +404,7 @@ fn enabled(storage: &Storage) -> bool {
 /// 지금 확인하고, 새 버전이 있으면 창들에 알린다. 네트워크의 응답을 기다리므로 별도 스레드에서 부른다.
 pub fn check(app: &AppHandle) -> Result<Option<Update>, String> {
     let found = find(app)?;
-    {
-        let updates = app.state::<Updates>();
-        let mut state = updates.lock();
-        state.available = found.clone();
-        // 업데이트하는 중이면 다시 알리지 않는다.
-        if state.progress.is_none() {
-            state.shown = false;
-            state.holder = None;
-        }
-    }
+    app.state::<Updates>().found(found.clone());
     let _ = tray::set_update(app, found.is_some());
     if found.is_some() {
         let _ = app.emit(UPDATE_AVAILABLE, ());
@@ -391,34 +414,10 @@ pub fn check(app: &AppHandle) -> Result<Option<Update>, String> {
 
 /// 알릴 것이 있고 아직 어느 창도 보이지 않았으면 이 창이 보일 차례를 얻는다.
 pub fn claim(app: &AppHandle, label: &str) -> Option<Notice> {
-    let storage = app.state::<Storage>();
-    if !enabled(&storage) {
+    if !enabled(&app.state::<Storage>()) {
         return None;
     }
-    let snooze = storage.get_setting(SNOOZE_KEY).ok().flatten();
-    let updates = app.state::<Updates>();
-    let mut state = updates.lock();
-    let update = state
-        .available
-        .clone()
-        .filter(|_| !state.shown && state.progress.is_none())?;
-    if is_snoozed(snooze.as_deref(), update.key(), now_ms()) {
-        return None;
-    }
-    state.shown = true;
-    state.holder = Some(label.to_owned());
-    Some(Notice::Available(update))
-}
-
-/// 알림을 닫았다. 같은 버전은 며칠 뒤에 다시 알린다. 더 새로운 버전은 바로 알린다.
-pub async fn snooze(app: &AppHandle) -> Result<(), StorageError> {
-    let Some(update) = app.state::<Updates>().available() else {
-        return Ok(());
-    };
-    let until = now_ms() + SNOOZE.as_millis() as u64;
-    app.state::<Storage>()
-        .set_setting(SNOOZE_KEY.into(), format!("{}|{until}", update.key()))
-        .await
+    app.state::<Updates>().take(label).map(Notice::Available)
 }
 
 /// 새 버전을 받아 설치하고 앱을 다시 연다. 끝날 때까지 돌아오지 않으므로 별도 스레드에서 부른다.
@@ -530,7 +529,7 @@ pub fn from_store() -> bool {
 }
 
 /// 새 버전을 받는 곳을 연다. 설치 파일판은 릴리스 페이지, 스토어판은 스토어의 업데이트 화면이다.
-/// 열었으면 설치할 동안 같은 버전을 다시 알리지 않는다. 저장을 기다리므로 별도 스레드에서 부른다.
+/// 열었으면 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다.
 pub fn open(app: &AppHandle) -> Result<(), String> {
     match app.state::<Updates>().available() {
         Some(Update {
@@ -540,7 +539,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         Some(Update { version: None, .. }) => links::open_store(STORE_PAGE)?,
         None => return Ok(()),
     }
-    let _ = tauri::async_runtime::block_on(snooze(app));
+    app.state::<Updates>().dismiss();
     Ok(())
 }
 
@@ -549,16 +548,6 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
-}
-
-/// 시계가 미래로 잘못 맞춰졌던 때에 미룬 값은 무시한다. 그 시각까지 알림이 멈추지 않게 한다.
-fn is_snoozed(value: Option<&str>, key: &str, now: u64) -> bool {
-    value
-        .and_then(|value| value.rsplit_once('|'))
-        .and_then(|(version, until)| Some((version, until.parse::<u64>().ok()?)))
-        .is_some_and(|(version, until)| {
-            version == key && now < until && until - now <= SNOOZE.as_millis() as u64
-        })
 }
 
 /// `v1.2.3`이나 `1.2.3`을 숫자로 읽는다. 시험판처럼 다른 형식은 받지 않는다.
@@ -656,17 +645,40 @@ mod tests {
         assert_eq!(newer_release("Not Found", "0.3.0"), None);
     }
 
+    fn update(version: &str) -> Option<Update> {
+        newer_release(&format!(r#"{{"tag_name":"v{version}"}}"#), "0.1.0")
+    }
+
     #[test]
-    fn 미룬_버전은_기한까지_알리지_않는다() {
-        let day = 24 * 60 * 60 * 1000;
-        let value = format!("0.4.0|{}", 10 * day);
-        assert!(is_snoozed(Some(&value), "0.4.0", 9 * day));
-        assert!(!is_snoozed(Some(&value), "0.4.0", 10 * day));
-        assert!(!is_snoozed(Some(&value), "0.5.0", 9 * day));
-        // 너무 먼 미래의 기한은 시계가 잘못되었던 것이다
-        assert!(!is_snoozed(Some(&value), "0.4.0", day));
-        assert!(!is_snoozed(Some("깨진 값"), "0.4.0", day));
-        assert!(!is_snoozed(None, "0.4.0", day));
+    fn 닫은_버전은_다시_알리지_않고_더_새로운_버전은_알린다() {
+        let updates = Updates::default();
+        updates.found(update("0.4.0"));
+        assert!(updates.take("main").is_some());
+        updates.finish("main", true);
+        updates.dismiss();
+        updates.found(update("0.4.0"));
+        assert!(updates.take("main").is_none());
+        updates.found(update("0.5.0"));
+        assert!(updates.take("main").is_some());
+
+        // 닫은 버전은 저장하지 않는다. 앱을 다시 실행한 것과 같다.
+        let restarted = Updates::default();
+        restarted.found(update("0.4.0"));
+        assert!(restarted.take("main").is_some());
+    }
+
+    #[test]
+    fn 알림이_떠_있는_동안_다시_확인해도_다른_창이_알리지_않는다() {
+        let updates = Updates::default();
+        updates.found(update("0.4.0"));
+        assert!(updates.take("main").is_some());
+        updates.found(update("0.4.0"));
+        assert!(updates.take("note-1").is_none());
+        // 언어를 바꿔 다시 불러온 창은 이어서 알린다.
+        assert!(updates.take("main").is_some());
+        // 알림을 띄운 창이 닫히면 다른 창이 알린다.
+        updates.finish("main", false);
+        assert!(updates.take("note-1").is_some());
     }
 
     #[test]

@@ -9,12 +9,12 @@
     availableUpdate,
     claimUpdatedNotice,
     claimUpdateNotice,
+    dismissUpdate,
     finishUpdateNotice,
     INSTALLING,
     installUpdate,
     openUpdate,
     type Settled,
-    snoozeUpdate,
     type Update,
     UPDATE_AVAILABLE,
     UPDATE_PROGRESS,
@@ -42,8 +42,6 @@
     settle: () => Settled | Promise<Settled>;
   } = $props();
 
-  /** 누르지 않으면 스스로 사라지는 시간이다. 설정과 알림 영역의 메뉴에는 계속 남는다. */
-  const NOTICE_MS = 20_000;
   const RESULT_MS = 2_400;
   /** 창을 덮은 화면이 닫힌 뒤 다시 묻기까지의 시간이다. 닫히는 움직임이 끝나기를 기다린다. */
   const BACK_MS = 500;
@@ -127,17 +125,7 @@
         void finishUpdateNotice(false).catch(() => {});
         return;
       }
-      note = {
-        id: "update",
-        text: updateLabel(found),
-        icon: "new",
-        duration: NOTICE_MS,
-        actions: [
-          { label: t("업데이트"), run: () => void start(found) },
-          { label: t("나중에"), icon: "close", run: later },
-        ],
-        onexpire: close,
-      };
+      offer(found);
     } catch {
       // 알리지 못해도 앱은 그대로 쓸 수 있다. 다음에 창을 쓸 때 다시 묻는다.
     } finally {
@@ -145,9 +133,33 @@
     }
   }
 
+  /** 새 버전을 알린다. 놓치지 않도록 사용자가 닫을 때까지 떠 있다. */
+  function offer(update: Update): void {
+    note = {
+      id: "update",
+      text: updateLabel(update),
+      icon: "new",
+      duration: null,
+      actions: [
+        { label: t("업데이트"), run: () => void start(update) },
+        { label: t("나중에"), icon: "close", run: later },
+      ],
+    };
+  }
+
+  /** 새로 확인한 결과를 알린다. 이미 떠 있는 알림은 그사이 더 새로운 버전이 나왔을 수 있으므로 내용만 고친다. */
+  async function onAvailable(): Promise<void> {
+    if (note?.id !== "update") {
+      askIfUsed();
+      return;
+    }
+    const update = await availableUpdate();
+    if (update && note?.id === "update") offer(update);
+  }
+
   function later(): void {
     close();
-    void snoozeUpdate().catch(() => {});
+    void dismissUpdate().catch(() => {});
   }
 
   /** 앱 안에서 받아 설치한다. 설치할 수 없으면 받는 곳을 연다. */
@@ -169,12 +181,11 @@
         id: "update-failed",
         text: describeError(cause),
         icon: "warn",
-        duration: NOTICE_MS,
+        duration: null,
         actions: [
           { label: t("직접 받기"), run: () => void openPage() },
           { label: t("닫기"), icon: "close", run: close },
         ],
-        onexpire: close,
       };
     } finally {
       opening = false;
@@ -225,7 +236,7 @@
     );
     askIfUsed();
     const listening = [
-      listen(UPDATE_AVAILABLE, askIfUsed),
+      listen(UPDATE_AVAILABLE, () => void onAvailable().catch(() => {})),
       listen(UPDATE_SAVE_NOW, () => void answer().catch(() => {})),
       listen<string>(UPDATE_START, ({ payload }) => {
         if (payload === getCurrentWindow().label) void startHere().catch(() => {});
