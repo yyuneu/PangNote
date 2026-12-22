@@ -407,8 +407,8 @@ export const EN: Record<string, string> = {
   "Windows의 애니메이션이 꺼져 있어요. 켜면 pangnote만 움직여요.": "Animations are off in Windows. Turning this on animates only pangnote.",
   "메뉴와 목록, 버튼이 부드럽게 움직여요. 끄면 움직임 없이 바로 바뀌어요.": "Menus, lists, and buttons move smoothly. Turn this off to skip the motion.",
   "새 버전 알림": "New version alerts",
-  "하루에 한 번 새 버전이 있는지 확인하고 알려 드려요. 메모 내용은 보내지 않아요.":
-    "Checks for a new version once a day and lets you know. Your notes are never sent.",
+  "앱을 켤 때와 그 뒤 하루에 한 번 새 버전을 확인해요. 메모 내용은 보내지 않아요.":
+    "Checks for a new version when the app starts and once a day after that. Your notes are never sent.",
   "자동 저장": "Autosave",
   "입력하는 내용을 바로 저장해요. 끌 수 없어요.": "Saves as you type. This can't be turned off.",
   "항상 켜짐": "Always on",
@@ -482,8 +482,8 @@ export const EN: Record<string, string> = {
 
   // 작업표시줄 설정
   "메모 창 표시 방식": "Note windows",
-  '바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요. 시작 메뉴에서 "새 메모"를 검색하면 새 메모를 바로 열 수 있어요. 메모마다 개별 표시이면 메모 버튼을 작업표시줄에 고정했을 때 그 메모가 다시 열려요.':
-    "Choose how desktop notes appear on the taskbar. Search for “New Note” in the Start menu to open a new note right away. With one button per note, a note you pin to the taskbar opens that same note again.",
+  '바탕화면 메모를 작업표시줄에 표시하는 방식을 선택해요. 시작 메뉴에서 "pangnote"를 검색하면 새 메모를 바로 열 수 있어요. 메모마다 개별 표시이면 메모 버튼을 작업표시줄에 고정했을 때 그 메모가 다시 열려요.':
+    "Choose how desktop notes appear on the taskbar. Search for “pangnote” in the Start menu to open a new note right away. With one button per note, a note you pin to the taskbar opens that same note again.",
   "작업표시줄 미리보기. {0}": "Taskbar preview. {0}",
   "작업표시줄 미리보기": "Taskbar preview",
   "앱 테마와 아이콘 연동": "Match app icon to theme",
@@ -491,11 +491,11 @@ export const EN: Record<string, string> = {
   "메모 색상과 아이콘 연동": "Match note icons to note colors",
   "각 메모의 색상에 맞춰 메모 창 아이콘을 변경해요.": "Each note window's icon follows that note's color.",
   "캘린더 위젯 표시": "Show calendar widget",
-  '띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 버튼을 작업표시줄에 고정하면 위젯만 바로 열려요. 시작 메뉴에서 "캘린더"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.':
-    "Shows the open calendar widget on the taskbar. Pin its button to open just the widget, or search for “Calendar” in the Start menu. With everything in one group, it joins the main app.",
+  '띄워 둔 캘린더 위젯을 작업표시줄에 표시해요. 버튼을 작업표시줄에 고정하면 위젯만 바로 열려요. 시작 메뉴에서 "pangnote"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.':
+    "Shows the open calendar widget on the taskbar. Pin its button to open just the widget, or search for “pangnote” in the Start menu. With everything in one group, it joins the main app.",
   "세네카 계산기 표시": "Show spine calculator",
-  '띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 버튼을 작업표시줄에 고정하면 계산기만 바로 열려요. 시작 메뉴에서 "세네카"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.':
-    "Shows the open spine calculator on the taskbar. Pin its button to open just the calculator, or search for “Spine” in the Start menu. With everything in one group, it joins the main app.",
+  '띄워 둔 세네카 계산기를 작업표시줄에 표시해요. 버튼을 작업표시줄에 고정하면 계산기만 바로 열려요. 시작 메뉴에서 "pangnote"를 검색해도 열 수 있어요. 하나로 묶으면 메인 앱과 함께 묶여요.':
+    "Shows the open spine calculator on the taskbar. Pin its button to open just the calculator, or search for “pangnote” in the Start menu. With everything in one group, it joins the main app.",
   "테마 색상 연동 테스트": "Try icon colors",
   "색을 누르면 그 테마에서 아이콘이 어떻게 보이는지 미리보기에 나와요. 앱의 테마는 바뀌지 않아요.":
     "Click a color to preview how the icons look with it. The app's theme doesn't change.",

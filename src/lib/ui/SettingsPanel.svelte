@@ -526,7 +526,7 @@
             <div class="row" use:enter={{ index: 3 }}>
               <div class="label">
                 <strong>{t("새 버전 알림")}</strong>
-                <span>{t("하루에 한 번 새 버전이 있는지 확인하고 알려 드려요. 메모 내용은 보내지 않아요.")}</span>
+                <span>{t("앱을 켤 때와 그 뒤 하루에 한 번 새 버전을 확인해요. 메모 내용은 보내지 않아요.")}</span>
               </div>
               <Toggle
                 checked={updateNotify ?? false}
