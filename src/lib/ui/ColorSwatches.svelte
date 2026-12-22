@@ -5,6 +5,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import { onDestroy } from "svelte";
 
+  import { t } from "../i18n";
   import {
     CUSTOM_COLORS,
     NOTE_COLOR_NAMES,
@@ -102,13 +103,13 @@
 {/snippet}
 
 <!-- 메모 색상 선택이다. 윗줄은 기본 색, 아랫줄은 내가 만든 색이다. 선택된 색상에 체크 표시가 붙는다. -->
-<div class="swatches" role="group" aria-label="기본 색" style:--columns={presets.length}>
+<div class="swatches" role="group" aria-label={t("기본 색")} style:--columns={presets.length}>
   {#each presets as color (color)}
     {@render swatch(color)}
   {/each}
 </div>
 {#if customSlots.length > 0}
-  <div class="swatches" role="group" aria-label="내 색" style:--columns={presets.length}>
+  <div class="swatches" role="group" aria-label={t("내 색")} style:--columns={presets.length}>
     {#each customSlots as slot (slot)}
       {#if filled.includes(slot)}
         {@render swatch(slot)}
@@ -117,8 +118,8 @@
           type="button"
           class="swatch empty"
           data-keep-open
-          aria-label="지금 색으로 내 색 만들기"
-          title="내 색 만들기"
+          aria-label={t("지금 색으로 내 색 만들기")}
+          title={t("내 색 만들기")}
           disabled={disabled || adding}
           onclick={() => void addCustom(slot)}
           in:popIn={{ y: 0, scale: 0.5, duration: 320 }}
@@ -145,7 +146,7 @@
     onclick={() => (customOpen = !customOpen)}
   >
     <Palette size={14} />
-    <span class="custom-label">색 직접 바꾸기</span>
+    <span class="custom-label">{t("색 직접 바꾸기")}</span>
     <span class="chevron"><ChevronDown size={14} /></span>
   </button>
   {#if customOpen}

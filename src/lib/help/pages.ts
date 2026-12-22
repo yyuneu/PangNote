@@ -13,6 +13,30 @@ export function packPages<T>(items: readonly T[], limit: number, fits: (page: T[
 }
 
 /**
+ * 창보다 긴 화면의 항목을 넘긴 자리마다 묶는다. 맨 위에서 시작하고, 다 보이지 않는 항목이 나오면 그 항목이 위쪽에 오는 자리로 넘긴다.
+ * `boxOf`는 항목의 위와 아래 끝이다. 스크롤 영역의 내용 맨 위에서 잰다. 첫 묶음은 비어 있어도 있다.
+ */
+export function groupByScroll<T>(
+  items: readonly T[],
+  boxOf: (item: T) => { top: number; bottom: number },
+  view: { height: number; max: number; lead: number; margin: number },
+): { scroll: number; items: T[] }[] {
+  const groups: { scroll: number; items: T[] }[] = [{ scroll: 0, items: [] }];
+  const sorted = [...items].sort((a, b) => boxOf(a).top - boxOf(b).top);
+  for (const item of sorted) {
+    const { top, bottom } = boxOf(item);
+    let group = groups[groups.length - 1];
+    // 끝까지 넘겼으면 더 넘길 곳이 없다.
+    if (group.scroll < view.max && bottom + view.margin > group.scroll + view.height) {
+      group = { scroll: Math.round(Math.min(view.max, Math.max(0, top - view.lead))), items: [] };
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+  return groups;
+}
+
+/**
  * 한 장에 `limit`개까지 놓아 장 수를 구한 뒤, 그 장 수에 고르게 나눈 개수로 다시 나눈다.
  * 마지막 장에 한두 개만 남는 것을 줄인다. 고르게 나눠서 장이 늘어나면 처음 나눈 것을 쓴다.
  */

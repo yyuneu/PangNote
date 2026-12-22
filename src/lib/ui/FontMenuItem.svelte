@@ -2,6 +2,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Type from "@lucide/svelte/icons/type";
 
+  import { t } from "../i18n";
   import { cachedFonts, findFont, loadFonts } from "../fonts";
   import type { FontFamily } from "../ipc/notes";
 
@@ -27,7 +28,7 @@
       .catch(() => {});
   });
 
-  const label = $derived(value === null ? "기본 글꼴" : ((fonts && findFont(fonts, value)?.name) ?? value));
+  const label = $derived(value === null ? t("기본 글꼴") : ((fonts && findFont(fonts, value)?.name) ?? value));
 </script>
 
 <!-- 더보기 메뉴의 글꼴 항목이다. 누르면 메뉴가 글꼴을 고르는 화면으로 바뀐다. -->
@@ -41,7 +42,7 @@
   onclick={onopen}
 >
   <Type size={16} />
-  글꼴
+  {t("글꼴")}
   <span class="menu-value">{label}</span>
   <ChevronRight size={14} />
 </button>

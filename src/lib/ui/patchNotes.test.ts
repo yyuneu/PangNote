@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseImage, parsePatchNotes, parseSpans } from "./patchNotes";
+import { parseImage, parsePatchNotes, parseSpans, withoutInstallerGuide } from "./patchNotes";
 
 describe("패치노트 읽기", () => {
   it("제목, 목록, 구분선, 문단을 나눈다", () => {
@@ -49,5 +49,23 @@ describe("패치노트 읽기", () => {
     expect(parsePatchNotes("<img src=x onerror=alert(1)>")).toEqual([]);
     // 글 가운데의 이미지 표시는 글자로 둔다.
     expect(parsePatchNotes("글 ![x](https://github.com/a.png) 글")[0]).toMatchObject({ kind: "paragraph" });
+  });
+});
+
+describe("설치 파일의 안내 빼기", () => {
+  const texts = (source: string): string[] =>
+    withoutInstallerGuide(parsePatchNotes(source)).map((block) => ("spans" in block ? block.spans.map((span) => span.text).join("") : block.kind));
+
+  it("안내 절과 앞의 구분선을 뺀다", () => {
+    expect(texts("## 개선\n\n- 하나\n\n---\n\n## 업데이트 안내\n\n### Windows SmartScreen\n\n경고")).toEqual(["개선", "하나"]);
+  });
+
+  it("뒤에 이어지는 절은 남긴다", () => {
+    expect(texts("## 업데이트 안내\n\n글\n\n## 알려진 문제\n\n- 둘")).toEqual(["알려진 문제", "둘"]);
+  });
+
+  it("안내가 없으면 그대로 둔다", () => {
+    const blocks = parsePatchNotes("## 개선\n\n---\n\n업데이트 안내");
+    expect(withoutInstallerGuide(blocks)).toBe(blocks);
   });
 });

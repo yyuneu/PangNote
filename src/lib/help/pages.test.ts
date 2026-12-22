@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { packEvenPages, packPages } from "./pages";
+import { groupByScroll, packEvenPages, packPages } from "./pages";
 
 const always = (): boolean => true;
 
@@ -28,5 +28,30 @@ describe("사용법 장 나누기", () => {
       [4, 5],
     ]);
     expect(packEvenPages([], 4, always)).toEqual([]);
+  });
+
+  describe("창보다 긴 화면", () => {
+    const at = (top: number) => ({ top, bottom: top + 30 });
+    const view = { height: 300, max: 500, lead: 70, margin: 8 };
+    const group = (tops: number[], size = view) => groupByScroll(tops, at, size);
+
+    it("맨 위에서 다 보이면 넘기지 않는다", () => {
+      expect(group([10, 200])).toEqual([{ scroll: 0, items: [10, 200] }]);
+      expect(group([])).toEqual([{ scroll: 0, items: [] }]);
+    });
+
+    it("보이지 않는 항목이 나오면 그 항목 위에 자리를 두고 넘긴다", () => {
+      expect(group([290, 10, 400])).toEqual([
+        { scroll: 0, items: [10] },
+        { scroll: 220, items: [290, 400] },
+      ]);
+    });
+
+    it("끝까지 넘긴 뒤에는 남은 항목을 모두 함께 둔다", () => {
+      expect(group([10, 600, 790])).toEqual([
+        { scroll: 0, items: [10] },
+        { scroll: 500, items: [600, 790] },
+      ]);
+    });
   });
 });

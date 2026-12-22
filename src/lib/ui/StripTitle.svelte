@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   let {
     value = $bindable(""),
     editable,
@@ -15,7 +16,7 @@
     onleave: () => void;
   } = $props();
 
-  const PLACEHOLDER = "제목";
+  const PLACEHOLDER = t("제목");
 
   let input: HTMLInputElement;
 
@@ -46,7 +47,7 @@
       spellcheck="false"
       autocomplete="off"
       placeholder={PLACEHOLDER}
-      aria-label="제목"
+      aria-label={t("제목")}
       title={value}
       data-drag-click
       readonly={!editable}

@@ -5,6 +5,8 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
+  import { t } from "../i18n";
   import {
     describeError,
     getNoteVersion,
@@ -156,9 +158,9 @@
   >
     <header class="head">
       <History size={18} />
-      <h2 id="versions-title">버전 기록</h2>
-      <span class="policy">저장할 때 10분마다 한 번, 메모마다 50개까지 남아요</span>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={onclose}>
+      <h2 id="versions-title">{t("버전 기록")}</h2>
+      <span class="policy">{t("저장할 때 10분마다 한 번, 메모마다 50개까지 남아요")}</span>
+      <button type="button" class="pn-icon-button close" aria-label={t("닫기")} onclick={onclose}>
         <X size={18} />
       </button>
     </header>
@@ -167,9 +169,9 @@
       <div class="versions" bind:this={list}>
         <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
         {#if versions === null}
-          <p class="empty">버전을 불러오고 있어요.</p>
+          <p class="empty">{t("버전을 불러오고 있어요.")}</p>
         {:else if versions.length === 0}
-          <p class="empty" in:fadeIn>아직 남은 버전이 없어요. 메모를 고치면 처음 저장할 때부터 남아요.</p>
+          <p class="empty" in:fadeIn>{t("아직 남은 버전이 없어요. 메모를 고치면 처음 저장할 때부터 남아요.")}</p>
         {:else}
           {#each versions as version, index (version.id)}
             {@const label = noteLabel(version)}
@@ -183,7 +185,7 @@
             >
               <span class="when">{formatDateTime(new Date(version.createdAt))}</span>
               <span class="what">{label.name}</span>
-              <span class="snippet">{label.rest || (label.empty || version.title.trim() !== "" ? "내용 없음" : "\u00a0")}</span>
+              <span class="snippet">{label.rest || (label.empty || version.title.trim() !== "" ? t("내용 없음") : "\u00a0")}</span>
             </button>
           {/each}
         {/if}
@@ -193,7 +195,7 @@
         {#if detail}
           {#key detail.id}
             <article class="doc" in:fadeIn>
-              <h3 class:untitled={detail.title === ""}>{detail.title || "제목 없음"}</h3>
+              <h3 class:untitled={detail.title === ""}>{detail.title || t("제목 없음")}</h3>
               {#each blocks as block, index (index)}
                 <div
                   class="block"
@@ -203,14 +205,14 @@
                   style:padding-left="{block.depth * 18}px"
                 >
                   {#if block.checked !== null}
-                    <span class="box" class:on={block.checked} aria-label={block.checked ? "완료" : "할 일"}>
+                    <span class="box" class:on={block.checked} aria-label={block.checked ? t("완료") : t("할 일")}>
                       {#if block.checked}<Check size={11} strokeWidth={3.2} />{/if}
                     </span>
                   {:else if block.marker}
                     <span class="marker">{block.marker}</span>
                   {/if}
                   <span class="text">{block.text || " "}</span>
-                  {#if block.due}<span class="due">{block.due}</span>{/if}
+                  {#if block.due}<span class="due">{isValidDateString(block.due) ? formatDueDate(block.due, todayLocal()) : block.due}</span>{/if}
                 </div>
               {/each}
             </article>
@@ -223,9 +225,9 @@
       {#if error}
         <p class="error" role="alert" in:popIn={{ y: -4 }}>{error}</p>
       {:else}
-        <p class="note">되돌리기 전의 지금 내용도 버전으로 남아서 다시 돌아올 수 있어요.</p>
+        <p class="note">{t("되돌리기 전의 지금 내용도 버전으로 남아서 다시 돌아올 수 있어요.")}</p>
       {/if}
-      <button type="button" class="pn-button" onclick={onclose}>닫기</button>
+      <button type="button" class="pn-button" onclick={onclose}>{t("닫기")}</button>
       <button
         type="button"
         class="pn-button-primary restore"
@@ -233,7 +235,7 @@
         onclick={restore}
       >
         <RotateCcw size={15} />
-        이 버전으로 되돌리기
+        {t("이 버전으로 되돌리기")}
       </button>
     </footer>
   </div>
@@ -392,6 +394,7 @@
     margin: 0 0 14px;
     font-size: 20px;
     font-weight: 700;
+    overflow-wrap: anywhere;
   }
 
   h3.untitled {

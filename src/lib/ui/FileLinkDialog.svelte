@@ -12,6 +12,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
   import {
     checkLinkPath,
     defaultLinkName,
@@ -45,17 +46,17 @@
   } = $props();
 
   const TABS = [
-    { id: "file", label: "파일", icon: FileText },
-    { id: "folder", label: "폴더", icon: FolderIcon },
-    { id: "network", label: "네트워크", icon: Network },
-    { id: "direct", label: "직접 입력", icon: Pencil },
+    { id: "file", label: t("파일"), icon: FileText },
+    { id: "folder", label: t("폴더"), icon: FolderIcon },
+    { id: "network", label: t("네트워크"), icon: Network },
+    { id: "direct", label: t("직접 입력|경로"), icon: Pencil },
   ] as const;
 
   const PLACEHOLDER: Record<LinkMode, string> = {
-    file: "D:\\문서\\보고서.pdf",
-    folder: "D:\\프로젝트\\자료",
-    network: "\\\\NAS\\공유\\문서",
-    direct: "D:\\폴더\\파일.pdf 또는 \\\\192.168.0.10\\공유",
+    file: t("D:\\문서\\보고서.pdf"),
+    folder: t("D:\\프로젝트\\자료"),
+    network: t("\\\\NAS\\공유\\문서"),
+    direct: t("D:\\폴더\\파일.pdf 또는 \\\\192.168.0.10\\공유"),
   };
 
   // 처음 받은 값으로 시작하고 이후에는 이 창 안에서 고친다.
@@ -164,14 +165,14 @@
   >
     <header class="head">
       <span class="head-icon" aria-hidden="true"><FolderIcon size={18} strokeWidth={2.2} /></span>
-      <h2 id="file-link-title">{editing ? "파일/폴더 링크 수정" : "파일/폴더 링크 추가"}</h2>
-      <button type="button" class="close" aria-label="닫기" onclick={oncancel}>
+      <h2 id="file-link-title">{editing ? t("파일/폴더 링크 수정") : t("파일/폴더 링크 추가")}</h2>
+      <button type="button" class="close" aria-label={t("닫기")} onclick={oncancel}>
         <X size={17} strokeWidth={2.2} />
       </button>
     </header>
 
     <div class="body">
-      <div class="tabs" role="tablist" aria-label="링크 종류" bind:this={tabs}>
+      <div class="tabs" role="tablist" aria-label={t("링크 종류")} bind:this={tabs}>
         <span class="indicator" aria-hidden="true" bind:this={indicator}></span>
         {#each TABS as tab (tab.id)}
           {@const Icon = tab.icon}
@@ -195,7 +196,7 @@
         {/each}
       </div>
 
-      <label class="field-label" for="file-link-path">경로</label>
+      <label class="field-label" for="file-link-path">{t("경로")}</label>
       <div class="path-row">
         <div class="input path" class:invalid={error !== null}>
           <span class="kind-icon" data-kind={kind} aria-hidden="true"></span>
@@ -218,23 +219,23 @@
             in:popIn={{ y: 0, scale: 0.9, duration: 260 }}
             onclick={browse}
           >
-            찾아보기…
+            {t("찾아보기…")}
           </button>
         {/if}
       </div>
       {#if error}
         <p class="error" role="alert" in:popIn={{ y: -4, duration: 240 }}>{error}</p>
       {:else}
-        <p class="hint">파일을 복사하지 않고 원래 위치를 가리키는 바로가기로 저장해요.</p>
+        <p class="hint">{t("파일을 복사하지 않고 원래 위치를 가리키는 바로가기로 저장해요.")}</p>
       {/if}
 
-      <label class="field-label" for="file-link-name">표시 이름</label>
+      <label class="field-label" for="file-link-name">{t("표시 이름")}</label>
       <div class="input">
         <input
           id="file-link-name"
           type="text"
           maxlength={MAX_LINK_NAME}
-          placeholder="비워 두면 파일이나 폴더 이름을 써요"
+          placeholder={t("비워 두면 파일이나 폴더 이름을 써요")}
           value={name}
           oninput={(event) => {
             name = event.currentTarget.value;
@@ -246,10 +247,10 @@
     </div>
 
     <footer class="foot">
-      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>취소</button>
+      <button type="button" class="pn-soft-button neutral" onclick={oncancel}>{t("취소")}</button>
       <button type="button" class="pn-soft-button primary" onclick={submit}>
         <Check size={17} strokeWidth={2.6} />
-        {editing ? "저장" : "추가"}
+        {editing ? t("저장") : t("추가")}
       </button>
     </footer>
   </div>

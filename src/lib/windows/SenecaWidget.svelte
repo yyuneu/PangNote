@@ -21,6 +21,8 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount, setContext } from "svelte";
 
+  import { t } from "../i18n";
+  import { followLanguage, reloadWindow } from "../i18n/reload";
   import {
     addNoteText,
     markWidgetWindowClosed,
@@ -108,29 +110,29 @@
   const TOAST_DURATION = 4200;
 
   const MODES = [
-    { value: "double", label: "양면 인쇄" },
-    { value: "single", label: "단면 인쇄" },
+    { value: "double", label: t("양면 인쇄") },
+    { value: "single", label: t("단면 인쇄") },
   ] as const;
   const UNITS = [
-    { value: "pages", label: "쪽수" },
-    { value: "sheets", label: "장수" },
+    { value: "pages", label: t("쪽수") },
+    { value: "sheets", label: t("장수") },
   ] as const;
   /** 기준 인쇄소를 고르지 않은 것을 나타내는 값이다. */
   const BASIS_AUTO = "auto";
   /** 기준 인쇄소의 목록이다. 인쇄소마다 두께를 낸 평량의 수와, 안내를 확인한 보정과 도련을 덧붙인다. */
   const BASIS_OPTIONS = [
-    { value: BASIS_AUTO, label: "자동", note: "제지사 값 먼저" },
+    { value: BASIS_AUTO, label: t("자동"), note: t("제지사 값 먼저") },
     ...PRINTERS.map((printer) => ({
       value: printer.id,
       label: printer.name,
       note: [
-        `평량 ${basisCoverage(printer)}개`,
+        t("평량 {0}개", basisCoverage(printer)),
         printer.allowanceMm === null
           ? ""
           : printer.allowanceMm === 0
-            ? "보정 없음"
-            : `보정 +${formatInput(printer.allowanceMm)} mm`,
-        printer.bleedMm === null ? "" : `도련 ${formatInput(printer.bleedMm)} mm`,
+            ? t("보정 없음")
+            : t("보정 +{0} mm", formatInput(printer.allowanceMm)),
+        printer.bleedMm === null ? "" : t("도련 {0} mm", formatInput(printer.bleedMm)),
       ]
         .filter((part) => part !== "")
         .join(" · "),
@@ -231,12 +233,12 @@
   /** 제본 보정 칸 아래의 안내다. 기준 인쇄소가 있으면 그 인쇄소의 안내를 알린다. */
   const allowanceHint = $derived(
     !basis
-      ? "보정은 인쇄소가 책등에 더하라고 한 여유예요."
+      ? t("보정은 인쇄소가 책등에 더하라고 한 여유예요.")
       : basis.allowanceMm === null
-        ? `${basis.name}의 보정 안내는 확인하지 못했어요.`
+        ? t("{0}의 보정 안내는 확인하지 못했어요.", basis.name)
         : basis.allowanceMm === 0
-          ? `${basis.name}의 계산기는 보정을 더하지 않아요.`
-          : `${basis.name} 안내는 +${formatInput(basis.allowanceMm)} mm예요.`,
+          ? t("{0}의 계산기는 보정을 더하지 않아요.", basis.name)
+          : t("{0} 안내는 +{1} mm예요.", basis.name, formatInput(basis.allowanceMm)),
   );
 
   /** 묶음의 칸이 잘못된 까닭이다. 잘못되지 않았으면 `null`이다. */
@@ -258,24 +260,24 @@
   const problem = $derived.by(() => {
     if (spine.ok) return null;
     const issue = spine.issues[0];
-    const where = groups.length > 1 && "group" in issue ? `내지 ${issue.group + 1}의 ` : "";
+    const where = groups.length > 1 && "group" in issue ? t("내지 {0}의 ", issue.group + 1) : "";
     if (issue.field === "count") {
-      const unit = groups[issue.group]?.unit === "sheets" ? "장수" : "페이지 수";
-      if (issue.reason === "empty") return `${where}${unit}를 입력하면 책등 두께가 나와요.`;
-      if (issue.reason === "tooLarge") return `${where}${unit}가 너무 커요.`;
-      return `${where}${unit}는 1 이상의 정수로 입력해 주세요.`;
+      const unit = groups[issue.group]?.unit === "sheets" ? t("장수|수량") : t("페이지 수|수량");
+      if (issue.reason === "empty") return t("{0}{1}를 입력하면 책등 두께가 나와요.", where, unit);
+      if (issue.reason === "tooLarge") return t("{0}{1}가 너무 커요.", where, unit);
+      return t("{0}{1}는 1 이상의 정수로 입력해 주세요.", where, unit);
     }
     if (issue.field === "thickness") {
-      if (issue.reason === "empty") return `${where}용지 1장 두께를 입력해 주세요.`;
-      if (issue.reason === "tooLarge") return `${where}용지 두께가 너무 커요. μm 단위인지 확인해 주세요.`;
-      return `${where}용지 두께는 0보다 큰 숫자로 입력해 주세요.`;
+      if (issue.reason === "empty") return t("{0}용지 1장 두께를 입력해 주세요.", where);
+      if (issue.reason === "tooLarge") return t("{0}용지 두께가 너무 커요. μm 단위인지 확인해 주세요.", where);
+      return t("{0}용지 두께는 0보다 큰 숫자로 입력해 주세요.", where);
     }
     if (issue.field === "allowance") {
-      if (issue.reason === "empty") return "제본 보정을 입력해 주세요. 없으면 0이에요.";
-      if (issue.reason === "tooLarge") return "제본 보정이 너무 커요.";
-      return "제본 보정은 0 이상의 숫자로 입력해 주세요.";
+      if (issue.reason === "empty") return t("제본 보정을 입력해 주세요. 없으면 0이에요.");
+      if (issue.reason === "tooLarge") return t("제본 보정이 너무 커요.");
+      return t("제본 보정은 0 이상의 숫자로 입력해 주세요.");
     }
-    return "내지를 하나 이상 넣어 주세요.";
+    return t("내지를 하나 이상 넣어 주세요.");
   });
 
   /** 칸에 잘못된 표시를 하는지다. 아직 비워 둔 칸은 표시하지 않는다. */
@@ -350,9 +352,14 @@
     if (appearanceJson !== savedAppearance) await persistAppearance(appearanceJson);
   }
 
+  /** 용지나 프리셋을 적는 칸이 열려 있는지다. 적던 내용은 저장하기 전에는 이 창에만 있다. */
+  let drafting = $state(false);
+
   async function settleForUpdate(): Promise<Settled> {
     await flush();
-    return !ready || serializeState(calc) === savedCalc ? "ready" : "unsaved";
+    if (drafting) return "draft";
+    const saved = serializeState(calc) === savedCalc && serializeSenecaAppearance(appearance) === savedAppearance;
+    return !ready || saved ? "ready" : "unsaved";
   }
 
   /** 저장소를 부르는 동작이다. 실패하면 창 위쪽이나 떠 있는 판에 까닭을 보이고 `false`를 돌려준다. */
@@ -403,7 +410,7 @@
         item.actionLabel && item.onaction
           ? [
               { label: item.actionLabel, run: item.onaction },
-              { label: "안내 닫기", icon: "close", run: close },
+              { label: t("안내 닫기"), icon: "close", run: close },
             ]
           : [],
       onexpire: close,
@@ -462,14 +469,14 @@
       }
       return true;
     } catch {
-      notify("복사하지 못했어요.", undefined, undefined, "warn");
+      notify(t("복사하지 못했어요."), undefined, undefined, "warn");
       return false;
     }
   }
 
   function copyReport(): void {
     const lines = reportLines(calc, data.papers);
-    if (lines) void copy(lines.join("\n"), "계산 내역을 복사했어요.", "report");
+    if (lines) void copy(lines.join("\n"), t("계산 내역을 복사했어요."), "report");
   }
 
   function openMemo(lines: string[] | null): void {
@@ -483,7 +490,7 @@
       const patch = await addNoteText(noteId, lines);
       error = null;
       sheet = null;
-      notify("메모에 추가했어요.", "메모 열기", () => {
+      notify(t("메모에 추가했어요."), t("메모 열기"), () => {
         toast = null;
         void run(() => openNoteWindow(patch.noteId));
       });
@@ -497,11 +504,11 @@
   async function saveHistory(): Promise<void> {
     const snapshot = makeSnapshot(calc);
     if (!snapshot) {
-      notify("계산을 마친 뒤에 저장할 수 있어요.", undefined, undefined, "info");
+      notify(t("계산을 마친 뒤에 저장할 수 있어요."), undefined, undefined, "info");
       return;
     }
     if (await run(() => data.addHistory(snapshot))) {
-      notify("계산 기록에 저장했어요.", "기록 보기", () => {
+      notify(t("계산 기록에 저장했어요."), t("기록 보기"), () => {
         toast = null;
         sheet = { type: "history" };
       });
@@ -512,7 +519,7 @@
   function replaceCalc(next: CalcState, message: string): void {
     const before = calc;
     calc = next;
-    notify(message, "되돌리기", () => {
+    notify(message, t("되돌리기|계산"), () => {
       calc = before;
       toast = null;
     });
@@ -521,17 +528,17 @@
   function loadHistory(entry: HistoryEntry): void {
     const loaded = readSnapshot(entry.snapshot);
     if (!loaded) {
-      notify("이 기록은 읽을 수 없어요.", undefined, undefined, "warn");
+      notify(t("이 기록은 읽을 수 없어요."), undefined, undefined, "warn");
       return;
     }
     sheet = null;
-    replaceCalc(loaded, "기록을 불러왔어요.");
+    replaceCalc(loaded, t("기록을 불러왔어요."));
   }
 
   function historyLines(entry: HistoryEntry): string[] | null {
     const loaded = readSnapshot(entry.snapshot);
     const lines = loaded ? reportLines(loaded, data.papers) : null;
-    if (!lines) notify("이 기록은 읽을 수 없어요.", undefined, undefined, "warn");
+    if (!lines) notify(t("이 기록은 읽을 수 없어요."), undefined, undefined, "warn");
     return lines;
   }
 
@@ -540,7 +547,7 @@
     const next = findPrinter(id);
     replaceCalc(
       applyBasis(calc, next?.id ?? null, data.papers),
-      next ? `${next.name} 기준으로 바꿨어요.` : "기준 인쇄소를 풀었어요.",
+      next ? t("{0} 기준으로 바꿨어요.", next.name) : t("기준 인쇄소를 풀었어요."),
     );
   }
 
@@ -552,7 +559,7 @@
         allowance: formatInput(preset.allowanceMm),
         cover: { ...calc.cover, bleed: formatInput(preset.bleedMm) },
       },
-      `${preset.name} 프리셋을 적용했어요.`,
+      t("{0} 프리셋을 적용했어요.", preset.name),
     );
   }
 
@@ -633,7 +640,7 @@
         calc = parseState(value);
         savedCalc = value === null ? "" : serializeState(calc);
       }).catch(() => {
-        if (!disposed) error = "마지막 입력을 불러오지 못했어요. 값을 바꾸면 새 입력으로 저장돼요.";
+        if (!disposed) error = t("마지막 입력을 불러오지 못했어요. 값을 바꾸면 새 입력으로 저장돼요.");
       }),
       getSetting(SENECA_WIDGET_KEY).then((value) => {
         if (disposed) return;
@@ -655,8 +662,9 @@
     keep(appWindow.onMoved(scheduleGeometrySave));
     keep(appWindow.onResized(scheduleGeometrySave));
     keep(appWindow.onCloseRequested(beforeClose));
+    keep(followLanguage(settleForUpdate));
     // 백업으로 되돌리면 저장된 입력과 기록이 모두 바뀐다. 화면을 다시 불러온다.
-    keep(listen("data-restored", () => location.reload()));
+    keep(listen("data-restored", () => void reloadWindow()));
     // 작업 표시줄 설정에 따라 큰 아이콘과 최소화 단추가 달라진다. 설정을 바꾸면 다시 맞춘다.
     void getTaskbarPolicy()
       .then((policy) => {
@@ -686,17 +694,18 @@
   });
 </script>
 
-{#snippet basisIcon()}<span class="basis-mark">기준</span>{/snippet}
+{#snippet basisIcon()}<span class="basis-mark">{t("기준")}</span>{/snippet}
 
 {#snippet countRow(group: GroupState, index: number)}
   {@const issue = groupIssue(index, "count")}
   <NumberField
     value={group.count}
-    label={group.unit === "sheets" ? "내지 장수" : "내지 페이지 수"}
-    unit={group.unit === "sheets" ? "장" : "쪽"}
+    label={group.unit === "sheets" ? t("내지 장수") : t("내지 페이지 수")}
+    unit={group.unit === "sheets" ? t("장") : t("쪽")}
     width={112}
     step={group.unit === "sheets" ? 1 : 2}
     invalid={marked(issue)}
+    help={index > 0 ? undefined : group.unit === "sheets" ? "seneca-sheets" : "seneca-count"}
     oninput={(text) => setGroup(index, { ...group, count: text })}
   />
 {/snippet}
@@ -708,16 +717,16 @@
 <div class="widget" data-help-frame style={tokens} style:opacity={appearance.opacity / 100} use:dragRegion>
   <header class="bar" data-help-bar="seneca">
     <SenecaIcon size={28} />
-    <h1>세네카 계산기</h1>
+    <h1>{t("세네카 계산기")}</h1>
     <div class="tools">
       <button
         type="button"
         class="pn-icon-button"
         data-help="pin"
         bind:this={pinButton}
-        aria-label="항상 위에 고정"
+        aria-label={t("항상 위에 고정")}
         aria-pressed={pinned}
-        title={pinned ? "고정 해제" : "항상 위에 고정"}
+        title={pinned ? t("고정 해제") : t("항상 위에 고정")}
         onclick={togglePin}
       >
         <Pin size={16} fill={pinned ? "currentColor" : "none"} />
@@ -726,41 +735,41 @@
         <button
           type="button"
           class="pn-icon-button"
-          aria-label="더보기"
+          aria-label={t("더보기")}
           data-help="seneca-more"
           data-sheet-return
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          title="더보기"
+          title={t("더보기")}
           onclick={() => (menuOpen = !menuOpen)}
         >
           <Ellipsis size={18} />
         </button>
-        <PopoverMenu bind:open={menuOpen} label="더보기">
+        <PopoverMenu bind:open={menuOpen} label={t("더보기")}>
           <button type="button" class="menu-item" role="menuitem" onclick={() => void saveHistory()}>
-            <Save size={16} /> 계산 기록 저장
+            <Save size={16} /> {t("계산 기록 저장")}
           </button>
           <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "history" })}>
-            <History size={16} /> 계산 기록
+            <History size={16} /> {t("계산 기록")}
           </button>
           <div class="menu-separator"></div>
           <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "papers", from: null })}>
-            <Files size={16} /> 용지 관리
+            <Files size={16} /> {t("용지 관리")}
           </button>
           <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "presets" })}>
-            <Building2 size={16} /> 인쇄소별 프리셋
+            <Building2 size={16} /> {t("인쇄소별 프리셋")}
           </button>
           <button type="button" class="menu-item" role="menuitem" onclick={() => (sheet = { type: "appearance" })}>
-            <Palette size={16} /> 위젯 색상과 투명도
+            <Palette size={16} /> {t("위젯 색상과 투명도")}
           </button>
           <div class="menu-separator"></div>
           <button
             type="button"
             class="menu-item"
             role="menuitem"
-            onclick={() => replaceCalc(defaultState(), "계산을 초기화했어요.")}
+            onclick={() => replaceCalc(defaultState(), t("계산을 초기화했어요."))}
           >
-            <RotateCcw size={16} /> 계산 초기화
+            <RotateCcw size={16} /> {t("계산 초기화")}
           </button>
           <button
             type="button"
@@ -771,16 +780,16 @@
               onhelp();
             }}
           >
-            <CircleQuestionMark size={16} /> 사용법
+            <CircleQuestionMark size={16} /> {t("사용법")}
           </button>
         </PopoverMenu>
       </div>
       {#if inTaskbar}
-        <button type="button" class="pn-icon-button" aria-label="최소화" title="최소화" onclick={() => void appWindow.minimize()}>
+        <button type="button" class="pn-icon-button" aria-label={t("최소화")} title={t("최소화")} onclick={() => void appWindow.minimize()}>
           <Minus size={16} />
         </button>
       {/if}
-      <button type="button" class="pn-icon-button close" aria-label="닫기" title="닫기" onclick={() => void appWindow.close()}>
+      <button type="button" class="pn-icon-button close" aria-label={t("닫기")} title={t("닫기")} onclick={() => void appWindow.close()}>
         <X size={16} />
       </button>
     </div>
@@ -790,39 +799,40 @@
     <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
 
-  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
-  <div class="body" inert={sheet !== null}>
+  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. 사용법 안내는 이 영역을 넘겨 가며 보여 준다. -->
+  <div class="body" data-help-scroll inert={sheet !== null}>
     <section class="result" aria-live="polite" use:enter={{ index: 0 }}>
       <div class="result-head">
-        <span class="result-label">예상 책등 두께</span>
+        <span class="result-label">{t("예상 책등 두께")}</span>
         <button
           type="button"
           class="pn-icon-button info"
           data-help="seneca-method"
-          aria-label="계산 방법 보기"
-          title="계산 방법 보기"
+          aria-label={t("계산 방법 보기")}
+          title={t("계산 방법 보기")}
           onclick={() => (sheet = { type: "method" })}
         >
           <Info size={15} />
         </button>
         {#if estimated}
-          <span class="sn-tag warn estimated" title="출처에서 확인한 두께가 아니라 추정한 두께로 계산했어요" in:popIn={{ y: 0, scale: 0.7, duration: 240 }}>
-            추정값 포함
+          <span class="sn-tag warn estimated" title={t("출처에서 확인한 두께가 아니라 추정한 두께로 계산했어요")} in:popIn={{ y: 0, scale: 0.7, duration: 240 }}>
+            {t("추정값 포함")}
           </span>
         {/if}
         <button
           type="button"
           class="pn-button copy"
+          data-help="seneca-copy"
           disabled={result === null}
-          title="책등 두께의 숫자만 복사해요"
-          onclick={() => result && void copy(formatMm(result.spineMm), `책등 두께(${formatMm(result.spineMm)})를 복사했어요.`, "spine")}
+          title={t("책등 두께의 숫자만 복사해요")}
+          onclick={() => result && void copy(formatMm(result.spineMm), t("책등 두께({0})를 복사했어요.", formatMm(result.spineMm)), "spine")}
         >
           {#if copied === "spine"}
             <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
           {:else}
             <span class="copy-icon"><Copy size={15} /></span>
           {/if}
-          복사
+          {t("복사")}
         </button>
       </div>
       <p class="value" class:empty={result === null}>
@@ -831,9 +841,9 @@
       </p>
       {#if result}
         <p class="chips">
-          <span class="chip">내지 {formatMm(result.interiorMm)} mm</span>
+          <span class="chip">{t("내지 {0} mm", formatMm(result.interiorMm))}</span>
           <span class="plus" aria-hidden="true">+</span>
-          <span class="chip">제본 보정 {formatMm(result.allowanceMm)} mm</span>
+          <span class="chip">{t("제본 보정 {0} mm", formatMm(result.allowanceMm))}</span>
         </p>
       {:else}
         <p class="chips problem">{problem}</p>
@@ -842,8 +852,8 @@
 
     <section class="block" use:enter={{ index: 1 }}>
       <div class="block-head">
-        <span class="sn-label" id="{uid}-paper">{calc.mixed ? "용지 · 내지 1" : "용지"}</span>
-        <span class="basis" id="{uid}-basis" data-help="seneca-basis" role="group" aria-label="기준 인쇄소" title="기준 인쇄소">
+        <span class="sn-label" id="{uid}-paper">{calc.mixed ? t("용지 · 내지 1") : t("용지")}</span>
+        <span class="basis" id="{uid}-basis" data-help="seneca-basis" role="group" aria-label={t("기준 인쇄소")} title={t("기준 인쇄소")}>
           <SelectMenu
             compact
             options={BASIS_OPTIONS}
@@ -854,8 +864,8 @@
           />
         </span>
         <label class="mixed" data-help="seneca-mixed">
-          <span class="sn-hint">혼합 내지</span>
-          <Toggle checked={calc.mixed} label="혼합 내지" onchange={setMixed} />
+          <span class="sn-hint">{t("혼합 내지")}</span>
+          <Toggle checked={calc.mixed} label={t("혼합 내지")} onchange={setMixed} />
         </label>
       </div>
       <PaperFields
@@ -873,68 +883,71 @@
 
     <section class="block" use:enter={{ index: 2 }}>
       <div class="line">
-        <span class="sn-label grow">인쇄 방식</span>
-        <Segmented
-          options={MODES}
-          value={first.mode}
-          label="인쇄 방식"
-          size="sm"
-          disabled={first.unit === "sheets"}
-          onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
-        />
+        <span class="sn-label grow">{t("인쇄 방식")}</span>
+        <div data-help="seneca-mode">
+          <Segmented
+            options={MODES}
+            value={first.mode}
+            label={t("인쇄 방식")}
+            size="sm"
+            disabled={first.unit === "sheets"}
+            onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
+          />
+        </div>
       </div>
       <div class="line">
         {#if calc.mixed}
           <Segmented
             options={UNITS}
             value={first.unit}
-            label="수량을 세는 단위"
+            label={t("수량을 세는 단위")}
             size="sm"
             onchange={(unit) => setGroup(0, { ...first, unit })}
           />
           <span class="grow"></span>
         {:else}
-          <span class="sn-label grow">내지 페이지 수</span>
+          <span class="sn-label grow">{t("내지 페이지 수")}</span>
         {/if}
         {@render countRow(first, 0)}
       </div>
       <div class="line">
-        <span class="sn-label grow">표지·제본 보정</span>
+        <span class="sn-label grow">{t("표지·제본 보정")}</span>
         <NumberField
           value={calc.allowance}
-          label="표지·제본 보정"
+          label={t("표지·제본 보정")}
           unit="mm"
           width={112}
           step={0.1}
           invalid={marked(allowanceIssue)}
+          help="seneca-allowance"
           oninput={(text) => (calc = { ...calc, allowance: text })}
         />
       </div>
       <p class="sn-hint">
         {#if result}
-          내지 {result.sheets}장 기준{groups.length === 1 && first.unit === "pages"
-            ? ` (${first.mode === "double" ? "양면" : "단면"})`
-            : ""} · {allowanceHint}
+          {t("내지 {0}장 기준{1} · {2}", result.sheets, groups.length === 1 && first.unit === "pages"
+            ? ` (${first.mode === "double" ? t("양면") : t("단면")})`
+            : "", allowanceHint)}
         {:else}
-          {allowanceHint}{basis ? "" : " 없으면 0으로 둬요."}
+          {allowanceHint}{basis ? "" : t(" 없으면 0으로 둬요.")}
         {/if}
       </p>
     </section>
 
     {#if calc.mixed}
-      <section class="groups" aria-label="혼합 내지" transition:expand={{ duration: 280 }}>
+      <section class="groups" aria-label={t("혼합 내지")} transition:expand={{ duration: 280 }}>
         {#each calc.groups as group, index (index)}
           {#if index > 0}
             {@const part = result?.groups[index]}
             <div class="group">
               <div class="block-head">
-                <span class="sn-label"><Layers size={15} /> 내지 {index + 1}</span>
-                {#if part}<span class="sn-hint" in:fadeIn>{part.sheets}장 · {formatMm(part.thicknessMm)} mm</span>{/if}
+                <span class="sn-label"><Layers size={15} /> {t("내지 {0}", index + 1)}</span>
+                {#if part}<span class="sn-hint" in:fadeIn>{t("{0}장 · {1} mm", part.sheets, formatMm(part.thicknessMm))}</span>{/if}
                 <button
                   type="button"
                   class="pn-icon-button small"
-                  aria-label={`내지 ${index + 1} 지우기`}
-                  title="이 내지 지우기"
+                  aria-label={t("내지 {0} 지우기", index + 1)}
+                  title={t("이 내지 지우기")}
                   onclick={() => removeGroup(index)}
                 >
                   <Trash2 size={15} />
@@ -956,7 +969,7 @@
                 <Segmented
                   options={UNITS}
                   value={group.unit}
-                  label="수량을 세는 단위"
+                  label={t("수량을 세는 단위")}
                   size="sm"
                   onchange={(unit) => setGroup(index, { ...group, unit })}
                 />
@@ -964,7 +977,7 @@
                   <Segmented
                     options={MODES}
                     value={group.mode}
-                    label="인쇄 방식"
+                    label={t("인쇄 방식")}
                     size="sm"
                     onchange={(mode: PrintMode) => setGroup(index, { ...group, mode })}
                   />
@@ -977,7 +990,7 @@
         {/each}
         <button type="button" class="pn-button add" disabled={calc.groups.length >= MAX_GROUPS} onclick={addGroup}>
           <Plus size={15} />
-          내지 추가
+          {t("내지 추가")}
         </button>
       </section>
     {/if}
@@ -988,7 +1001,7 @@
         spineMm={result?.spineMm ?? null}
         outcome={computed.cover}
         onchange={setCover}
-        oncopy={(text) => copy(text, "작업 크기를 복사했어요.")}
+        oncopy={(text) => copy(text, t("작업 크기를 복사했어요."))}
       />
     </div>
 
@@ -996,24 +1009,25 @@
       <button
         type="button"
         class="pn-button-primary"
+        data-help="seneca-memo"
         disabled={result === null}
         onclick={() => openMemo(reportLines(calc, data.papers))}
       >
         <NotebookPen size={16} />
-        계산 내역을 메모에 추가
+        {t("계산 내역을 메모에 추가")}
       </button>
-      <button type="button" class="pn-button" disabled={result === null} onclick={copyReport}>
+      <button type="button" class="pn-button" data-help="seneca-report" disabled={result === null} onclick={copyReport}>
         {#if copied === "report"}
           <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
         {:else}
           <span class="copy-icon"><Copy size={15} /></span>
         {/if}
-        계산 내역 복사
+        {t("계산 내역 복사")}
       </button>
     </div>
     <p class="notice" use:enter={{ index: 5 }}>
       <Info size={13} />
-      계산값은 참고용이며, 실제 제작 전 인쇄소에 최종 두께를 확인하세요.
+      {t("계산값은 참고용이며, 실제 제작 전 인쇄소에 최종 두께를 확인하세요.")}
     </p>
   </div>
 
@@ -1033,6 +1047,7 @@
   {:else if sheet?.type === "papers"}
     {@const from = sheet.from}
     <PaperManagerSheet
+      bind:drafting
       papers={data.papers}
       onsave={async (id, input) => {
         let saved: CustomPaper | null = null;
@@ -1044,9 +1059,9 @@
       }}
       ondelete={(paper) =>
         (confirm = {
-          title: "용지를 지울까요?",
-          message: `"${paper.name} ${formatInput(paper.gsm)}g"을 지워요. 이 용지의 즐겨찾기도 함께 지워져요. 저장해 둔 계산 기록은 그대로예요.`,
-          confirmLabel: "지우기",
+          title: t("용지를 지울까요?"),
+          message: t("\"{0} {1}g\"을 지워요. 이 용지의 즐겨찾기도 함께 지워져요. 저장해 둔 계산 기록은 그대로예요.", paper.name, formatInput(paper.gsm)),
+          confirmLabel: t("지우기"),
           run: async () => {
             await data.deletePaper(paper.id);
             dropCustomPaper(paper.id);
@@ -1062,20 +1077,21 @@
       onfavorite={(entry, favorite) => void run(() => data.setHistoryFavorite(entry.id, favorite))}
       oncopy={(entry) => {
         const lines = historyLines(entry);
-        if (lines) void copy(lines.join("\n"), "계산 내역을 복사했어요.");
+        if (lines) void copy(lines.join("\n"), t("계산 내역을 복사했어요."));
       }}
       onmemo={(entry) => openMemo(historyLines(entry))}
       ondelete={(entry) =>
         (confirm = {
-          title: "기록을 지울까요?",
-          message: `"${entry.title}" 기록을 지워요. 되돌릴 수 없어요.`,
-          confirmLabel: "지우기",
+          title: t("기록을 지울까요?"),
+          message: t("\"{0}\" 기록을 지워요. 되돌릴 수 없어요.", entry.title),
+          confirmLabel: t("지우기"),
           run: () => data.deleteHistory(entry.id),
         })}
       onclose={() => (sheet = null)}
     />
   {:else if sheet?.type === "presets"}
     <PresetSheet
+      bind:drafting
       presets={data.presets}
       allowance={calc.allowance}
       bleed={calc.cover.bleed}
@@ -1083,9 +1099,9 @@
       onsave={(id, input) => run(() => data.savePreset(id, input))}
       ondelete={(preset) =>
         (confirm = {
-          title: "프리셋을 지울까요?",
-          message: `"${preset.name}" 프리셋을 지워요. 지금 계산기에 들어 있는 값은 그대로예요.`,
-          confirmLabel: "지우기",
+          title: t("프리셋을 지울까요?"),
+          message: t("\"{0}\" 프리셋을 지워요. 지금 계산기에 들어 있는 값은 그대로예요.", preset.name),
+          confirmLabel: t("지우기"),
           run: () => data.deletePreset(preset.id),
         })}
       onclose={() => (sheet = null)}
@@ -1168,7 +1184,10 @@
     align-items: center;
     gap: 10px;
     height: 54px;
+    /* 사용법 안내의 단추 줄이 놓일 자리다. 아래의 자리는 본문이 비운다. */
+    margin-top: var(--pn-help-band);
     padding: 0 10px 0 16px;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   h1 {
@@ -1217,10 +1236,12 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
+    margin-bottom: var(--pn-help-band);
     padding: 2px 16px 16px;
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   /* 결과다. 시안처럼 가장 큰 글자로 보이고 옅은 강조색의 면에 놓인다. */

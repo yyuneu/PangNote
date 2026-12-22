@@ -8,9 +8,7 @@ use crate::storage::{
 };
 
 use super::note_windows::note_window_label;
-use super::{
-    CALENDAR_WINDOW, DATA_RESTORED, MAIN_WINDOW, NOTE_WINDOW_PREFIX, SENECA_WINDOW, notify_calendar,
-};
+use super::{CALENDAR_WINDOW, DATA_RESTORED, NOTE_WINDOW_PREFIX, SENECA_WINDOW, notify_calendar};
 
 #[tauri::command]
 pub async fn list_note_versions(
@@ -103,10 +101,9 @@ pub async fn restore_backup(
     Ok(())
 }
 
-/// 저장된 내용이 통째로 바뀌었음을 메모 관리 창과 위젯에 알린다.
+/// 저장된 내용이 통째로 바뀌었음을 열려 있는 모든 창에 알린다. 언어가 달라졌을 수 있어 이미지 창도 다시 불러온다.
 fn notify_restored(app: &AppHandle) {
-    let _ = app.emit_to(MAIN_WINDOW, DATA_RESTORED, ());
-    let _ = app.emit_to(CALENDAR_WINDOW, DATA_RESTORED, ());
-    let _ = app.emit_to(SENECA_WINDOW, DATA_RESTORED, ());
+    super::settings::reload_language(app);
+    let _ = app.emit(DATA_RESTORED, ());
     notify_calendar(app);
 }

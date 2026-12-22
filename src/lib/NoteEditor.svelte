@@ -30,6 +30,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
+  import { language, t } from "./i18n";
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
@@ -61,7 +62,7 @@
     type DroppedPath,
     type Note,
   } from "./ipc/notes";
-  import { prefersReducedMotion } from "./motion/prefersReducedMotion";
+  import { glideTo } from "./motion/glideScroll";
   import { pressPop } from "./motion/pressPop";
   import { fitScale } from "./ui/calendar";
   import WaterDrop from "./ui/WaterDrop.svelte";
@@ -121,11 +122,11 @@
   } = $props();
 
   const SAVE_STATE_LABEL: Record<SaveState, string> = {
-    saved: "저장됨",
-    saving: "저장 중",
-    error: "저장 실패 · 다시 시도 중",
-    conflict: "저장할 수 없음",
-    gone: "메모가 없어 저장할 수 없음",
+    saved: t("저장됨"),
+    saving: t("저장 중"),
+    error: t("저장 실패 · 다시 시도 중"),
+    conflict: t("저장할 수 없음"),
+    gone: t("메모가 없어 저장할 수 없음"),
   };
 
   const ICON_SIZE = 18;
@@ -179,10 +180,10 @@
 
   /** 글자 크기 메뉴의 항목이다. 0은 본문이다. 단축키는 편집기의 기본 단축키와 같다. */
   const TEXT_STYLES = [
-    { level: 0, label: "본문", keys: "Ctrl+Alt+0" },
-    { level: 1, label: "제목 1", keys: "Ctrl+Alt+1" },
-    { level: 2, label: "제목 2", keys: "Ctrl+Alt+2" },
-    { level: 3, label: "제목 3", keys: "Ctrl+Alt+3" },
+    { level: 0, label: t("본문"), keys: "Ctrl+Alt+0" },
+    { level: 1, label: t("제목 1"), keys: "Ctrl+Alt+1" },
+    { level: 2, label: t("제목 2"), keys: "Ctrl+Alt+2" },
+    { level: 3, label: t("제목 3"), keys: "Ctrl+Alt+3" },
   ] as const;
 
   let styleMenuOpen = $state(false);
@@ -449,7 +450,7 @@
         editorElement.scrollTop += target.getBoundingClientRect().top - body.top - body.height * 0.4;
       });
     } else {
-      editorElement.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      glideTo(editorElement, { top });
     }
   }
 
@@ -544,8 +545,12 @@
     placeImageBar();
   }
 
-  /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. */
-  const IMAGE_BAR = { width: 322, narrow: 234, folded: 160, height: 36, gap: 8 };
+  /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. 영어는 크기의 이름이 길어 막대가 더 넓다. */
+  const IMAGE_BAR = {
+    ...(language === "en" ? { width: 366, narrow: 242, folded: 166 } : { width: 322, narrow: 234, folded: 160 }),
+    height: 36,
+    gap: 8,
+  };
   const SIZE_PANEL = { width: 272, height: 232 };
 
   /** 고른 이미지 위에 막대를 놓는다. */
@@ -727,7 +732,7 @@
     try {
       const outcome = await openLink(attrs.path);
       if (outcome === "revealed") {
-        showNotice("실행 파일은 열지 않고 파일 탐색기에서 위치만 보여 드렸어요.");
+        showNotice(t("실행 파일은 열지 않고 파일 탐색기에서 위치만 보여 드렸어요."));
       }
     } catch (cause) {
       showNotice(describeError(cause), true);
@@ -738,7 +743,7 @@
   async function openWeb(href: string): Promise<void> {
     const url = webUrl(href);
     if (url === null) {
-      showNotice("http나 https로 시작하는 주소만 열 수 있어요.", true);
+      showNotice(t("http나 https로 시작하는 주소만 열 수 있어요."), true);
       return;
     }
     try {
@@ -902,15 +907,15 @@
       if (!editor || !editable) return;
     }
     if (!dropLinks(editor, spot, links)) {
-      showNotice("링크로 넣을 수 있는 파일이나 폴더가 없어요.", true);
+      showNotice(t("링크로 넣을 수 있는 파일이나 폴더가 없어요."), true);
       return;
     }
     if (tooBig > 0) {
-      showNotice(`너무 큰 이미지 ${tooBig}개는 링크로 넣었어요.`);
+      showNotice(t("너무 큰 이미지 {0}개는 링크로 넣었어요.", tooBig));
     } else if (total > DROP_LIMIT) {
-      showNotice(`한 번에 ${DROP_LIMIT}개까지 넣을 수 있어요. 앞의 ${links.length}개를 넣었어요.`);
+      showNotice(t("한 번에 {0}개까지 넣을 수 있어요. 앞의 {1}개를 넣었어요.", DROP_LIMIT, links.length));
     } else if (links.length < total) {
-      showNotice(`링크로 쓸 수 없는 ${total - links.length}개는 넣지 않았어요.`);
+      showNotice(t("링크로 쓸 수 없는 {0}개는 넣지 않았어요.", total - links.length));
     }
   }
 
@@ -958,7 +963,7 @@
     const chain = editor.chain().focus();
     if (linkRange) chain.setTextSelection(linkRange);
     if (!chain.insertFileLink(attrs).run()) {
-      showNotice("이 자리에는 링크를 넣을 수 없어요. 코드 블록 밖에 넣어 주세요.", true);
+      showNotice(t("이 자리에는 링크를 넣을 수 없어요. 코드 블록 밖에 넣어 주세요."), true);
     }
   }
 
@@ -967,7 +972,7 @@
     editor?.commands.focus();
   }
 
-  const LINK_MOVED = "링크가 바뀌었거나 지워져서 고치지 못했어요.";
+  const LINK_MOVED = t("링크가 바뀌었거나 지워져서 고치지 못했어요.");
 
   /** `pos`에 아직 같은 경로의 링크가 있는지 확인한다. 메뉴나 창을 연 사이에 문서가 바뀌었으면 다른 노드를 고치지 않는다. */
   function isLinkAt(pos: number, path: string): boolean {
@@ -980,12 +985,15 @@
     chipMenuOpen = true;
   }
 
+  /** 이미지 메뉴의 대략적인 높이다. 다른 메뉴보다 항목이 많다. */
+  const IMAGE_MENU_HEIGHT = 240;
+
   /** 오른쪽 클릭 메뉴를 둘 자리다. 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기를 쓴다. */
-  function menuSpot(x: number, y: number): { left: number; top: number } {
+  function menuSpot(x: number, y: number, height = 190): { left: number; top: number } {
     const bounds = noteElement.getBoundingClientRect();
     return {
       left: Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196)),
-      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190)),
+      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - height)),
     };
   }
 
@@ -999,10 +1007,10 @@
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      showNotice("복사하지 못했어요. 다시 눌러 주세요.", true);
+      showNotice(t("복사하지 못했어요. 다시 눌러 주세요."), true);
       return false;
     }
-    void copyDrop?.show({ id: ++dropCount, text: done ?? "복사됨", duration: COPIED_MILLISECONDS });
+    void copyDrop?.show({ id: ++dropCount, text: done ?? t("복사됨"), duration: COPIED_MILLISECONDS });
     return true;
   }
 
@@ -1011,9 +1019,9 @@
     // 한글 조합이 진행 중이면 건드리지 않는다. 키보드 경로(CopyChipKeys)와 같은 규칙이다.
     if (!editor || editor.view.composing) return;
     const issue = toggleCopyChip(editor);
-    if (issue === "empty") showNotice("복사할 글자에 커서를 두거나 글자를 골라 주세요.");
-    else if (issue === "line") showNotice("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요.", true);
-    else if (issue === "long") showNotice(`클릭 복사는 ${COPY_TEXT_LIMIT}자까지 만들 수 있어요.`, true);
+    if (issue === "empty") showNotice(t("복사할 글자에 커서를 두거나 글자를 골라 주세요."));
+    else if (issue === "line") showNotice(t("한 줄 안의 글자만 클릭 복사로 바꿀 수 있어요."), true);
+    else if (issue === "long") showNotice(t("클릭 복사는 {0}자까지 만들 수 있어요.", COPY_TEXT_LIMIT), true);
     editor.commands.focus();
   }
 
@@ -1023,7 +1031,7 @@
     const { pos, text } = copyMenu;
     const node = editor.state.doc.nodeAt(pos);
     if (node?.type.name !== "copyChip" || node.attrs.text !== text) {
-      showNotice("글자가 바뀌었거나 지워져서 고치지 못했어요.", true);
+      showNotice(t("글자가 바뀌었거나 지워져서 고치지 못했어요."), true);
       return;
     }
     const tr = change === "restore" ? restoreText(editor.state, [pos]) : editor.state.tr.delete(pos, pos + node.nodeSize);
@@ -1038,7 +1046,7 @@
   }
 
   function openImageMenu(pos: number, attrs: ImageAttrs, x: number, y: number): void {
-    imageMenu = { pos, attrs, ...menuSpot(x, y) };
+    imageMenu = { pos, attrs, ...menuSpot(x, y, IMAGE_MENU_HEIGHT) };
     imageMenuOpen = true;
   }
 
@@ -1063,15 +1071,15 @@
       }
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     } catch {
-      showNotice("복사하지 못했어요. 다시 해 주세요.", true);
+      showNotice(t("복사하지 못했어요. 다시 해 주세요."), true);
       return;
     }
-    void copyDrop?.show({ id: ++dropCount, text: "이미지 복사됨", duration: COPIED_MILLISECONDS });
+    void copyDrop?.show({ id: ++dropCount, text: t("이미지 복사됨"), duration: COPIED_MILLISECONDS });
   }
 
   async function saveImage(id: string): Promise<void> {
     try {
-      if (await saveImageAs(id)) void copyDrop?.show({ id: ++dropCount, text: "저장됨", duration: COPIED_MILLISECONDS });
+      if (await saveImageAs(id)) void copyDrop?.show({ id: ++dropCount, text: t("저장됨"), duration: COPIED_MILLISECONDS });
     } catch (cause) {
       showNotice(describeError(cause), true);
     }
@@ -1081,7 +1089,7 @@
     if (!imageMenu || !editor || !editable) return;
     const { pos, attrs } = imageMenu;
     if (!isImageAt(pos, attrs.id)) {
-      showNotice("글이 바뀌어 이미지의 자리를 찾지 못했어요. 다시 해 주세요.", true);
+      showNotice(t("글이 바뀌어 이미지의 자리를 찾지 못했어요. 다시 해 주세요."), true);
       return;
     }
     if (change === "fold") editor.chain().focus().setImageFold(pos, !attrs.fold).run();
@@ -1115,7 +1123,7 @@
       const image = await probeImageFile(path);
       if (!editor || !editable) return;
       if (image === null) {
-        showNotice("넣을 수 없는 이미지 형식이에요.", true);
+        showNotice(t("넣을 수 없는 이미지 형식이에요."), true);
         return;
       }
       startImageFile(image.id, path);
@@ -1468,7 +1476,7 @@
 >
   {#if loadError}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
-      <p>메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.</p>
+      <p>{t("메모를 열 수 없어요. 저장된 내용은 그대로 두었어요.")}</p>
       <p class="detail">{loadError}</p>
     </div>
   {/if}
@@ -1476,38 +1484,37 @@
   {#if saveState === "conflict"}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
       <p>
-        다른 창에서 이 메모가 먼저 저장돼서 이 창의 변경은 저장할 수 없어요. 필요한 내용을 복사한 뒤 최신 내용을
-        불러와 주세요.
+        {t("다른 창에서 이 메모가 먼저 저장돼서 이 창의 변경은 저장할 수 없어요. 필요한 내용을 복사한 뒤 최신 내용을 불러와 주세요.")}
       </p>
       <div class="banner-actions">
         <button type="button" class="pn-button" onclick={reload} disabled={loading}>
-          최신 내용 불러오기
+          {t("최신 내용 불러오기")}
         </button>
         <!-- 메모 관리 창에서는 다른 메모로 옮기면 되므로 창 전체를 닫는 버튼을 두지 않는다. -->
         {#if sticky}
-          <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+          <button type="button" class="pn-button" onclick={closeWithoutSaving}>{t("저장하지 않고 닫기")}</button>
         {/if}
       </div>
     </div>
   {:else if saveState === "gone"}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
-      <p>이 메모를 찾을 수 없어 저장할 수 없어요. 다른 창에서 지웠을 수 있어요. 필요한 내용은 복사해 두세요.</p>
+      <p>{t("이 메모를 찾을 수 없어 저장할 수 없어요. 다른 창에서 지웠을 수 있어요. 필요한 내용은 복사해 두세요.")}</p>
       {#if sticky}
         <div class="banner-actions">
-          <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+          <button type="button" class="pn-button" onclick={closeWithoutSaving}>{t("저장하지 않고 닫기")}</button>
         </div>
       {:else if onabandon}
         <div class="banner-actions">
-          <button type="button" class="pn-button" onclick={onabandon}>저장하지 않고 닫기</button>
+          <button type="button" class="pn-button" onclick={onabandon}>{t("저장하지 않고 닫기")}</button>
         </div>
       {/if}
     </div>
   {:else if closeBlocked}
     <div class="banner" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>
-      <p>저장하지 못한 변경이 있어서 창을 닫지 않았어요.</p>
+      <p>{t("저장하지 못한 변경이 있어서 창을 닫지 않았어요.")}</p>
       <div class="banner-actions">
-        <button type="button" class="pn-button" onclick={retrySave}>다시 저장</button>
-        <button type="button" class="pn-button" onclick={closeWithoutSaving}>저장하지 않고 닫기</button>
+        <button type="button" class="pn-button" onclick={retrySave}>{t("다시 저장")}</button>
+        <button type="button" class="pn-button" onclick={closeWithoutSaving}>{t("저장하지 않고 닫기")}</button>
       </div>
     </div>
   {/if}
@@ -1518,8 +1525,8 @@
       type="text"
       spellcheck="false"
       autocomplete="off"
-      placeholder="제목"
-      aria-label="제목"
+      placeholder={t("제목")}
+      aria-label={t("제목")}
       readonly={!editable}
       bind:this={titleInput}
       bind:value={title}
@@ -1582,7 +1589,7 @@
         out:popOut|global={{ y: -2, scale: 0.97, duration: 140 }}
       >
         <span class="web-tip-url">{webTip.url}</span>
-        <span class="web-tip-hint">기본 브라우저에서 열기</span>
+        <span class="web-tip-hint">{t("기본 브라우저에서 열기")}</span>
       </div>
     {/key}
   {/if}
@@ -1592,19 +1599,19 @@
   {#if copyMenu}
     {@const target = copyMenu}
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
-      <PopoverMenu bind:open={copyMenuOpen} label="클릭 복사 메뉴">
+      <PopoverMenu bind:open={copyMenuOpen} label={t("클릭 복사 메뉴")}>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.text)}>
           <Copy size={16} />
-          복사
+          {t("복사")}
         </button>
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("restore")}>
           <Type size={16} />
-          글자로 되돌리기
+          {t("글자로 되돌리기")}
         </button>
         <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeCopyChip("remove")}>
           <Trash2 size={16} />
-          지우기
+          {t("지우기")}
         </button>
       </PopoverMenu>
     </div>
@@ -1614,23 +1621,23 @@
     {@const target = chipMenu}
     <!-- 링크를 오른쪽 클릭한 자리에 메뉴를 연다. 메뉴는 스크롤 영역 밖에 두어 잘리지 않게 한다. -->
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
-      <PopoverMenu bind:open={chipMenuOpen} label="링크 메뉴">
+      <PopoverMenu bind:open={chipMenuOpen} label={t("링크 메뉴")}>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void openFileLink(target.attrs)}>
           <ExternalLink size={16} />
-          열기
+          {t("열기")}
         </button>
-        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.attrs.path, "경로 복사됨")}>
+        <button type="button" class="menu-item" role="menuitem" onclick={() => void copyText(target.attrs.path, t("경로 복사됨"))}>
           <FolderIcon size={16} />
-          경로 복사
+          {t("경로 복사")}
         </button>
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={editChip}>
           <Pencil size={16} />
-          링크 수정…
+          {t("링크 수정…")}
         </button>
         <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={removeChip}>
           <Trash2 size={16} />
-          링크 제거
+          {t("링크 제거")}
         </button>
       </PopoverMenu>
     </div>
@@ -1639,38 +1646,38 @@
   {#if imageMenu}
     {@const target = imageMenu}
     <div class="chip-menu" style:left="{target.left}px" style:top="{target.top}px">
-      <PopoverMenu bind:open={imageMenuOpen} label="이미지 메뉴">
+      <PopoverMenu bind:open={imageMenuOpen} label={t("이미지 메뉴")}>
         <button type="button" class="menu-item" role="menuitem" onclick={() => viewImage(target.attrs.id)}>
           <ExternalLink size={16} />
-          크게 보기
+          {t("크게 보기")}
         </button>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void copyImage(target.attrs.id)}>
           <Copy size={16} />
-          이미지 복사
+          {t("이미지 복사")}
         </button>
         <button type="button" class="menu-item" role="menuitem" onclick={() => void saveImage(target.attrs.id)}>
           <Download size={16} />
-          다른 이름으로 저장
+          {t("다른 이름으로 저장")}
         </button>
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeImage("fold")}>
           {#if target.attrs.fold}
             <Maximize2 size={16} />
-            펼치기
+            {t("펼치기")}
           {:else}
             <Minimize2 size={16} />
-            작게 접기
+            {t("작게 접기")}
           {/if}
         </button>
         {#if target.attrs.w !== null && !target.attrs.fold}
           <button type="button" class="menu-item" role="menuitem" disabled={!editable} onclick={() => changeImage("reset")}>
             <RotateCcw size={16} />
-            원래 크기로
+            {t("원래 크기로")}
           </button>
         {/if}
         <button type="button" class="menu-item danger" role="menuitem" disabled={!editable} onclick={() => changeImage("remove")}>
           <Trash2 size={16} />
-          이미지 삭제
+          {t("이미지 삭제")}
         </button>
       </PopoverMenu>
     </div>
@@ -1682,8 +1689,9 @@
     {@const picked = imageSel}
     <div
       class="image-bar"
+      class:narrow={bar.narrow}
       role="toolbar"
-      aria-label="이미지"
+      aria-label={t("이미지")}
       style:left="{bar.left}px"
       style:top="{bar.top}px"
       transition:popIn={{ y: 4, scale: 0.94, duration: 180 }}
@@ -1691,10 +1699,10 @@
       {#if picked.attrs.fold}
         <button type="button" class="image-bar-size unfold" onmousedown={(event) => event.preventDefault()} onclick={() => foldImage(false)}>
           <Maximize2 size={14} />
-          <span>펼치기</span>
+          <span>{t("펼치기")}</span>
         </button>
       {:else}
-      <div class="image-bar-sizes" role="group" aria-label="크기 고르기">
+      <div class="image-bar-sizes" role="group" aria-label={t("크기 고르기")}>
         {#each imageSizes(picked.attrs, bar.width) as size (size.label)}
           <button
             type="button"
@@ -1711,8 +1719,8 @@
         type="button"
         class="image-bar-size"
         class:narrow={bar.narrow}
-        aria-label="이미지 크기 {bar.width}픽셀, 직접 정하기"
-        title="크기 직접 정하기"
+        aria-label={t("이미지 크기 {0}픽셀, 직접 정하기", bar.width)}
+        title={t("크기 직접 정하기")}
         aria-haspopup="dialog"
         aria-expanded={sizePanelOpen}
         onmousedown={(event) => event.preventDefault()}
@@ -1727,8 +1735,8 @@
         <button
           type="button"
           class="pn-icon-button"
-          aria-label="작게 접기"
-          title="작게 접기"
+          aria-label={t("작게 접기")}
+          title={t("작게 접기")}
           onmousedown={(event) => event.preventDefault()}
           onclick={() => foldImage(true)}
         >
@@ -1739,8 +1747,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="크게 보기"
-        title="크게 보기"
+        aria-label={t("크게 보기")}
+        title={t("크게 보기")}
         onmousedown={(event) => event.preventDefault()}
         onclick={() => viewImage(picked.attrs.id)}
       >
@@ -1750,8 +1758,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="더 보기"
-        title="더 보기"
+        aria-label={t("더보기")}
+        title={t("더보기")}
         aria-haspopup="menu"
         onmousedown={(event) => event.preventDefault()}
         onclick={openImageBarMenu}
@@ -1799,7 +1807,7 @@
       <div
         class="due-popover"
         role="dialog"
-        aria-label="마감일"
+        aria-label={t("마감일")}
         use:placeDuePopover={dueAnchor}
         in:popIn|global={{ y: dueAnchor?.below ? -10 : 10, scale: 0.9, duration: 340, origin: dueAnchor?.below ? "top left" : "bottom left" }}
         out:popOut|global={{ y: dueAnchor?.below ? -8 : 8, scale: 0.94, duration: 180, origin: dueAnchor?.below ? "top left" : "bottom left" }}
@@ -1826,8 +1834,8 @@
           type="button"
           class="pn-icon-button"
           data-help="text-style"
-          aria-label="글자 크기"
-          title="글자 크기"
+          aria-label={t("글자 크기")}
+          title={t("글자 크기")}
           aria-haspopup="menu"
           aria-expanded={styleMenuOpen}
           aria-pressed={active.heading > 0}
@@ -1836,7 +1844,7 @@
         >
           <ALargeSmall size={ICON_SIZE} />
         </button>
-        <PopoverMenu bind:open={styleMenuOpen} placement="above" label="글자 크기">
+        <PopoverMenu bind:open={styleMenuOpen} placement="above" label={t("글자 크기")}>
           {#each TEXT_STYLES as style (style.level)}
             <button
               type="button"
@@ -1852,7 +1860,7 @@
             </button>
           {/each}
           {#if active.meta}
-            <p class="style-hint">체크박스나 마감일이 있는 문단은 제목으로 바꿀 수 없어요. 바꾸면 체크박스와 마감일이 사라져요.</p>
+            <p class="style-hint">{t("체크박스나 마감일이 있는 문단은 제목으로 바꿀 수 없어요. 바꾸면 체크박스와 마감일이 사라져요.")}</p>
           {/if}
         </PopoverMenu>
       </div>
@@ -1860,7 +1868,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="굵게"
+        aria-label={t("굵게")}
+        title={t("굵게")}
         use:pressPop
         data-keep-open
         aria-pressed={active.bold}
@@ -1873,7 +1882,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="기울임"
+        aria-label={t("기울임")}
+        title={t("기울임")}
         use:pressPop
         data-keep-open
         aria-pressed={active.italic}
@@ -1886,7 +1896,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="밑줄"
+        aria-label={t("밑줄")}
+        title={t("밑줄")}
         use:pressPop
         data-keep-open
         aria-pressed={active.underline}
@@ -1899,7 +1910,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="취소선"
+        aria-label={t("취소선")}
+        title={t("취소선")}
         use:pressPop
         data-keep-open
         aria-pressed={active.strike}
@@ -1913,7 +1925,8 @@
         type="button"
         class="pn-icon-button"
         data-help="checkbox"
-        aria-label="체크박스"
+        aria-label={t("체크박스")}
+        title={t("체크박스")}
         use:pressPop
         aria-pressed={active.checkbox}
         disabled={!editable}
@@ -1927,7 +1940,8 @@
         class="pn-icon-button"
         data-help="due"
         data-due-toggle
-        aria-label="마감일"
+        aria-label={t("마감일")}
+        title={t("마감일")}
         aria-expanded={dueTargetId !== null}
         disabled={!editable}
         onclick={toggleDueInput}
@@ -1938,7 +1952,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="글머리 기호 목록"
+        aria-label={t("글머리 기호 목록")}
+        title={t("글머리 기호 목록")}
         use:pressPop
         data-keep-open
         aria-pressed={active.bulletList}
@@ -1951,7 +1966,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="번호 목록"
+        aria-label={t("번호 목록")}
+        title={t("번호 목록")}
         use:pressPop
         data-keep-open
         aria-pressed={active.orderedList}
@@ -1965,8 +1981,8 @@
         type="button"
         class="pn-icon-button"
         data-help="copy-chip"
-        aria-label="클릭 복사"
-        title="클릭 복사"
+        aria-label={t("클릭 복사")}
+        title={t("클릭 복사")}
         use:pressPop
         data-keep-open
         aria-pressed={active.copyChip}
@@ -1981,8 +1997,8 @@
         type="button"
         class="pn-icon-button"
         data-help="file-link"
-        aria-label="파일/폴더 링크"
-        title="파일/폴더 링크"
+        aria-label={t("파일/폴더 링크")}
+        title={t("파일/폴더 링크")}
         aria-haspopup="dialog"
         disabled={!editable}
         onclick={() => startLink("file")}
@@ -1993,8 +2009,9 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label="이미지 삽입"
-        title="이미지 삽입"
+        data-help="image"
+        aria-label={t("이미지 삽입")}
+        title={t("이미지 삽입")}
         aria-haspopup="dialog"
         disabled={!editable}
         onclick={() => void pickImage()}
@@ -2031,8 +2048,8 @@
             type="button"
             class="pn-icon-button"
             data-help="toolbar-more"
-            aria-label="숨은 도구"
-            title="숨은 도구"
+            aria-label={t("숨은 도구")}
+            title={t("숨은 도구")}
             aria-haspopup="menu"
             aria-expanded={overflowMenuOpen}
             disabled={!editable}
@@ -2040,7 +2057,7 @@
           >
             <span class="more-icon" class:open={overflowMenuOpen}><ChevronsRight size={ICON_SIZE} /></span>
           </button>
-          <PopoverMenu bind:open={overflowMenuOpen} placement="above" label="숨은 도구">
+          <PopoverMenu bind:open={overflowMenuOpen} placement="above" label={t("숨은 도구")}>
             <!-- 숨긴 단추를 도구 모음과 같은 순서와 모양으로 놓는다. 굵게처럼 이어서 누르는 단추는 눌러도 메뉴를 닫지 않는다. -->
             <div class="overflow-tools">
               {#each TOOL_GROUPS as group, index (index)}
@@ -2349,6 +2366,9 @@
     right: auto;
     left: 0;
     min-width: 180px;
+    /* 메뉴보다 낮은 메모 창에서는 메뉴 안에서 스크롤한다. */
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
   }
 
   .note.sticky {
@@ -2853,6 +2873,15 @@
       color 160ms var(--pn-ease-soft);
   }
 
+  /* 영어의 크기 이름이 가장 좁은 메모 창(260px)에도 들어가게 여백을 줄인다. */
+  :global(html:lang(en)) .image-bar.narrow .image-bar-sizes button {
+    padding: 0 2px;
+  }
+
+  :global(html:lang(en)) .image-bar.narrow .image-bar-divider {
+    margin: 0 1px;
+  }
+
   .image-bar-sizes button:hover {
     background: color-mix(in srgb, var(--pn-text) 7%, transparent);
     color: var(--pn-text);
@@ -2994,14 +3023,16 @@
     line-height: 1.2;
   }
 
+  :global(html:lang(en)) .body :global(.pn-image[data-state="missing"]::after) {
+    content: "Image not found";
+  }
+
   .note.sticky .body :global(.pn-image) {
     --pn-image-max-height: 300px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .body :global(.pn-image[data-state="storing"]::after) {
-      animation: none;
-    }
+  :global([data-motion="reduced"]) .body :global(.pn-image[data-state="storing"]::after) {
+    animation: none;
   }
 
   /* 지운 링크와 클릭 복사는 제자리에서 폭이 줄어든다. 이름이 줄임표로 바뀌지 않고 잘리게 한다. */
@@ -3029,11 +3060,9 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .body :global(.pn-filelink.opening) {
-      animation: none;
-      opacity: 0.6;
-    }
+  :global([data-motion="reduced"]) .body :global(.pn-filelink.opening) {
+    animation: none;
+    opacity: 0.6;
   }
 
   .style-pick {

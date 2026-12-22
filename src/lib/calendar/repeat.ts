@@ -1,4 +1,6 @@
 import { daysUntil, type DateString } from "../editor/dday";
+import { t } from "../i18n";
+import { monthDayText, WEEKDAY_LABELS, yearMonthDayText } from "../i18n/dates";
 import { clockLabel } from "../time";
 import { MAX_REPEAT_COUNT, MAX_REPEAT_INTERVAL, type Repeat, type RepeatFreq } from "../ipc/calendar";
 import { addDays, shiftMonths, weekdayOf } from "../ui/calendar";
@@ -17,30 +19,36 @@ export interface RepeatForm {
 }
 
 export const FREQ_OPTIONS: { value: RepeatForm["freq"]; label: string }[] = [
-  { value: "none", label: "없음" },
-  { value: "daily", label: "매일" },
-  { value: "weekly", label: "매주" },
-  { value: "monthly", label: "매월" },
-  { value: "yearly", label: "매년" },
+  { value: "none", label: t("없음") },
+  { value: "daily", label: t("매일") },
+  { value: "weekly", label: t("매주") },
+  { value: "monthly", label: t("매월") },
+  { value: "yearly", label: t("매년") },
 ];
 
-/** 반복 간격의 단위다. 예: 2주마다 */
-export const INTERVAL_UNITS: Record<RepeatFreq, string> = {
-  daily: "일",
-  weekly: "주",
-  monthly: "개월",
-  yearly: "년",
-};
+/** 반복 간격을 쓴다. 예: 2주마다 */
+export function intervalLabel(freq: RepeatFreq, interval: number): string {
+  switch (freq) {
+    case "daily":
+      return t("{0}일마다", interval);
+    case "weekly":
+      return t("{0}주마다", interval);
+    case "monthly":
+      return t("{0}개월마다", interval);
+    case "yearly":
+      return t("{0}년마다", interval);
+  }
+}
 
 /** 요일 버튼의 순서다. 월요일부터 놓는다. 값은 요일의 비트다. */
 export const WEEKDAY_BITS = [
-  { bit: 1, label: "월" },
-  { bit: 2, label: "화" },
-  { bit: 4, label: "수" },
-  { bit: 8, label: "목" },
-  { bit: 16, label: "금" },
-  { bit: 32, label: "토" },
-  { bit: 64, label: "일" },
+  { bit: 1, label: WEEKDAY_LABELS[1] },
+  { bit: 2, label: WEEKDAY_LABELS[2] },
+  { bit: 4, label: WEEKDAY_LABELS[3] },
+  { bit: 8, label: WEEKDAY_LABELS[4] },
+  { bit: 16, label: WEEKDAY_LABELS[5] },
+  { bit: 32, label: WEEKDAY_LABELS[6] },
+  { bit: 64, label: WEEKDAY_LABELS[0] },
 ] as const;
 
 const DEFAULT_COUNT = 10;
@@ -114,32 +122,32 @@ function weekdayNames(mask: number): string {
 
 /** 반복 규칙을 한 줄로 쓴다. 예: 매주 금요일, 2주마다 월, 수요일 · 10회 */
 export function describeRepeat(repeat: Repeat | null, date: DateString): string {
-  if (repeat === null) return "반복 안 함";
+  if (repeat === null) return t("반복 안 함");
   const [, month, day] = date.split("-").map(Number);
-  const every = repeat.interval > 1 ? `${repeat.interval}${INTERVAL_UNITS[repeat.freq]}마다` : null;
+  const every = repeat.interval > 1 ? intervalLabel(repeat.freq, repeat.interval) : null;
   let rule: string;
   switch (repeat.freq) {
     case "daily":
-      rule = every ?? "매일";
+      rule = every ?? t("매일");
       break;
     case "weekly": {
       const mask = repeat.weekdays === 0 ? weekdayBit(date) : repeat.weekdays | weekdayBit(date);
-      const days = mask === 0b111_1111 ? "매일" : `${weekdayNames(mask)}요일`;
-      rule = `${every ?? "매주"} ${days}`;
+      const days = mask === 0b111_1111 ? t("매일|요일") : t("{0}요일", weekdayNames(mask));
+      rule = t("{0} {1}|매주", every ?? t("매주"), days);
       break;
     }
     case "monthly":
-      rule = `${every ?? "매월"} ${day}일`;
+      rule = t("{0} {1}일", every ?? t("매월"), day);
       break;
     case "yearly":
-      rule = `${every ?? "매년"} ${month}월 ${day}일`;
+      rule = t("{0} {1}|매년", every ?? t("매년"), monthDayText(month, day));
       break;
   }
   if (repeat.until) {
     const [year, untilMonth, untilDay] = repeat.until.split("-").map(Number);
-    return `${rule} · ${year}년 ${untilMonth}월 ${untilDay}일까지`;
+    return t("{0} · {1}까지", rule, yearMonthDayText(year, untilMonth, untilDay));
   }
-  if (repeat.count) return `${rule} · ${repeat.count}회`;
+  if (repeat.count) return t("{0} · {1}회", rule, repeat.count);
   return rule;
 }
 

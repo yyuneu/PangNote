@@ -40,7 +40,7 @@ const SIDE_GAP = 14;
 const STACK_GAP = 10;
 const STACK_MONTH_SHARE = 1.35 / 2.35;
 const WEEKS = 6;
-/** 옆 목록의 폭이다. 가장 좁을 때도 더하기 줄의 "Todo 더하기"가 잘리지 않는다. 칸이 납작하면 넓은 쪽까지 넓힌다. */
+/** 옆 목록의 폭이다. 가장 좁을 때도 더하기 줄의 "Todo 추가"가 잘리지 않는다. 칸이 납작하면 넓은 쪽까지 넓힌다. */
 const PANEL_MIN = 256;
 const PANEL_SHARE = 0.3;
 const PANEL_MAX = 300;

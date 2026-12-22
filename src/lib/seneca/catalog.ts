@@ -13,6 +13,8 @@
  * 내용을 고치면 `CATALOG_VERSION`을 올린다.
  */
 
+import { t } from "../i18n";
+
 export const CATALOG_VERSION = 2;
 /** 출처의 원문을 확인한 날이다. */
 export const CATALOG_CHECKED = "2026-12-06";
@@ -20,21 +22,21 @@ export const CATALOG_CHECKED = "2026-12-06";
 export type PaperCategory = "general" | "coated" | "fine" | "bulk" | "special";
 
 export const CATEGORIES: { value: PaperCategory; label: string }[] = [
-  { value: "general", label: "일반지" },
-  { value: "coated", label: "코팅지" },
-  { value: "fine", label: "고급지" },
-  { value: "bulk", label: "벌크지" },
-  { value: "special", label: "특수지" },
+  { value: "general", label: t("일반지") },
+  { value: "coated", label: t("코팅지") },
+  { value: "fine", label: t("고급지") },
+  { value: "bulk", label: t("벌크지") },
+  { value: "special", label: t("특수지") },
 ];
 
 /** 값을 낸 곳의 종류다. 앞에 있을수록 기본값으로 먼저 쓴다. 추정값은 출처가 낸 값이 아니라 계산한 값이다. */
 export type SourceKind = "manufacturer" | "distributor" | "printer" | "estimate";
 
 export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
-  manufacturer: "제지사 공개값",
-  distributor: "유통사 공개값",
-  printer: "인쇄소 참고값",
-  estimate: "추정값",
+  manufacturer: t("제지사 공개값"),
+  distributor: t("유통사 공개값"),
+  printer: t("인쇄소 참고값"),
+  estimate: t("추정값"),
 };
 
 const KIND_RANK: Record<SourceKind, number> = { manufacturer: 0, distributor: 1, printer: 2, estimate: 3 };
@@ -55,66 +57,66 @@ export interface CatalogSource {
 export const SOURCES = [
   {
     id: "moorimArt",
-    name: "무림페이퍼 네오스타아트 물성표",
+    name: t("무림페이퍼 네오스타아트 물성표"),
     kind: "manufacturer",
     url: "https://neoforet.co.kr/resources/static/common/catalog/contactus/art/neostar_art.pdf",
   },
   {
     id: "moorimSnow",
-    name: "무림페이퍼 네오스타스노우화이트 물성표",
+    name: t("무림페이퍼 네오스타스노우화이트 물성표"),
     kind: "manufacturer",
     url: "https://neoforet.co.kr/resources/static/common/catalog/contactus/art/neostar_snowwhite.pdf",
   },
   {
     id: "jeonju",
-    name: "전주페이퍼 출판용지 제품표",
+    name: t("전주페이퍼 출판용지 제품표"),
     kind: "manufacturer",
     url: "https://www.jeonjupaper.com/publicationpaper",
   },
   {
     id: "doosung",
-    name: "두성종이 반누보 상품 구성표",
+    name: t("두성종이 반누보 상품 구성표"),
     kind: "distributor",
     url: "https://www.doosungpaper.co.kr/goods/goods_view.php?goodsNo=1000000173",
   },
-  { id: "pfa", name: "프파 용지 안내", kind: "printer", url: "https://pfa.co.kr/guide/paper" },
+  { id: "pfa", name: t("프파 용지 안내"), kind: "printer", url: "https://pfa.co.kr/guide/paper" },
   {
     id: "wowpress",
-    name: "와우프레스 용지 평량",
+    name: t("와우프레스 용지 평량"),
     kind: "printer",
     url: "https://wowpress.co.kr/wow2.0/w_guide/doc/g1_4.html",
   },
   {
     id: "sodaWeight",
-    name: "소다프린트 용지평량/두께",
+    name: t("소다프린트 용지평량/두께"),
     kind: "printer",
     url: "https://www.sodaprint.kr/sub_html/pop_guide.php?cate_code=16270110",
   },
   {
     id: "sodaSpine",
-    name: "소다프린트 책등높이계산법",
+    name: t("소다프린트 책등높이계산법"),
     kind: "printer",
     url: "https://www.sodaprint.kr/sub_html/pop_guide.php?cate_code=16270112",
   },
   {
     id: "printallday",
-    name: "프린트올데이 지종별 종이 두께",
+    name: t("프린트올데이 지종별 종이 두께"),
     kind: "printer",
     url: "https://printallday.com/create-a-paperback-cover/",
   },
   {
     id: "brprint",
-    name: "바른프린팅연구소 책등 계산기",
+    name: t("바른프린팅연구소 책등 계산기"),
     kind: "printer",
     url: "https://www.brprint.co.kr/cs/seneca_calculator.asp",
   },
   {
     id: "whafac",
-    name: "와팩 종이갤러리",
+    name: t("와팩 종이갤러리"),
     kind: "printer",
     url: "https://www.whafac.com/CateExpert/Catexpert/general_paper_gallery",
   },
-  { id: "estimate", name: "추정값", kind: "estimate", url: null },
+  { id: "estimate", name: t("추정값"), kind: "estimate", url: null },
 ] as const satisfies readonly CatalogSource[];
 
 export type SourceId = (typeof SOURCES)[number]["id"];
@@ -144,11 +146,11 @@ export interface PrinterBasis {
 }
 
 export const PRINTERS: readonly PrinterBasis[] = [
-  { id: "pfa", name: "프파", sources: ["pfa"], allowanceMm: null, bleedMm: null, guideUrl: null },
-  { id: "wowpress", name: "와우프레스", sources: ["wowpress"], allowanceMm: null, bleedMm: null, guideUrl: null },
+  { id: "pfa", name: t("프파"), sources: ["pfa"], allowanceMm: null, bleedMm: null, guideUrl: null },
+  { id: "wowpress", name: t("와우프레스"), sources: ["wowpress"], allowanceMm: null, bleedMm: null, guideUrl: null },
   {
     id: "sodaprint",
-    name: "소다프린트",
+    name: t("소다프린트"),
     // 책등을 구할 때 쓰라고 낸 표가 먼저다. 그 표에 없는 평량은 용지 평량 표의 값이다.
     sources: ["sodaSpine", "sodaWeight"],
     allowanceMm: 0.5,
@@ -157,7 +159,7 @@ export const PRINTERS: readonly PrinterBasis[] = [
   },
   {
     id: "printallday",
-    name: "프린트올데이",
+    name: t("프린트올데이"),
     sources: ["printallday"],
     allowanceMm: 0.5,
     bleedMm: 4,
@@ -165,7 +167,7 @@ export const PRINTERS: readonly PrinterBasis[] = [
   },
   {
     id: "brprint",
-    name: "바른프린팅연구소",
+    name: t("바른프린팅연구소"),
     sources: ["brprint"],
     // 계산기가 쪽수에 용지의 계수만 곱하고 여유를 더하지 않는다.
     allowanceMm: 0,
@@ -248,7 +250,7 @@ function between(gsm: number, low: Known, high: Known, from: string): ThicknessV
   return {
     source: "estimate",
     um,
-    method: `${from}의 ${low.gsm}g(${low.um} μm)과 ${high.gsm}g(${high.um} μm) 사이를 평량에 맞추어 이은 값이에요.`,
+    method: t("{0}의 {1}g({2} μm)과 {3}g({4} μm) 사이를 평량에 맞추어 이은 값이에요.", from, low.gsm, low.um, high.gsm, high.um),
   };
 }
 
@@ -257,13 +259,13 @@ function scaled(gsm: number, near: Known, from: string): ThicknessValue {
   return {
     source: "estimate",
     um: Math.round((near.um * gsm) / near.gsm),
-    method: `${from}의 ${near.gsm}g(${near.um} μm)을 평량에 비례해 옮긴 값이에요.`,
+    method: t("{0}의 {1}g({2} μm)을 평량에 비례해 옮긴 값이에요.", from, near.gsm, near.um),
   };
 }
 
-const NOTE_GENERIC = "제품이 아닌 지종의 이름이에요. 제지사와 제품에 따라 두께가 달라요.";
-const NOTE_PFA_RATIO = "프파의 값은 평량에 일정한 수를 곱한 값과 같아 환산값일 수 있어요.";
-const NOTE_WHAFAC_ONLY = "두께의 출처가 와팩 종이갤러리 한 곳뿐이에요. 0.01 mm 단위로 줄인 참고값이에요.";
+const NOTE_GENERIC = t("제품이 아닌 지종의 이름이에요. 제지사와 제품에 따라 두께가 달라요.");
+const NOTE_PFA_RATIO = t("프파의 값은 평량에 일정한 수를 곱한 값과 같아 환산값일 수 있어요.");
+const NOTE_WHAFAC_ONLY = t("두께의 출처가 와팩 종이갤러리 한 곳뿐이에요. 0.01 mm 단위로 줄인 참고값이에요.");
 
 const ART = 4;
 const RENDEZVOUS = 18;
@@ -297,7 +299,7 @@ const LISTED: CatalogPaper[] = [
   // 일반지
   {
     id: "mojo-white",
-    name: "백색모조지",
+    name: t("백색모조지"),
     maker: null,
     line: null,
     category: "general",
@@ -331,7 +333,7 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "mojo-cream",
-    name: "미색모조지",
+    name: t("미색모조지"),
     maker: null,
     line: null,
     category: "general",
@@ -360,22 +362,22 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "new-baeksang",
-    name: "뉴백상지",
-    maker: "한솔제지",
-    line: "뉴백상플러스",
+    name: t("뉴백상지"),
+    maker: t("한솔제지"),
+    line: t("뉴백상플러스"),
     category: "general",
     aliases: ["뉴백상", "뉴백상플러스"],
-    note: "평량은 한솔제지 뉴백상플러스의 것이에요. 제지사는 평량만 공개하고 두께를 적은 출처가 없어 모두 추정값이에요.",
+    note: t("평량은 한솔제지 뉴백상플러스의 것이에요. 제지사는 평량만 공개하고 두께를 적은 출처가 없어 모두 추정값이에요."),
     weights: [weight(80), weight(90), weight(100), weight(120), weight(150), weight(180), weight(220)],
   },
   {
     id: "newplus-white",
-    name: "뉴플러스 백색",
-    maker: "한솔제지",
-    line: "뉴플러스",
+    name: t("뉴플러스 백색"),
+    maker: t("한솔제지"),
+    line: t("뉴플러스"),
     category: "general",
     aliases: ["뉴플러스", "new plus"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g과 90g은 두께를 적은 출처가 없어 추정값을 실었어요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g과 90g은 두께를 적은 출처가 없어 추정값을 실었어요."),
     weights: [
       weight(70),
       weight(80, pfa(NEWPLUS, 81), value("sodaSpine", 80)),
@@ -386,12 +388,12 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "newplus-cream",
-    name: "뉴플러스 미색",
-    maker: "한솔제지",
-    line: "뉴플러스",
+    name: t("뉴플러스 미색"),
+    maker: t("한솔제지"),
+    line: t("뉴플러스"),
     category: "general",
     aliases: ["뉴플러스", "new plus"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g, 90g, 120g은 두께를 적은 출처가 없어 추정값을 실었어요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 70g, 90g, 120g은 두께를 적은 출처가 없어 추정값을 실었어요."),
     weights: [
       weight(70),
       weight(80, pfa(NEWPLUS, 84), value("sodaSpine", 80)),
@@ -402,24 +404,24 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "hiplus",
-    name: "하이플러스",
-    maker: "한솔제지",
-    line: "하이플러스",
+    name: t("하이플러스"),
+    maker: t("한솔제지"),
+    line: t("하이플러스"),
     category: "general",
     aliases: ["hi plus"],
-    note: "제지사는 평량만 공개해요. 두께의 출처가 인쇄소 한 곳뿐이고, 120g은 추정값이에요.",
+    note: t("제지사는 평량만 공개해요. 두께의 출처가 인쇄소 한 곳뿐이고, 120g은 추정값이에요."),
     weights: [weight(90), weight(100), weight(120)],
   },
 
   // 코팅지
   {
     id: "snow",
-    name: "스노우지",
+    name: t("스노우지"),
     maker: null,
     line: null,
     category: "coated",
     aliases: ["스노우", "snow", "매트지"],
-    note: `${NOTE_GENERIC} 제지사 값은 무림페이퍼 네오스타스노우화이트의 물성표예요.`,
+    note: t("{0} 제지사 값은 무림페이퍼 네오스타스노우화이트의 물성표예요.", NOTE_GENERIC),
     weights: [
       weight(80, value("moorimSnow", 71, { tolerance: 5 })),
       weight(90, value("moorimSnow", 81, { tolerance: 5 })),
@@ -486,12 +488,12 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "art",
-    name: "아트지",
+    name: t("아트지"),
     maker: null,
     line: null,
     category: "coated",
     aliases: ["아트", "art", "유광지"],
-    note: `${NOTE_GENERIC} 제지사 값은 무림페이퍼 네오스타아트의 물성표예요.`,
+    note: t("{0} 제지사 값은 무림페이퍼 네오스타아트의 물성표예요.", NOTE_GENERIC),
     weights: [
       weight(80, value("moorimArt", 64, { tolerance: 3 })),
       weight(90, value("moorimArt", 70, { tolerance: 3 }), pfa(ART, 78)),
@@ -556,29 +558,29 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "duomatt",
-    name: "듀오매트",
+    name: t("듀오매트"),
     maker: null,
     line: null,
     category: "coated",
     aliases: ["듀오 매트", "duo matt"],
-    note: "평량은 북토리의 용지 목록에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요.",
+    note: t("평량은 북토리의 용지 목록에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요."),
     weights: [weight(120), weight(150), weight(180)],
   },
   {
     id: "matt-premium",
-    name: "매트프리미엄",
-    maker: "한솔제지",
-    line: "Hi-Q 매트프리미엄",
+    name: t("매트프리미엄"),
+    maker: t("한솔제지"),
+    line: t("Hi-Q 매트프리미엄"),
     category: "coated",
     aliases: ["매트 프리미엄", "hi-q"],
-    note: "제지사는 평량만 공개해요. 두께를 적은 출처가 없어 모두 추정값이에요.",
+    note: t("제지사는 평량만 공개해요. 두께를 적은 출처가 없어 모두 추정값이에요."),
     weights: [weight(107), weight(132), weight(161)],
   },
   {
     id: "snow-white",
-    name: "스노우화이트",
-    maker: "무림페이퍼",
-    line: "네오스타스노우화이트",
+    name: t("스노우화이트"),
+    maker: t("무림페이퍼"),
+    line: t("네오스타스노우화이트"),
     category: "coated",
     aliases: ["스노우 화이트", "네오스타", "snow white"],
     note: null,
@@ -608,42 +610,42 @@ const LISTED: CatalogPaper[] = [
   // 고급지
   {
     id: "rendezvous-natural",
-    name: "랑데뷰 내츄럴",
-    maker: "삼화페이퍼",
-    line: "랑데뷰",
+    name: t("랑데뷰 내츄럴"),
+    maker: t("삼화페이퍼"),
+    line: t("랑데뷰"),
     category: "fine",
     aliases: ["랑데부", "랑데뷰 네츄럴", "rendezvous"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요."),
     weights: rendezvousWeights(),
   },
   {
     id: "rendezvous-ultra",
-    name: "랑데뷰 울트라화이트",
-    maker: "삼화페이퍼",
-    line: "랑데뷰",
+    name: t("랑데뷰 울트라화이트"),
+    maker: t("삼화페이퍼"),
+    line: t("랑데뷰"),
     category: "fine",
     aliases: ["랑데부", "rendezvous"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요."),
     weights: rendezvousWeights(),
   },
   {
     id: "rendezvous-x",
-    name: "랑데뷰 엑스화이트",
-    maker: "삼화페이퍼",
-    line: "랑데뷰",
+    name: t("랑데뷰 엑스화이트"),
+    maker: t("삼화페이퍼"),
+    line: t("랑데뷰"),
     category: "fine",
     aliases: ["랑데부", "x white", "rendezvous"],
-    note: `${NOTE_WHAFAC_ONLY} 와팩은 랑데뷰의 색을 나누지 않고 값을 하나로 실어요.`,
+    note: t("{0} 와팩은 랑데뷰의 색을 나누지 않고 값을 하나로 실어요.", NOTE_WHAFAC_ONLY),
     weights: [],
   },
   {
     id: "montblanc",
-    name: "몽블랑",
-    maker: "한솔제지",
+    name: t("몽블랑"),
+    maker: t("한솔제지"),
     line: null,
     category: "fine",
     aliases: ["montblanc"],
-    note: "두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요.",
+    note: t("두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요."),
     weights: single(
       (um) => pfa(MONTBLANC, um),
       [
@@ -659,12 +661,12 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "arte",
-    name: "아르떼",
-    maker: "한국제지",
+    name: t("아르떼"),
+    maker: t("한국제지"),
     line: null,
     category: "fine",
     aliases: ["아르테", "arte"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요. 색을 나누지 않은 값이에요."),
     weights: [
       ...single(
         (um) => pfa(ARTE, um),
@@ -678,17 +680,17 @@ const LISTED: CatalogPaper[] = [
           [230, 312],
         ],
       ),
-      weight(310, pfa(ARTE, 340, { doubt: "230g이 312μm인데 310g이 340μm로 적혀 있어요. 잘못 적힌 값으로 보여요." })),
+      weight(310, pfa(ARTE, 340, { doubt: t("230g이 312μm인데 310g이 340μm로 적혀 있어요. 잘못 적힌 값으로 보여요.") })),
     ],
   },
   {
     id: "ensemble",
-    name: "앙상블",
-    maker: "한솔제지",
-    line: "앙상블E클래스",
+    name: t("앙상블"),
+    maker: t("한솔제지"),
+    line: t("앙상블E클래스"),
     category: "fine",
     aliases: ["ensemble"],
-    note: "제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요.",
+    note: t("제지사는 평량만 공개해요. 두께는 인쇄소마다 달라요."),
     weights: single(
       (um) => pfa(ENSEMBLE, um),
       [
@@ -704,12 +706,12 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "vent-nouveau",
-    name: "반누보",
-    maker: "두성종이",
+    name: t("반누보"),
+    maker: t("두성종이"),
     line: null,
     category: "fine",
     aliases: ["반 누보", "vent nouveau"],
-    note: "유통사 값은 두성종이가 제지사 측정치라고 밝힌 값이에요.",
+    note: t("유통사 값은 두성종이가 제지사 측정치라고 밝힌 값이에요."),
     weights: [
       weight(122, value("doosung", 170), pfa(VENT_NOUVEAU, 162)),
       weight(151, value("doosung", 200), pfa(VENT_NOUVEAU, 194)),
@@ -723,17 +725,17 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "renoir",
-    name: "르느와르",
+    name: t("르느와르"),
     maker: null,
     line: null,
     category: "fine",
     aliases: ["르노와르", "르누아르", "renoir"],
-    note: "두께가 출처마다 많이 달라요. 소다프린트가 120g으로 적은 값은 다른 곳에 없는 평량이라 싣지 않았어요.",
+    note: t("두께가 출처마다 많이 달라요. 소다프린트가 120g으로 적은 값은 다른 곳에 없는 평량이라 싣지 않았어요."),
     weights: [],
   },
   {
     id: "imagine",
-    name: "이매진",
+    name: t("이매진"),
     maker: null,
     line: null,
     category: "fine",
@@ -743,31 +745,31 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "village",
-    name: "빌리지",
+    name: t("빌리지"),
     maker: null,
     line: null,
     category: "fine",
     aliases: ["village"],
-    note: `${NOTE_WHAFAC_ONLY} 120g은 와팩에도 두께가 없어 추정값을 실었어요.`,
+    note: t("{0} 120g은 와팩에도 두께가 없어 추정값을 실었어요.", NOTE_WHAFAC_ONLY),
     weights: [],
   },
   {
     id: "iris",
-    name: "아이리스",
-    maker: "삼화페이퍼",
+    name: t("아이리스"),
+    maker: t("삼화페이퍼"),
     line: null,
     category: "fine",
     aliases: ["iris"],
-    note: "평량은 프린트올데이의 용지 안내에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요.",
+    note: t("평량은 프린트올데이의 용지 안내에서 확인했어요. 두께를 적은 출처가 없어 모두 추정값이에요."),
     weights: [weight(105), weight(130), weight(160), weight(210), weight(230)],
   },
 
   // 벌크지
   {
     id: "green-light",
-    name: "그린라이트",
-    maker: "전주페이퍼",
-    line: "그린 Light",
+    name: t("그린라이트"),
+    maker: t("전주페이퍼"),
+    line: t("그린 Light"),
     category: "bulk",
     aliases: ["그린 라이트", "green light"],
     note: null,
@@ -783,18 +785,18 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "hibulk-matt",
-    name: "하이벌크 매트지",
+    name: t("하이벌크 매트지"),
     maker: null,
     line: null,
     category: "bulk",
     aliases: ["하이벌크", "hi bulk"],
-    note: "제품이 아닌 지종의 이름이라 평량과 두께가 제품마다 달라요. 한솔제지의 제품은 매트프리미엄을 골라 주세요. 그 밖에는 두께를 직접 입력해 주세요.",
+    note: t("제품이 아닌 지종의 이름이라 평량과 두께가 제품마다 달라요. 한솔제지의 제품은 매트프리미엄을 골라 주세요. 그 밖에는 두께를 직접 입력해 주세요."),
     weights: [],
   },
   {
     id: "e-light",
-    name: "이라이트",
-    maker: "전주페이퍼",
+    name: t("이라이트"),
+    maker: t("전주페이퍼"),
     line: "E-Light",
     category: "bulk",
     aliases: ["e-light", "e라이트", "이 라이트"],
@@ -806,9 +808,9 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "comic",
-    name: "중질만화",
-    maker: "전주페이퍼",
-    line: "중질만화S",
+    name: t("중질만화"),
+    maker: t("전주페이퍼"),
+    line: t("중질만화S"),
     category: "bulk",
     aliases: ["중질만화지", "만화지"],
     note: null,
@@ -824,12 +826,12 @@ const LISTED: CatalogPaper[] = [
   // 특수지
   {
     id: "leathack",
-    name: "레자크",
-    maker: "삼화페이퍼",
+    name: t("레자크"),
+    maker: t("삼화페이퍼"),
     line: null,
     category: "special",
     aliases: ["레쟈크", "leathack"],
-    note: `${NOTE_PFA_RATIO} 무늬와 색상에 따라 달라요.`,
+    note: t("{0} 무늬와 색상에 따라 달라요.", NOTE_PFA_RATIO),
     weights: single(
       (um) => pfa(LEATHACK, um),
       [
@@ -841,18 +843,18 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "kraft",
-    name: "크라프트지",
+    name: t("크라프트지"),
     maker: null,
     line: null,
     category: "special",
     aliases: ["크라프트", "kraft"],
-    note: `${NOTE_WHAFAC_ONLY} 두성종이의 크라프트지로 실은 값이며, 다른 회사의 크라프트지는 두께가 달라요.`,
+    note: t("{0} 두성종이의 크라프트지로 실은 값이며, 다른 회사의 크라프트지는 두께가 달라요.", NOTE_WHAFAC_ONLY),
     weights: [],
   },
   {
     id: "marshmallow",
-    name: "매쉬멜로우",
-    maker: "삼원페이퍼",
+    name: t("매쉬멜로우"),
+    maker: t("삼원페이퍼"),
     line: null,
     category: "special",
     aliases: ["마쉬맬로우", "마시멜로", "marshmallow"],
@@ -872,8 +874,8 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "tintoretto",
-    name: "띤또레또",
-    maker: "삼원페이퍼",
+    name: t("띤또레또"),
+    maker: t("삼원페이퍼"),
     line: null,
     category: "special",
     aliases: ["틴토레토", "tintoretto"],
@@ -889,12 +891,12 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "stardream",
-    name: "스타드림",
-    maker: "두성종이",
+    name: t("스타드림"),
+    maker: t("두성종이"),
     line: null,
     category: "special",
     aliases: ["star dream", "stardream"],
-    note: "와팩은 240g을 290~320 μm의 범위로 적어 그 값은 싣지 않았어요.",
+    note: t("와팩은 240g을 290~320 μm의 범위로 적어 그 값은 싣지 않았어요."),
     weights: single(
       (um) => pfa(STARDREAM, um),
       [
@@ -905,8 +907,8 @@ const LISTED: CatalogPaper[] = [
   },
   {
     id: "majestic",
-    name: "마제스틱",
-    maker: "삼원페이퍼",
+    name: t("마제스틱"),
+    maker: t("삼원페이퍼"),
     line: null,
     category: "special",
     aliases: ["majestic"],
@@ -1121,22 +1123,22 @@ const TABLES: { source: SourceId; table: Table }[] = [
 
 /** 지종이 같은 용지의 같은 평량 값을 옮긴 추정값이다. 그 용지에 확인한 평량이 하나도 없을 때 쓴다. */
 function borrowed(um: number, kind: string, from: string): ThicknessValue {
-  return { source: "estimate", um, method: `같은 ${kind}인 ${from} ${um} μm)을 옮긴 값이에요.` };
+  return { source: "estimate", um, method: t("같은 {0}인 {1} {2} μm)을 옮긴 값이에요.", kind, from, um) };
 }
 
 /** 아이리스의 추정값이다. 러프글로스지이고 평량이 같은 아르떼의 값을 옮긴다. */
 function likeArte(um: number): ThicknessValue {
-  return borrowed(um, "러프글로스지", "아르떼의 같은 평량(프파");
+  return borrowed(um, t("러프글로스지"), t("아르떼의 같은 평량(프파"));
 }
 
 /** 뉴백상지의 추정값이다. 백상지이고 평량이 같은 백색모조지의 값을 옮긴다. */
 function likeMojo(um: number): ThicknessValue {
-  return borrowed(um, "백상지", "백색모조지의 같은 평량(프파");
+  return borrowed(um, t("백상지"), t("백색모조지의 같은 평량(프파"));
 }
 
 /** 듀오매트의 추정값이다. 북토리가 스노우지로 분류한 용지라 평량이 같은 스노우지의 값을 옮긴다. */
 function likeSnow(um: number): ThicknessValue {
-  return borrowed(um, "매트 코팅지", "스노우지의 같은 평량(무림페이퍼");
+  return borrowed(um, t("매트 코팅지"), t("스노우지의 같은 평량(무림페이퍼"));
 }
 
 /**
@@ -1147,7 +1149,7 @@ function bulkyMatt(gsm: number, um: number): ThicknessValue {
   return {
     source: "estimate",
     um,
-    method: `평량을 낮추고 두께를 지킨 하이벌크지로 보고 스노우지 ${gsm}g의 값(무림페이퍼 ${um} μm)을 옮긴 값이에요.`,
+    method: t("평량을 낮추고 두께를 지킨 하이벌크지로 보고 스노우지 {0}g의 값(무림페이퍼 {1} μm)을 옮긴 값이에요.", gsm, um),
   };
 }
 
@@ -1156,13 +1158,13 @@ function bulkyMatt(gsm: number, um: number): ThicknessValue {
  * 같은 용지에 확인한 평량이 있으면 그 값에서 구하고, 없으면 지종이 같은 용지의 값을 옮긴다.
  */
 const ESTIMATES: [string, number, ThicknessValue][] = [
-  ["newplus-white", 70, scaled(70, { gsm: 80, um: 81 }, "프파")],
-  ["newplus-white", 90, between(90, { gsm: 80, um: 81 }, { gsm: 100, um: 101 }, "프파")],
-  ["newplus-cream", 70, scaled(70, { gsm: 80, um: 84 }, "프파")],
-  ["newplus-cream", 90, between(90, { gsm: 80, um: 84 }, { gsm: 100, um: 108 }, "프파")],
-  ["newplus-cream", 120, scaled(120, { gsm: 100, um: 108 }, "프파")],
-  ["hiplus", 120, scaled(120, { gsm: 100, um: 110 }, "바른프린팅연구소")],
-  ["village", 120, scaled(120, { gsm: 150, um: 190 }, "와팩")],
+  ["newplus-white", 70, scaled(70, { gsm: 80, um: 81 }, t("프파"))],
+  ["newplus-white", 90, between(90, { gsm: 80, um: 81 }, { gsm: 100, um: 101 }, t("프파"))],
+  ["newplus-cream", 70, scaled(70, { gsm: 80, um: 84 }, t("프파"))],
+  ["newplus-cream", 90, between(90, { gsm: 80, um: 84 }, { gsm: 100, um: 108 }, t("프파"))],
+  ["newplus-cream", 120, scaled(120, { gsm: 100, um: 108 }, t("프파"))],
+  ["hiplus", 120, scaled(120, { gsm: 100, um: 110 }, t("바른프린팅연구소"))],
+  ["village", 120, scaled(120, { gsm: 150, um: 190 }, t("와팩"))],
   ["new-baeksang", 80, likeMojo(95)],
   ["new-baeksang", 90, likeMojo(100)],
   ["new-baeksang", 100, likeMojo(115)],
@@ -1251,15 +1253,15 @@ export function basisCoverage(basis: PrinterBasis): number {
 /** 기본값으로 고른 까닭이다. 화면과 기록에 보인다. */
 export function defaultReason(entry: ThicknessValue, basis: PrinterBasis | null = null): string {
   const source = sourceOf(entry.source);
-  if (source.kind === "estimate") return "두께를 적은 출처가 없어 추정값을 써요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.";
+  if (source.kind === "estimate") return t("두께를 적은 출처가 없어 추정값을 써요. 인쇄소에서 받은 두께가 있으면 그 값으로 바꿔 주세요.");
   if (basis) {
     return basis.sources.includes(entry.source)
-      ? `기준으로 고른 ${basis.name}의 값이라 기본값으로 써요.`
-      : `${basis.name}에는 이 평량의 값이 없어 다른 출처의 값을 써요.`;
+      ? t("기준으로 고른 {0}의 값이라 기본값으로 써요.", basis.name)
+      : t("{0}에는 이 평량의 값이 없어 다른 출처의 값을 써요.", basis.name);
   }
-  if (source.kind === "manufacturer") return "제지사가 공개한 값이라 기본값으로 써요.";
-  if (source.kind === "distributor") return "제지사 값이 없어 공식 유통사가 공개한 값을 써요.";
-  return "제지사와 유통사가 공개한 값이 없어 인쇄소의 참고값을 써요.";
+  if (source.kind === "manufacturer") return t("제지사가 공개한 값이라 기본값으로 써요.");
+  if (source.kind === "distributor") return t("제지사 값이 없어 공식 유통사가 공개한 값을 써요.");
+  return t("제지사와 유통사가 공개한 값이 없어 인쇄소의 참고값을 써요.");
 }
 
 /** 평량의 두께를 얼마나 확인했는지다. */

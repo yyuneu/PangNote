@@ -29,21 +29,37 @@ for (const [key, value] of Object.entries(identity)) {
   if (!value) throw new Error(`패키지 정보가 없다: ${key}. MSIX_ 환경 변수를 지정한다`);
 }
 
-// 스토어는 버전의 첫 자리가 0인 패키지를 받지 않고, 넷째 자리는 0이어야 한다. 첫 자리에 1을 더한다(0.4.0 → 1.4.0.0).
+// 스토어는 버전의 첫 자리가 0인 패키지를 받지 않고, 넷째 자리는 0이어야 한다(1.0.0 → 1.0.0.0).
 const [major, minor, patch] = config.version.split(".").map(Number);
-const version = `${major + 1}.${minor}.${patch}.0`;
+if (major < 1) throw new Error(`스토어는 첫 자리가 0인 버전을 받지 않는다: ${config.version}`);
+const version = `${major}.${minor}.${patch}.0`;
 
 const exe = join(release, "pangnote.exe");
 const isBenchExe = readFileSync(exe).includes("com.pangnote.desktop.bench");
 if (isBenchExe !== bench) throw new Error(`실행 파일이 ${isBenchExe ? "측정용" : "배포용"} 빌드다`);
 
-/** 시작 메뉴에 나오는 항목이다. id는 앱 사용자 모델 ID의 끝이 되며 `package.rs`와 같아야 한다. */
-const suffix = bench ? " (시험)" : "";
+/** 스토어에 예약한 앱 이름이다. 패키지의 이름이 이와 다르면 Partner Center가 패키지를 받지 않는다. 앱과 시작 메뉴의 이름은 따로 정한다. */
+const STORE_NAME = "PangNote memo";
+/** 패키지가 담는 언어다. 첫 언어는 Windows가 다른 언어일 때 쓴다. 이름은 `i18n.rs`의 창 제목과 같다. */
+const LANGUAGES = ["en-US", "ko-KR"];
+/** 시작 메뉴에 나오는 항목이다. id는 앱 사용자 모델 ID의 끝이 되며 `package.rs`와 같아야 한다. 이름과 설명은 언어의 차례대로 적는다. */
 const apps = [
-  { id: "main", name: `pangnote${suffix}`, description: "로컬 메모와 할 일", args: "", icon: "icon.ico" },
-  { id: "calendar", name: `pangnote 캘린더${suffix}`, description: "캘린더 위젯", args: "--widget=calendar", icon: "widget-calendar.ico" },
-  { id: "seneca", name: `pangnote 세네카 계산기${suffix}`, description: "책등 두께 계산기", args: "--widget=seneca", icon: "widget-seneca.ico" },
-  { id: "note", name: `pangnote 새 메모${suffix}`, description: "새 메모", args: "--new-note", icon: "widget-note.ico" },
+  { id: "main", name: ["pangnote", "pangnote"], description: ["Local notes and to-dos", "로컬 메모와 할 일"], args: "", icon: "icon.ico" },
+  {
+    id: "calendar",
+    name: ["pangnote Calendar", "pangnote 캘린더"],
+    description: ["Calendar widget", "캘린더 위젯"],
+    args: "--widget=calendar",
+    icon: "widget-calendar.ico",
+  },
+  {
+    id: "seneca",
+    name: ["pangnote Spine Calculator", "pangnote 세네카 계산기"],
+    description: ["Book spine width calculator", "책등 두께 계산기"],
+    args: "--widget=seneca",
+    icon: "widget-seneca.ico",
+  },
+  { id: "note", name: ["pangnote New Note", "pangnote 새 메모"], description: ["New note", "새 메모"], args: "--new-note", icon: "widget-note.ico" },
 ];
 
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -68,7 +84,7 @@ function application(app) {
       ? `
       <Extensions>
         <uap5:Extension Category="windows.startupTask" Executable="pangnote.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap5:StartupTask TaskId="pangnote" Enabled="false" DisplayName="${escape(app.name)}" />
+          <uap5:StartupTask TaskId="pangnote" Enabled="false" DisplayName="ms-resource:${app.id}-name" />
         </uap5:Extension>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="pangnote.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias>
@@ -79,7 +95,7 @@ function application(app) {
       : "";
   return `
     <Application Id="${app.id}" Executable="pangnote.exe" EntryPoint="Windows.FullTrustApplication"${parameters}>
-      <uap:VisualElements DisplayName="${escape(app.name)}" Description="${escape(app.description)}" BackgroundColor="transparent"
+      <uap:VisualElements DisplayName="ms-resource:${app.id}-name" Description="ms-resource:${app.id}-description" BackgroundColor="transparent"
         Square150x150Logo="Assets\\${app.id}\\Square150x150Logo.png" Square44x44Logo="Assets\\${app.id}\\Square44x44Logo.png" />${extensions}
     </Application>`;
 }
@@ -93,7 +109,7 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
   IgnorableNamespaces="uap uap5 uap10 rescap">
   <Identity Name="${escape(identity.name)}" Publisher="${escape(identity.publisher)}" Version="${version}" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>${escape(apps[0].name)}</DisplayName>
+    <DisplayName>${escape(STORE_NAME)}${bench ? " (Bench)" : ""}</DisplayName>
     <PublisherDisplayName>${escape(identity.publisherName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
   </Properties>
@@ -101,7 +117,7 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Resources>
-    <Resource Language="ko-KR" />
+${LANGUAGES.map((language) => `    <Resource Language="${language}" />`).join("\n")}
   </Resources>
   <Applications>${apps.map(application).join("")}
   </Applications>
@@ -144,11 +160,38 @@ for (const app of apps) {
 }
 writeFileSync(join(stage, "AppxManifest.xml"), manifest);
 
+// 언어마다의 이름과 설명이다. resources.pri에 담기므로 패키지에는 넣지 않는다.
+const strings = join(stage, "Strings");
+LANGUAGES.forEach((language, index) => {
+  const entry = (name, value) => `  <data name="${name}" xml:space="preserve"><value>${escape(value)}</value></data>`;
+  const entries = apps.flatMap((app) => [
+    entry(`${app.id}-name`, `${app.name[index]}${bench ? " (Bench)" : ""}`),
+    entry(`${app.id}-description`, app.description[index]),
+  ]);
+  const header = (name, value) => `  <resheader name="${name}"><value>${value}</value></resheader>`;
+  mkdirSync(join(strings, language), { recursive: true });
+  writeFileSync(
+    join(strings, language, "Resources.resw"),
+    [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      "<root>",
+      header("resmimetype", "text/microsoft-resx"),
+      header("version", "2.0"),
+      header("reader", "System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"),
+      header("writer", "System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"),
+      ...entries,
+      "</root>",
+      "",
+    ].join("\n"),
+  );
+});
+
 const priConfig = join(output, "priconfig.xml");
-run("makepri.exe", ["createconfig", "/cf", priConfig, "/dq", "ko-KR", "/pv", "10.0.0", "/o"]);
+run("makepri.exe", ["createconfig", "/cf", priConfig, "/dq", LANGUAGES[0], "/pv", "10.0.0", "/o"]);
 // 언어나 배율에 따른 별도 패키지로 나누지 않는다.
 writeFileSync(priConfig, readFileSync(priConfig, "utf8").replace(/<packaging>[\s\S]*?<\/packaging>/, ""));
 run("makepri.exe", ["new", "/pr", stage, "/cf", priConfig, "/mn", join(stage, "AppxManifest.xml"), "/of", join(stage, "resources.pri"), "/o"]);
+rmSync(strings, { recursive: true });
 
 if (!stageOnly) {
   const target = join(output, `pangnote_${config.version}_x64${bench ? "_bench" : ""}.msix`);

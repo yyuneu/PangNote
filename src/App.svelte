@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
 
   import { resolveAppShortcut } from "./lib/shortcuts";
+  import type HelpOverlay from "./lib/ui/HelpOverlay.svelte";
   import { warmGlyphs } from "./lib/ui/warmGlyphs";
   import type MainWindow from "./lib/windows/MainWindow.svelte";
   import type StickyWindow from "./lib/windows/StickyWindow.svelte";
@@ -25,6 +26,8 @@
   const mainWindow = widget === null && standaloneNoteId === null ? import("./lib/windows/MainWindow.svelte") : null;
 
   let helpOpen = $state(false);
+  /** 떠 있는 안내다. 닫힌 뒤 막이 걷히는 동안에도 남아 있다. */
+  let helpOverlay = $state.raw<HelpOverlay | null>(null);
   let content = $state<MainWindow | StickyWindow | null>(null);
   /**
    * 안내를 열기 전에 포커스가 있던 곳이다. 열면 뒤의 화면이 inert가 되어 포커스가 빠지므로 열기 전에 기억한다.
@@ -33,12 +36,15 @@
   let helpReturn: HTMLElement | null = null;
 
   function openHelp(): void {
+    // 막이 걷히는 짧은 동안에는 다시 열지 않는다. 걷히던 안내가 정리된 채로 되살아난다.
+    if (helpOverlay) return;
     const active = document.activeElement;
     helpReturn = active instanceof HTMLElement && active !== document.body ? active : null;
     helpOpen = true;
   }
 
   async function closeHelp(): Promise<void> {
+    if (!helpOpen) return;
     helpOpen = false;
     await tick();
     const target = helpReturn;
@@ -98,8 +104,8 @@
 
 <!-- 사용법 안내는 처음 열 때 불러온다. -->
 {#if helpOpen}
-  {#await import("./lib/ui/HelpOverlay.svelte") then { default: HelpOverlay }}
-    <HelpOverlay onclose={closeHelp} />
+  {#await import("./lib/ui/HelpOverlay.svelte") then { default: Overlay }}
+    <Overlay bind:this={helpOverlay} onclose={closeHelp} />
   {/await}
 {/if}
 

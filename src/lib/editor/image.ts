@@ -3,8 +3,10 @@ import type { Fragment, Node as ProseNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
+import { t } from "../i18n";
 import { getImageMeta, imageUrl, importImageFile, storeImage } from "../ipc/images";
 import { EASE_OUT, EASE_SOFT } from "../motion/ease";
+import { glideIntoView } from "../motion/glideScroll";
 import { prefersReducedMotion } from "../motion/prefersReducedMotion";
 import { slideFrom } from "../motion/transitions";
 import { contentBottom, followers, SLIDE_LIMIT, SLIDE_MILLISECONDS } from "./createEditor";
@@ -88,8 +90,8 @@ const DOUBLE_CLICK_MILLISECONDS = 600;
 const LEAVE_LIMIT = 3;
 const ID_PATTERN = /^[0-9a-f]{64}$/;
 
-const TOO_BIG = "이미지가 너무 커서 넣지 못했어요. 파일 링크로 넣어 주세요.";
-const FAILED = "이미지를 넣지 못했어요. 다시 해 주세요.";
+const TOO_BIG = t("이미지가 너무 커서 넣지 못했어요. 파일 링크로 넣어 주세요.");
+const FAILED = t("이미지를 넣지 못했어요. 다시 해 주세요.");
 
 function wholeNumber(value: unknown): number {
   const number = Number(value);
@@ -184,7 +186,7 @@ export async function addImageFiles(editor: Editor, files: File[]): Promise<void
     if (editor.isDestroyed || !editor.isEditable) return;
     editor.commands.insertImage(attrs);
   }
-  if (files.length > PASTE_LIMIT) fail(`한 번에 ${PASTE_LIMIT}개까지 넣을 수 있어요. 앞의 ${PASTE_LIMIT}개를 넣었어요.`);
+  if (files.length > PASTE_LIMIT) fail(t("한 번에 {0}개까지 넣을 수 있어요. 앞의 {1}개를 넣었어요.", PASTE_LIMIT, PASTE_LIMIT));
 }
 
 /** 이름으로 보아 이미지일 수 있는 파일인지다. 실제로 이미지인지는 내용을 읽어 확인한다. */
@@ -497,7 +499,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
       dom.className = "pn-image";
       dom.contentEditable = "false";
       dom.setAttribute("role", "img");
-      dom.setAttribute("aria-label", "이미지");
+      dom.setAttribute("aria-label", t("이미지"));
       const img = document.createElement("img");
       img.alt = "";
       img.draggable = false;
@@ -525,7 +527,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           dom.style.width = `${foldWidth(current)}px`;
           dom.style.height = `${FOLD_HEIGHT}px`;
           dom.style.aspectRatio = "auto";
-          dom.title = "눌러서 펼치기";
+          dom.title = t("눌러서 펼치기");
           return;
         }
         dom.style.width = `${current.w ?? current.width}px`;
@@ -558,7 +560,7 @@ export const Image = Node.create<ImageOptions, ImageStorage>({
           if (morphing !== animation) return;
           morphing = null;
           img.style.objectFit = "";
-          if (opening && dom.isConnected) dom.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+          if (opening && dom.isConnected) glideIntoView(dom, this.editor.view.dom.parentElement);
           dom.dispatchEvent(new CustomEvent(RESIZE_EVENT, { bubbles: true, detail: false }));
         };
         animation.finished.then(done, done);

@@ -22,7 +22,7 @@ use crate::storage::StorageError;
 
 pub use note_roll::RolledNotes;
 pub use note_windows::{open_new_note_window, open_note_window_for};
-pub use settings::autostart_enabled;
+pub use settings::planned_autostart;
 pub use widgets::{
     WidgetRoom, WidgetStart, open_calendar_widget_for, open_seneca_widget_for,
     show_calendar_widget, show_seneca_widget,
@@ -53,6 +53,8 @@ const NOTE_COLOR_CHANGED: &str = "note-color-changed";
 const NOTE_FONT_CHANGED: &str = "note-font-changed";
 /// 작업 표시줄 설정이 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 바뀐 설정이다.
 const TASKBAR_POLICY_CHANGED: &str = "taskbar-policy-changed";
+/// 화면의 언어가 바뀌었음을 모든 창에 알리는 이벤트다. 페이로드는 새 언어다.
+const LANGUAGE_CHANGED: &str = "language-changed";
 /// 백업으로 되돌렸음을 메모 관리 창과 캘린더 위젯에 알리는 이벤트다. 받은 창은 화면을 다시 불러온다.
 const DATA_RESTORED: &str = "data-restored";
 /// 캘린더에 보이는 할 일이나 일정이 바뀌었음을 모든 창에 알리는 이벤트다. 캘린더를 보여 주는 창이 다시 읽는다.
@@ -86,12 +88,22 @@ const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
 
 /// 창을 만들 때 넘기는 브라우저 인자다. 측정용 빌드에서는 환경 변수로 받은 인자를 덧붙여 인자별 영향을 비교한다.
+///
+/// 시간 입력칸의 "오전/AM"은 WebView의 언어를 따른다. 앱의 언어가 Windows와 다르면 그 언어를 함께 넘긴다.
+/// 모든 창의 인자가 같아야 하므로 첫 창을 만들 때 정하고, 실행 중에 언어를 바꾸면 다음 실행부터 반영한다.
 fn browser_args() -> String {
+    static LANGUAGE: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    let mut args = BROWSER_ARGS.to_string();
+    if let Some(language) = LANGUAGE.get_or_init(crate::i18n::webview_language) {
+        args.push_str(" --lang=");
+        args.push_str(language);
+    }
     #[cfg(feature = "bench")]
     if let Ok(extra) = std::env::var(crate::bench::BROWSER_ARGS_ENV) {
-        return format!("{BROWSER_ARGS} {extra}");
+        args.push(' ');
+        args.push_str(&extra);
     }
-    BROWSER_ARGS.to_string()
+    args
 }
 
 /// 메모 관리 창이 아닌 창에서 메모가 바뀌면 메모 관리 창이 목록을 다시 읽도록 알린다.

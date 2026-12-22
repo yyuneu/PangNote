@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { t, type Language } from "../i18n";
 import type { SaveRequest, SaveResponse } from "../save/saveClient";
 
 /** 처음부터 있던 기본 색이다. 메모, 폴더, 일정에 지정할 수 있다. */
@@ -22,19 +23,19 @@ export function isCustomColor(color: NoteColor): color is CustomColor {
 
 /** 화면 읽기 프로그램과 풍선 도움말에 쓰는 이름이다. */
 export const NOTE_COLOR_NAMES: Record<NoteColor, string> = {
-  lavender: "라벤더",
-  rose: "로즈",
-  butter: "버터",
-  sage: "세이지",
-  sky: "스카이",
-  white: "샌드",
-  whiteblue: "화이트 블루",
-  custom1: "내 색 1",
-  custom2: "내 색 2",
-  custom3: "내 색 3",
-  custom4: "내 색 4",
-  custom5: "내 색 5",
-  custom6: "내 색 6",
+  lavender: t("라벤더"),
+  rose: t("로즈"),
+  butter: t("버터"),
+  sage: t("세이지"),
+  sky: t("스카이"),
+  white: t("샌드"),
+  whiteblue: t("화이트 블루"),
+  custom1: t("내 색 1"),
+  custom2: t("내 색 2"),
+  custom3: t("내 색 3"),
+  custom4: t("내 색 4"),
+  custom5: t("내 색 5"),
+  custom6: t("내 색 6"),
 };
 
 export interface Note {
@@ -140,6 +141,8 @@ export interface AppInfo {
   backupDir: string;
   /** 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다. */
   autostartManaged: boolean;
+  /** Microsoft Store에서 받은 앱인지다. */
+  store: boolean;
 }
 
 /** 메모 목록의 종류다. */
@@ -181,11 +184,20 @@ export function isNotFound(error: unknown): boolean {
   return isStorageError(error) && error.code === "NOT_FOUND";
 }
 
+/** 고른 언어를 저장하는 설정의 이름과 값이다. 빈 값은 Windows의 언어를 따르는 것이다. */
+export const LANGUAGE_KEY = "ui.language";
+export type LanguageChoice = "" | Language;
+
 /** 사용자에게 표시할 오류 문구를 만든다. */
 export function describeError(error: unknown): string {
   if (isStorageError(error)) return error.message;
   // 화면에서 만든 오류는 "Error: " 없이 문구만 보인다.
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 화면의 언어를 고른다. 빈 값이면 Windows의 언어를 따른다. 언어가 바뀌면 모든 창이 저장을 마친 뒤 다시 불러온다. */
+export function setLanguage(choice: LanguageChoice): Promise<void> {
+  return invoke("set_language", { choice });
 }
 
 /** 새 메모를 만든다. 폴더를 주면 그 폴더에 만든다. */

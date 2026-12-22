@@ -7,6 +7,7 @@
   import Search from "@lucide/svelte/icons/search";
   import Settings2 from "@lucide/svelte/icons/settings-2";
 
+  import { t } from "../i18n";
   import type { CustomPaper, PaperRef } from "../ipc/seneca";
   import { fadeIn } from "../motion/transitions";
   import {
@@ -25,7 +26,7 @@
   } from "./catalog";
   import { formatInput, formatUm } from "./engine";
   import Sheet from "./Sheet.svelte";
-  import { customPaperId, uniqueRefs, type PaperPick } from "./state";
+  import { customPaperId, gsmLabel, uniqueRefs, type PaperPick } from "./state";
 
   let {
     current,
@@ -63,9 +64,9 @@
   const STATUS_TAGS = {
     official: null,
     printer: null,
-    estimate: "추정값",
-    doubt: "두께 확인 필요",
-    none: "두께 미확인",
+    estimate: t("추정값"),
+    doubt: t("두께 확인 필요"),
+    none: t("두께 미확인"),
   } as const;
 
   /** 카탈로그 용지의 줄이다. 평량의 목록과 두께를 확인하지 못한 용지인지를 함께 보인다. */
@@ -78,18 +79,18 @@
       title: paper.name,
       sub:
         paper.weights.length === 0
-          ? "평량과 두께를 직접 입력해요"
-          : `${paper.weights.map((weight) => weight.gsm).join(" / ")} g`,
+          ? t("평량과 두께를 직접 입력해요")
+          : t("{0} g|평량", paper.weights.map((weight) => weight.gsm).join(" / ")),
       tag:
         paper.weights.length === 0
-          ? "두께 미확인"
+          ? t("두께 미확인")
           : known.length < paper.weights.length
-            ? "일부 평량 미확인"
+            ? t("일부 평량 미확인")
             : guessed.length === 0
               ? null
               : guessed.length === known.length
-                ? "추정값"
-                : "일부 평량 추정",
+                ? t("추정값")
+                : t("일부 평량 추정"),
       picked: current === paper.id,
       pick: { kind: "catalog", paper: paper.id, gsm: null },
     };
@@ -108,9 +109,9 @@
     const value = weight ? defaultValue(weight, basis) : null;
     return {
       key: `${target.paper}:${target.gsm}`,
-      title: weight ? `${paper.name} ${weight.gsm}g` : paper.name,
-      sub: value ? `${formatUm(value.um)} μm` : "두께를 직접 입력해요",
-      tag: weight ? STATUS_TAGS[weightStatus(weight, basis)] : "두께 미확인",
+      title: weight ? `${paper.name} ${gsmLabel(weight.gsm)}` : paper.name,
+      sub: value ? `${formatUm(value.um)} μm` : t("두께를 직접 입력해요"),
+      tag: weight ? STATUS_TAGS[weightStatus(weight, basis)] : t("두께 미확인"),
       picked: current === paper.id && (weight === null || currentGsm === weight.gsm),
       pick: { kind: "catalog", paper: paper.id, gsm: weight?.gsm ?? null },
     };
@@ -119,9 +120,9 @@
   function customRow(paper: CustomPaper): Row {
     return {
       key: `custom:${paper.id}`,
-      title: `${paper.name} ${formatInput(paper.gsm)}g`,
+      title: `${paper.name} ${gsmLabel(paper.gsm)}`,
       sub: [`${formatInput(paper.thicknessUm)} μm`, paper.maker].filter((part) => part !== "").join(" · "),
-      tag: "사용자 지정",
+      tag: t("사용자 지정"),
       picked: current === `custom:${paper.id}`,
       pick: { kind: "custom", paper },
     };
@@ -141,22 +142,22 @@
 
   const emptyText = $derived(
     query.trim() !== ""
-      ? "찾는 용지가 없어요. 사용자 지정 용지로 직접 더할 수 있어요."
+      ? t("찾는 용지가 없어요. 사용자 지정 용지로 직접 추가할 수 있어요.")
       : filter === "favorites"
-        ? "즐겨찾는 용지가 없어요. 용지 옆의 책갈피를 누르면 여기에 모여요."
+        ? t("즐겨찾는 용지가 없어요. 용지 옆의 책갈피를 누르면 여기에 모여요.")
         : filter === "recents"
-          ? "최근에 쓴 용지가 없어요."
+          ? t("최근에 쓴 용지가 없어요.")
           : filter === "custom"
-            ? "직접 더한 용지가 없어요. 인쇄소에서 받은 두께로 용지를 만들어 둘 수 있어요."
-            : "이 분류에는 용지가 없어요.",
+            ? t("직접 추가한 용지가 없어요. 인쇄소에서 받은 두께로 용지를 만들어 둘 수 있어요.")
+            : t("이 분류에는 용지가 없어요."),
   );
 </script>
 
-<Sheet title="용지 선택" {onclose}>
+<Sheet title={t("용지 선택")} {onclose}>
   {#snippet actions()}
     <button type="button" class="sn-link" onclick={onmanage}>
       <Settings2 size={14} />
-      용지 관리
+      {t("용지 관리")}
     </button>
   {/snippet}
 
@@ -164,8 +165,8 @@
     <Search size={16} />
     <input
       type="text"
-      placeholder="용지 이름 검색 (예: 랑데뷰, 스노우지)"
-      aria-label="용지 이름 검색"
+      placeholder={t("용지 이름 검색 (예: 랑데뷰, 스노우지)")}
+      aria-label={t("용지 이름 검색")}
       autocomplete="off"
       spellcheck="false"
       maxlength="40"
@@ -175,9 +176,9 @@
   </label>
 
   <div class="columns">
-    <div class="rail" role="group" aria-label="용지 분류">
+    <div class="rail" role="group" aria-label={t("용지 분류")}>
       <button type="button" class="tab" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
-        <LayoutGrid size={15} /> 전체
+        <LayoutGrid size={15} /> {t("전체")}
       </button>
       {#each CATEGORIES as category (category.value)}
         <button
@@ -191,13 +192,13 @@
       {/each}
       <span class="divider" aria-hidden="true"></span>
       <button type="button" class="tab" aria-pressed={filter === "favorites"} onclick={() => (filter = "favorites")}>
-        <Bookmark size={15} /> 즐겨찾기
+        <Bookmark size={15} /> {t("즐겨찾기")}
       </button>
       <button type="button" class="tab" aria-pressed={filter === "recents"} onclick={() => (filter = "recents")}>
-        <History size={15} /> 최근 사용
+        <History size={15} /> {t("최근 사용")}
       </button>
       <button type="button" class="tab" aria-pressed={filter === "custom"} onclick={() => (filter = "custom")}>
-        <PencilLine size={15} /> 사용자 지정
+        <PencilLine size={15} /> {t("사용자 지정")}
       </button>
     </div>
 
@@ -222,7 +223,7 @@
         {#if filter === "custom"}
           <button type="button" class="pn-button manage" onclick={onmanage}>
             <PencilLine size={15} />
-            용지 더하기와 고치기
+            {t("용지 추가와 고치기")}
           </button>
         {/if}
       </div>
@@ -230,7 +231,7 @@
   </div>
 
   <button type="button" class="sn-link none" onclick={() => onselect({ kind: "none" })}>
-    용지를 고르지 않고 두께만 입력하기
+    {t("용지를 고르지 않고 두께만 입력하기")}
   </button>
 </Sheet>
 

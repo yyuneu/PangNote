@@ -10,6 +10,7 @@
     width,
     placeholder = "",
     describedby,
+    help,
     oninput,
   }: {
     /** 입력란의 글자다. 수로 읽는 일은 계산이 한다. */
@@ -24,6 +25,8 @@
     width?: number;
     placeholder?: string;
     describedby?: string;
+    /** 사용법 안내가 이 칸을 가리킬 때의 이름이다(help/items.ts의 `target`). */
+    help?: string;
     oninput: (text: string) => void;
   } = $props();
 
@@ -53,7 +56,7 @@
 </script>
 
 <!-- 수를 넣는 칸이다. 누르면 값 전체가 선택되어 바로 새 값을 칠 수 있다. 숫자 자판이 뜨도록 알린다. -->
-<span class="sn-field" class:invalid style:width={width ? `${width}px` : undefined}>
+<span class="sn-field" class:invalid data-help={help} style:width={width ? `${width}px` : undefined}>
   <input
     type="text"
     inputmode="decimal"

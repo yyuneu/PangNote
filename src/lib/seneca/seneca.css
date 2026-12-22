@@ -239,6 +239,11 @@
   gap: 10px;
 }
 
+/* 영어의 칸 이름(Binding allowance)이 한 줄에 들어가는 폭이다. */
+html:lang(en) .sn-form-row {
+  grid-template-columns: 116px minmax(0, 1fr);
+}
+
 .sn-form-row > .sn-field {
   width: 100%;
 }

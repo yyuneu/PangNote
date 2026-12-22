@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::i18n;
+
 /// 경로의 최대 글자 수다. 긴 경로와 네트워크 경로를 담을 만큼 넉넉하다.
 const MAX_PATH_CHARS: usize = 2048;
 /// 웹 주소의 최대 글자 수다.
@@ -281,7 +283,7 @@ fn os_error_message(code: i32) -> String {
         21 | 1167 => NOT_READY.into(),
         // 네트워크 경로·이름을 찾을 수 없음, 네트워크에 연결할 수 없음 등
         51 | 53 | 54 | 59 | 64 | 67 | 1222 | 1231 | 1311 => NETWORK.into(),
-        _ => format!("열지 못했어요. (오류 {code})"),
+        _ => i18n::fill("열지 못했어요. (오류 {0})", &[&code.to_string()]),
     }
 }
 
@@ -467,6 +469,7 @@ mod shell {
     use windows::core::{HRESULT, HSTRING, PCWSTR, w};
 
     use super::{NO_APP, os_error_message};
+    use crate::i18n::t;
 
     /// 이 스레드에서 COM을 쓰는 동안 초기화해 두고 끝나면 해제한다. 셸 API는 단일 스레드 아파트를 요구한다.
     struct Com {
@@ -533,6 +536,7 @@ mod shell {
 
     /// Windows가 이 확장자를 열면 위험한 형식으로 보는지 확인한다. `ext`는 점 없는 확장자다.
     pub fn is_dangerous(ext: &str) -> bool {
+        crate::com::keep_mta();
         let assoc = HSTRING::from(format!(".{ext}"));
         unsafe { AssocIsDangerous(&assoc) }.as_bool()
     }
@@ -582,11 +586,13 @@ mod shell {
             };
             dialog.SetOptions(options).map_err(|e| e.message())?;
             let title = if folder {
-                w!("링크할 폴더 선택")
+                "링크할 폴더 선택"
             } else {
-                w!("링크할 파일 선택")
+                "링크할 파일 선택"
             };
-            dialog.SetTitle(title).map_err(|e| e.message())?;
+            dialog
+                .SetTitle(&HSTRING::from(t(title)))
+                .map_err(|e| e.message())?;
             chosen(&dialog, owner)
         })
     }
@@ -602,14 +608,15 @@ mod shell {
                 | FOS_PATHMUSTEXIST
                 | FOS_FILEMUSTEXIST;
             dialog.SetOptions(options).map_err(|e| e.message())?;
+            let kind = HSTRING::from(t("이미지"));
             dialog
                 .SetFileTypes(&[COMDLG_FILTERSPEC {
-                    pszName: w!("이미지"),
+                    pszName: PCWSTR(kind.as_ptr()),
                     pszSpec: w!("*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp"),
                 }])
                 .map_err(|e| e.message())?;
             dialog
-                .SetTitle(w!("넣을 이미지 선택"))
+                .SetTitle(&HSTRING::from(t("넣을 이미지 선택")))
                 .map_err(|e| e.message())?;
             chosen(&dialog, owner)
         })
@@ -645,7 +652,7 @@ mod shell {
                 .map_err(|e| e.message())?;
             dialog.SetFileName(&name).map_err(|e| e.message())?;
             dialog
-                .SetTitle(w!("이미지를 다른 이름으로 저장"))
+                .SetTitle(&HSTRING::from(t("이미지를 다른 이름으로 저장")))
                 .map_err(|e| e.message())?;
             chosen(&dialog, owner)
         })

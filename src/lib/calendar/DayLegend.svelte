@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   // 받는 값이 없다. 형식 검사가 이 파일을 컴포넌트로 읽도록 빈 스크립트를 둔다.
 </script>
 
@@ -7,8 +8,8 @@
   기호의 모양은 `DayList`의 네모 칸, 색 동그라미와 같고 크기만 작다.
 -->
 <p class="legend">
-  <span class="item"><span class="mark box" aria-hidden="true"></span>Todo</span>
-  <span class="item"><span class="mark dot" aria-hidden="true"></span>일정</span>
+  <span class="item"><span class="mark box" aria-hidden="true"></span>{t("Todo")}</span>
+  <span class="item"><span class="mark dot" aria-hidden="true"></span>{t("일정")}</span>
 </p>
 
 <style>

@@ -9,6 +9,7 @@
   import X from "@lucide/svelte/icons/x";
   import { tick, untrack } from "svelte";
 
+  import { t } from "../i18n";
   import { formatDday, formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
   import type { NoteColor, NoteOrder, NoteSummary, NoteView } from "../ipc/notes";
   import { dragReorder } from "../motion/dragReorder";
@@ -103,19 +104,19 @@
   }
 
   const ORDER_OPTIONS: readonly { value: NoteOrder; label: string }[] = [
-    { value: "updated", label: "최근 수정순" },
-    { value: "created", label: "만든 날짜순" },
-    { value: "title", label: "제목순" },
-    { value: "manual", label: "직접 정렬" },
+    { value: "updated", label: t("최근 수정순") },
+    { value: "created", label: t("만든 날짜순") },
+    { value: "title", label: t("제목순") },
+    { value: "manual", label: t("직접 정렬") },
   ];
   /** 예정된 항목은 마감일순으로만 본다. */
-  const DUE_ORDER_LABEL = "마감일순";
+  const DUE_ORDER_LABEL = t("마감일순");
 
   const EMPTY_LABEL: Record<NoteView, string> = {
-    all: "아직 메모가 없어요",
-    tasks: "남은 할 일이 없어요",
-    scheduled: "예정된 항목이 없어요",
-    favorites: "즐겨찾기한 메모가 없어요",
+    all: t("아직 메모가 없어요"),
+    tasks: t("남은 할 일이 없어요"),
+    scheduled: t("예정된 항목이 없어요"),
+    favorites: t("즐겨찾기한 메모가 없어요"),
   };
 
   const chosen = $derived(new Set(selectedIds));
@@ -322,14 +323,14 @@
   });
 </script>
 
-<section class="list-pane" aria-label="메모 목록" bind:this={pane}>
+<section class="list-pane" aria-label={t("메모 목록")} bind:this={pane}>
   <div class="search-row" data-list-search>
     <label class="search" data-help="search">
       <Search size={16} />
       <input
         type="search"
-        placeholder="메모 검색 (Ctrl+K)"
-        aria-label="메모 검색"
+        placeholder={t("메모 검색 (Ctrl+K)")}
+        aria-label={t("메모 검색")}
         spellcheck="false"
         bind:value={query}
         bind:this={searchInput}
@@ -350,11 +351,12 @@
       <button
         type="button"
         class="pn-icon-button filter"
+        data-help="filter"
         class:active={filtering}
-        aria-label={filtering ? `필터 (색상 ${filterColors.length}개 적용 중)` : "필터"}
+        aria-label={filtering ? t("필터 (색상 {0}개 적용 중)", filterColors.length) : t("필터")}
         aria-haspopup="menu"
         aria-expanded={filterOpen}
-        title="필터"
+        title={t("필터")}
         onclick={() => (filterOpen = !filterOpen)}
       >
         <SlidersHorizontal size={17} />
@@ -362,13 +364,13 @@
           <span class="filter-dot" aria-hidden="true" in:popIn={{ y: 0, scale: 0.3, duration: 280 }} out:popOut={{ y: 0, scale: 0.3 }}></span>
         {/if}
       </button>
-      <PopoverMenu bind:open={filterOpen} label="메모 필터">
-        <div class="menu-label">색상으로 보기</div>
+      <PopoverMenu bind:open={filterOpen} label={t("메모 필터")}>
+        <div class="menu-label">{t("색상으로 보기")}</div>
         <ColorSwatches value={filterColors} onselect={toggleFilterColor} />
         <div class="menu-separator"></div>
         <button type="button" class="menu-item" role="menuitem" disabled={!filtering} onclick={() => onfilter([])}>
           <X size={16} />
-          필터 지우기
+          {t("필터 지우기")}
         </button>
       </PopoverMenu>
     </div>
@@ -380,8 +382,8 @@
       {#if view === "scheduled"}
         <span class="sort">{DUE_ORDER_LABEL}</span>
       {:else}
-        <span class="sort">
-          <span class="label-hidden" id="note-order-label">목록 순서</span>
+        <span class="sort" data-help="order">
+          <span class="label-hidden" id="note-order-label">{t("목록 순서")}</span>
           <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
         </span>
       {/if}
@@ -389,14 +391,15 @@
         <button
           type="button"
           class="text-button"
+          data-help="select"
           bind:this={toggle}
           class:active={selecting}
           aria-pressed={selecting}
-          title={selecting ? "고르기 끝내기 (Esc)" : "여러 메모 고르기"}
+          title={selecting ? t("고르기 끝내기 (Esc)") : t("여러 메모 고르기")}
           onclick={() => onselecting(!selecting)}
         >
           {#if selecting}<Check size={14} />{:else}<ListChecks size={14} />{/if}
-          {selecting ? "완료" : "선택"}
+          {selecting ? t("완료") : t("선택")}
         </button>
       {/if}
     </div>
@@ -409,11 +412,11 @@
     {#if notes.length === 0}
       <p class="empty">
         {needle !== ""
-          ? "찾는 메모가 없어요"
+          ? t("찾는 메모가 없어요")
           : filtering
-            ? "고른 색상의 메모가 없어요"
+            ? t("고른 색상의 메모가 없어요")
             : inFolder && view === "all"
-              ? "이 폴더에 메모가 없어요"
+              ? t("이 폴더에 메모가 없어요")
               : EMPTY_LABEL[view]}
       </p>
     {:else}
@@ -451,18 +454,19 @@
                   <span class="dot" data-note-color={note.color} aria-hidden="true"></span>
                 </span>
                 <span class="preview">
-                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(label.rest || (label.empty || note.title.trim() !== "" ? "내용 없음" : "\u00a0"))}{/if}
+                  {#if note.snippet}{@render marked(note.snippet)}{:else}{@render marked(label.rest || (label.empty || note.title.trim() !== "" ? t("내용 없음") : "\u00a0"))}{/if}
                 </span>
                 <!-- 메모 창으로 떠 있다는 표시는 날짜 줄 안에 놓는다. 줄의 높이가 그대로라 목록이 움직이지 않는다. -->
                 <span class="meta">
                   {#if floating.has(note.id)}
                     <span
                       class="floating"
-                      title="바탕화면의 메모 창에서 편집하고 있어요"
+                      title={t("바탕화면의 메모 창에서 편집하고 있어요")}
                       in:popIn={{ y: 0, scale: 0.6, duration: 320 }}
                     >
                       <PictureInPicture2 size={12} />
-                      바탕화면에 띄움
+                      <!-- 예정된 항목은 마감일과 남은 날이 잘리지 않게 아이콘만 보인다. 글자는 화면 읽기 프로그램에 남긴다. -->
+                      <span class:icon-only={view === "scheduled"}>{t("바탕화면에 띄움")}</span>
                     </span>
                   {/if}
                   <span class="meta-text">{meta(note)}</span>
@@ -481,8 +485,8 @@
                 class="row-delete"
                 tabindex="-1"
                 data-no-drag
-                aria-label={`${label.name} 메모 지우기`}
-                title="메모 지우기 (Delete)"
+                aria-label={t("{0} 메모 지우기", label.name)}
+                title={t("메모 지우기 (Delete)")}
                 disabled={busy}
                 onclick={() => remove([note.id])}
               >
@@ -493,7 +497,7 @@
         {/each}
       </ul>
       {#if notes.length >= limit}
-        <p class="more">최근 {limit}개까지 보여요. 검색으로 더 찾아 주세요.</p>
+        <p class="more">{t("앞에서부터 {0}개까지 보여요. 검색으로 더 찾아 주세요.", limit)}</p>
       {/if}
     {/if}
     {/key}
@@ -944,6 +948,7 @@
   }
 
   .floating {
+    position: relative;
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -951,6 +956,14 @@
     color: var(--pn-accent-text);
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  .icon-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   /* 검색어와 맞는 글자다. 메모 색과 관계없이 같은 색으로 강조한다. */

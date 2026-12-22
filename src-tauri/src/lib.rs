@@ -1,10 +1,14 @@
 mod autostart;
 #[cfg(feature = "bench")]
 mod bench;
+#[cfg(windows)]
+mod com;
 mod commands;
 mod fonts;
+mod i18n;
 pub mod image;
 mod links;
+mod old_app;
 mod package;
 mod shortcut;
 pub mod storage;
@@ -110,6 +114,8 @@ macro_rules! app_commands {
             commands::links::inspect_dropped_paths,
             commands::settings::get_setting,
             commands::settings::set_setting,
+            commands::settings::language,
+            commands::settings::set_language,
             commands::settings::get_taskbar_policy,
             commands::settings::set_taskbar_policy,
             commands::settings::set_taskbar_icon,
@@ -117,13 +123,12 @@ macro_rules! app_commands {
             commands::settings::note_pinned,
             commands::update::available_update,
             commands::update::check_update,
-            commands::update::claim_update_notice,
+            commands::update::update_notice,
             commands::update::claim_updated_notice,
             commands::update::release_notes,
             commands::update::release_image,
             commands::update::open_release_page,
-            commands::update::finish_update_notice,
-            commands::update::snooze_update,
+            commands::update::dismiss_update,
             commands::update::update_progress,
             commands::update::update_settled,
             commands::update::install_update,
@@ -150,15 +155,17 @@ pub fn run() {
     // 업데이트를 마치고 다시 연 경우다. 업데이트하기 전에 열려 있던 창을 다시 연다.
     let reopened = update::reopened_from_args(std::env::args());
     let context = tauri::generate_context!();
+    // 저장된 언어를 읽기 전의 안내는 Windows의 언어로 보인다.
+    i18n::apply(None);
     // 화면을 그리는 구성 요소가 없으면 창을 하나도 만들지 못한다. 창마다 영어 오류가 뜨기 전에 한 번만 알린다.
     if tauri::webview_version().is_err() {
-        show_message(WEBVIEW_MISSING, Tone::Error);
+        show_message(i18n::t(WEBVIEW_MISSING), Tone::Error);
         return;
     }
     // 스토어판을 처음 실행해 설치 파일판의 메모를 옮길 차례인지다.
     let moving = first_store_run(&context.config().identifier);
     if moving && !autostarted && !wait_for_other_app(&context.config().identifier) {
-        show_message(CLOSE_OTHER_APP, Tone::Info);
+        show_message(i18n::t(CLOSE_OTHER_APP), Tone::Info);
         return;
     }
 
@@ -193,6 +200,14 @@ pub fn run() {
                     return Err(error);
                 }
             };
+            // 창의 제목과 주소에 언어가 들어가므로 창을 만들기 전에 정한다.
+            i18n::apply(
+                storage
+                    .get_setting(i18n::SETTING_KEY)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            );
             // 지난 실행에서 닫지 않은 독립 메모 창을 다시 연다. 실패한 창은 건너뛴다.
             let open_windows = storage.list_open_note_windows().unwrap_or_default();
             app.manage(storage);
@@ -202,8 +217,9 @@ pub fn run() {
             app.manage(commands::RolledNotes::default());
             app.manage(commands::images::ImageWindowTarget::default());
             let storage = app.state::<Storage>();
-            // 다른 판에서 자동 시작을 껐으면 이 판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
-            if autostarted && !commands::autostart_enabled(&storage) {
+            // 스토어판에서 자동 시작을 껐으면 설치 파일판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
+            // 스토어판의 자동 시작은 저장한 값이 아니라 Windows의 상태를 따르므로 여기에 해당하지 않는다.
+            if autostarted && commands::planned_autostart(&storage) == Some(false) {
                 let _ = autostart::apply(false);
                 app.handle().exit(0);
                 return Ok(());
@@ -258,12 +274,13 @@ pub fn run() {
 
             // 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱은 계속 실행한다.
             // 스토어판은 Windows의 대답을 기다리므로 창이 뜨는 것을 막지 않게 따로 한다.
-            let enabled = commands::autostart_enabled(&app.state::<Storage>());
+            let planned = commands::planned_autostart(&app.state::<Storage>());
+            let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let _ = autostart::apply(enabled);
-                if moving && autostart::is_registered() {
-                    show_message(OLD_APP_LEFT, Tone::Info);
+                if let Some(enabled) = planned {
+                    let _ = autostart::apply(enabled);
                 }
+                offer_removal_once(&handle, moving);
             });
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
             let _ = tray::setup(app);
@@ -306,7 +323,6 @@ pub fn run() {
         } => {
             taskbar::forget_icon(app_handle, &label);
             app_handle.state::<commands::RolledNotes>().forget(&label);
-            app_handle.state::<update::Updates>().finish(&label, false);
             if let Some(note_id) = label.strip_prefix(NOTE_WINDOW_PREFIX) {
                 let _ = app_handle.emit(NOTE_WINDOW_CLOSED, note_id);
             }
@@ -330,7 +346,7 @@ pub fn run() {
             }
             // 저장을 모두 마쳤으므로 받아 둔 새 버전을 설치해도 된다.
             if pending.is_some_and(|pending| pending.launch().is_err()) {
-                show_message(INSTALL_FAILED, Tone::Error);
+                show_message(i18n::t(INSTALL_FAILED), Tone::Error);
             }
         }
         _ => {}
@@ -344,15 +360,16 @@ pub fn run() {
 fn startup_error_text(detail: &str, backup: Option<(String, std::path::PathBuf)>) -> String {
     let backup = backup
         .map(|(created, dir)| {
-            format!(
-                "가장 최근 백업은 {created}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{}\n\n",
-                dir.display()
+            i18n::fill(
+                "가장 최근 백업은 {0}에 만들었어요. 앱을 지우지 말고 이 백업 폴더를 그대로 보관해 주세요.\n{1}\n\n",
+                &[&created, &dir.display().to_string()],
             )
         })
         .unwrap_or_default();
-    format!(
+    i18n::fill(
         "메모 저장소를 열지 못해 pangnote를 시작하지 못했어요. 메모 파일은 그대로 있어요.\n\
-         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{backup}{detail}"
+         PC를 다시 시작한 뒤에도 같으면 저장 공간과 폴더 권한을 확인해 주세요.\n\n{0}{1}",
+        &[&backup, detail],
     )
 }
 
@@ -362,10 +379,15 @@ const WEBVIEW_MISSING: &str = "화면을 그리는 Microsoft Edge WebView2 Runti
 const INSTALL_FAILED: &str = "새 버전의 설치를 시작하지 못했어요. 메모와 설정은 그대로 있어요.\n\n\
      pangnote를 다시 실행해 한 번 더 업데이트해 주세요.";
 const CLOSE_OTHER_APP: &str = "설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n\
-     알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.";
-const OLD_APP_LEFT: &str = "메모와 설정을 모두 옮겼어요.\n\n\
-     설치 파일로 설치한 pangnote가 남아 있어요. 이전 버전은 PC를 켤 때 오류 창을 띄울 수 있으니, \
-     Windows 설정의 앱 목록에서 제거하거나 최신 버전으로 업데이트해 주세요. 제거해도 옮긴 메모는 그대로 있어요.";
+     알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.\n\n\
+     이미 종료했다면 메모를 옮기는 중일 수 있어요. 잠시 기다린 뒤 다시 실행해 주세요.";
+const REMOVE_OLD_APP: &str = "메모와 설정을 모두 옮겼어요.\n\n\
+     설치 파일로 설치한 이전 pangnote를 지금 제거할까요? 제거해도 메모는 그대로 있어요.\n\n\
+     작업 표시줄에 고정한 이전 아이콘은 사라지니 새로 고정해 주세요.";
+const REMOVE_OLD_APP_FAILED: &str = "이전 pangnote를 제거하지 못했어요. 메모는 그대로 있어요.\n\n\
+     Windows 설정의 앱 목록에서 제거해 주세요.";
+const KEEP_AUTOSTART: &str = "PC를 켤 때 pangnote를 자동으로 실행할까요?\n\n\
+     이전 pangnote에서 켜 두었던 설정이에요. 나중에 설정에서 바꿀 수 있어요.";
 
 /// 스토어판을 처음 실행해 설치 파일판의 데이터를 옮겨야 하는지다.
 fn first_store_run(identifier: &str) -> bool {
@@ -427,6 +449,79 @@ fn show_message(text: &str, tone: Tone) {
 
 #[cfg(not(windows))]
 fn show_message(_text: &str, _tone: Tone) {}
+
+/// Windows의 알림 창으로 묻는다. "예"를 누르면 참이다. 단추의 말은 Windows의 언어를 따른다.
+/// 뒤이어 열리는 앱의 창에 가려지지 않게 맨 위에 둔다.
+#[cfg(windows)]
+fn ask(text: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
+    };
+    use windows::core::HSTRING;
+
+    let text = HSTRING::from(text);
+    // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
+    let answer = unsafe {
+        MessageBoxW(
+            None,
+            &text,
+            &HSTRING::from("pangnote"),
+            MB_YESNO | MB_SETFOREGROUND | MB_TOPMOST | MB_ICONQUESTION,
+        )
+    };
+    answer == IDYES
+}
+
+#[cfg(not(windows))]
+fn ask(_text: &str) -> bool {
+    false
+}
+
+/// 설치 파일판을 제거할지 묻고 아직 답을 듣지 못했음을 담는 설정 키다.
+const ASK_REMOVAL_KEY: &str = "old_app.ask";
+
+/// 메모를 옮긴 실행(`moving`)에서 설치 파일판을 제거할지 묻는다. 답하기 전에 앱이 끝났으면 다음 실행에서 다시 묻는다.
+fn offer_removal_once(app: &tauri::AppHandle, moving: bool) {
+    let storage = app.state::<Storage>();
+    let unanswered =
+        || matches!(storage.get_setting(ASK_REMOVAL_KEY), Ok(Some(value)) if value == "1");
+    if !package::is_packaged() || !(moving || unanswered()) {
+        return;
+    }
+    let Some(uninstaller) = old_app::uninstaller() else {
+        return;
+    };
+    let mark = |value: &str| {
+        let _ = tauri::async_runtime::block_on(
+            storage.set_setting(ASK_REMOVAL_KEY.into(), value.into()),
+        );
+    };
+    mark("1");
+    offer_removal(&uninstaller, || mark("0"));
+}
+
+/// 메모를 옮긴 뒤 남은 설치 파일판을 제거할지 묻고, 그러겠다고 하면 제거한다.
+///
+/// 설치 파일판을 제거하면 자동 시작 등록도 사라진다. 스토어판은 동의 없이 자동 시작을 켤 수 없으므로(정책 10.2.8)
+/// 등록되어 있었으면 이어서 켤지 묻는다. 묻지 않으면 PC를 켤 때 띄워 둔 메모가 말없이 나타나지 않는다.
+fn offer_removal(uninstaller: &std::path::Path, answered: impl FnOnce()) {
+    let agreed = ask(i18n::t(REMOVE_OLD_APP));
+    answered();
+    if !agreed {
+        return;
+    }
+    let autostarted = autostart::is_registered();
+    if !old_app::remove(uninstaller) {
+        show_message(i18n::t(REMOVE_OLD_APP_FAILED), Tone::Error);
+        return;
+    }
+    if autostarted
+        && ask(i18n::t(KEEP_AUTOSTART))
+        && let Err(error) = autostart::apply(true)
+    {
+        show_message(i18n::t(&error), Tone::Error);
+    }
+}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///

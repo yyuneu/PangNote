@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
 
-/** 새 버전이 있음을 모든 창에 알리는 이벤트다. */
-export const UPDATE_AVAILABLE = "update-available";
+/** 보일 알림이 바뀌었을 수 있음을 모든 창에 알리는 이벤트다. 받으면 `updateNotice`를 다시 읽는다. */
+export const UPDATE_NOTICE = "update-notice";
 /** 업데이트가 얼마나 진행되었는지 알리는 이벤트다. 값은 0에서 100이고, 멈췄으면 `null`이다. */
 export const UPDATE_PROGRESS = "update-progress";
 /** 업데이트를 시작하라는 이벤트다. 값은 시작할 창의 라벨이다. */
@@ -19,9 +20,6 @@ export interface Update {
   /** 앱 안에서 받아 설치할 수 있는지다. 아니면 받는 곳을 연다. */
   installable: boolean;
 }
-
-/** 창에 보일 알림이다. 새 버전이 있다. */
-export type UpdateNotice = { kind: "available" } & Update;
 
 /** 버전 하나의 패치노트다. `text`는 릴리스에 적은 마크다운이다. */
 export interface ReleaseNotes {
@@ -62,18 +60,14 @@ export function checkUpdate(): Promise<Update | null> {
   return invoke<Update | null>("check_update");
 }
 
-/** 이 창이 새 버전을 알릴 차례를 얻는다. 다른 창이 이미 알렸거나 사용자가 미뤘으면 `null`이다. */
-export function claimUpdateNotice(): Promise<UpdateNotice | null> {
-  return invoke<UpdateNotice | null>("claim_update_notice");
+/** 지금 창에 보일 새 버전이다. 사용자가 닫았거나 업데이트하는 중이거나 알리지 않게 설정했으면 `null`이다. */
+export function updateNotice(): Promise<Update | null> {
+  return invoke<Update | null>("update_notice");
 }
 
-/** 이 창의 알림이 끝났다. 다 보이기 전에 가려졌으면 `seen`을 거짓으로 넘겨 차례를 돌려놓는다. */
-export function finishUpdateNotice(seen: boolean): Promise<void> {
-  return invoke<void>("finish_update_notice", { seen });
-}
-
-export function snoozeUpdate(): Promise<void> {
-  return invoke<void>("snooze_update");
+/** 사용자가 알림을 닫았다. 모든 창에서 사라지고, 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다. */
+export function dismissUpdate(): Promise<void> {
+  return invoke<void>("dismiss_update");
 }
 
 /** 받거나 설치하는 중이면 진행률이다. */
@@ -94,12 +88,12 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
 }
 
-/** 새 버전을 받는 곳을 연다. 열었으면 같은 버전을 며칠 동안 다시 알리지 않는다. */
+/** 새 버전을 받는 곳을 연다. 열었으면 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다. */
 export function openUpdate(): Promise<void> {
   return invoke<void>("open_update");
 }
 
 /** 알림에 쓰는 새 버전의 이름이다. */
 export function updateLabel(update: Update): string {
-  return update.version === null ? "새 버전이 있어요" : `새 버전 ${update.version}`;
+  return update.version === null ? t("새 버전이 있어요") : t("새 버전 {0}", update.version);
 }

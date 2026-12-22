@@ -9,6 +9,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount, tick } from "svelte";
 
+  import { t } from "../i18n";
   import type { DateString } from "../editor/dday";
   import {
     addTask,
@@ -71,8 +72,8 @@
   const COLOR_ORDER: PresetColor[] = ["lavender", "sage", "butter", "rose", "sky", "white"];
   const ALL_WEEKDAYS = 0b111_1111;
   const KINDS: { value: "task" | "event"; label: string }[] = [
-    { value: "task", label: "Todo" },
-    { value: "event", label: "일정" },
+    { value: "task", label: t("Todo") },
+    { value: "event", label: t("일정") },
   ];
 
   // 창을 여는 동안 대상은 바뀌지 않는다. 처음 값만 읽는다.
@@ -124,8 +125,8 @@
   const rule = $derived(repeatOf(repeat, ruleDate));
   const timeError = $derived.by(() => {
     if (!eventForm || allDay) return null;
-    if (startTime === "") return "시작 시각을 정해 주세요.";
-    return endTime !== "" && endTime < startTime ? "끝 시각은 시작 시각보다 늦어야 해요." : null;
+    if (startTime === "") return t("시작 시각을 정해 주세요.");
+    return endTime !== "" && endTime < startTime ? t("끝 시각은 시작 시각보다 늦어야 해요.") : null;
   });
   const canSave = $derived(!saving && !loading && (mode === "task" || title.trim() !== "") && timeError === null);
   const ruleChanged = $derived(repeatTouched && original !== null && !sameRepeat(original.repeat, rule));
@@ -133,14 +134,14 @@
   /** 고칠 때 "이 일정만"을 고를 수 없는 이유다. 반복 규칙과 연결한 메모는 반복 일정 전체의 값이다. */
   const oneBlocked = $derived(
     ruleChanged
-      ? "반복 규칙은 한 번의 일정에만 바꿀 수 없어요"
+      ? t("반복 규칙은 한 번의 일정에만 바꿀 수 없어요")
       : linkChanged
-        ? "연결할 메모는 한 번의 일정에만 바꿀 수 없어요"
+        ? t("연결할 메모는 한 번의 일정에만 바꿀 수 없어요")
         : null,
   );
   /** 반복 일정 가운데 한 날의 일정을 고치는 중이다. 저장하거나 지울 때 범위를 묻는다. */
   const inSeries = $derived(original !== null && original.repeat !== null && original.occurrence !== null);
-  const heading = $derived(mode === "new" ? "일정 추가" : mode === "task" ? "Todo" : "일정 수정");
+  const heading = $derived(mode === "new" ? t("일정 추가") : mode === "task" ? t("Todo") : t("일정 수정"));
   /** 저장된 연결이 목록에 없을 때도 고른 값이 사라지지 않게 한다. */
   const linkMissing = $derived(linkNote !== "" && !notes.some((note) => note.id === linkNote));
 
@@ -149,10 +150,10 @@
   }
 
   const noteOptions = $derived(notes.map((note) => ({ value: note.id, label: noteName(note) })));
-  const taskNoteOptions = $derived([{ value: "", label: "새 메모" }, ...noteOptions]);
+  const taskNoteOptions = $derived([{ value: "", label: t("새 메모") }, ...noteOptions]);
   const linkNoteOptions = $derived([
-    { value: "", label: "연결 안 함" },
-    ...(linkMissing ? [{ value: linkNote, label: "연결된 메모" }] : []),
+    { value: "", label: t("연결 안 함") },
+    ...(linkMissing ? [{ value: linkNote, label: t("연결된 메모") }] : []),
     ...noteOptions,
   ]);
 
@@ -340,7 +341,7 @@
     <header class="head">
       <span class="head-icon" aria-hidden="true"><CalendarDays size={17} /></span>
       <h2 id="event-dialog-title">{heading}</h2>
-      <button type="button" class="pn-icon-button close" aria-label="닫기" onclick={close}>
+      <button type="button" class="pn-icon-button close" aria-label={t("닫기")} onclick={close}>
         <X size={18} />
       </button>
     </header>
@@ -348,7 +349,7 @@
     <div class="body">
       {#if mode === "new"}
         <!-- 할 일은 메모에 저장되고 일반 일정은 캘린더에만 저장된다. -->
-        <Segmented options={KINDS} value={kind} label="종류" size="lg" stretch onchange={(next) => (kind = next)}>
+        <Segmented options={KINDS} value={kind} label={t("종류")} size="lg" stretch onchange={(next) => (kind = next)}>
           {#snippet content(option)}
             {#if option.value === "task"}<SquareCheck size={16} />{:else}<CalendarDays size={16} />{/if}
             {option.label}
@@ -360,14 +361,14 @@
         {@const source = notes.find((note) => note.id === editing?.noteId)}
         <!-- 할 일의 글은 메모에 있다. 여기에서는 날짜와 완료 여부만 바꾼다. -->
         <div class="task-card" class:done>
-          <p class="task-title">{editing.title.trim() || "내용 없는 Todo"}</p>
+          <p class="task-title">{editing.title.trim() || t("내용 없는 Todo")}</p>
           <div class="task-source">
             <NotepadText size={14} />
-            <span class="source-name">{source ? noteName(source) : editing.noteTitle?.trim() || "제목 없음"}</span>
+            <span class="source-name">{source ? noteName(source) : editing.noteTitle?.trim() || t("제목 없음")}</span>
             {#if onopennote && editing.noteId}
               {@const noteId = editing.noteId}
               <button type="button" class="link" onclick={() => openNote(noteId)}>
-                메모 열기
+                {t("메모 열기")}
                 <ArrowUpRight size={14} />
               </button>
             {/if}
@@ -376,8 +377,8 @@
       {:else}
         <input
           class="input"
-          placeholder={kind === "task" ? "Todo 제목" : "일정 제목"}
-          aria-label="제목"
+          placeholder={kind === "task" ? t("Todo 제목") : t("일정 제목")}
+          aria-label={t("제목")}
           maxlength={MAX_EVENT_TITLE_CHARS}
           disabled={loading}
           bind:this={titleInput}
@@ -386,7 +387,7 @@
         />
       {/if}
 
-      <DateField value={date} {today} label="날짜" disabled={loading} onchange={setDate} />
+      <DateField value={date} {today} label={t("날짜")} disabled={loading} onchange={setDate} />
 
       {#if eventForm}
         <!-- 시안의 반복 줄이다. 누르면 반복 규칙 창이 뜨고, 지금 규칙을 한 줄로 보인다. -->
@@ -399,7 +400,7 @@
           onclick={() => (repeatOpen = true)}
         >
           <Repeat size={16} />
-          <span class="repeat-label">반복</span>
+          <span class="repeat-label">{t("반복")}</span>
           <span class="repeat-value">{describeRepeat(rule, ruleDate)}</span>
           <span class="chevron"><ChevronRight size={16} /></span>
         </button>
@@ -407,14 +408,14 @@
 
       {#if mode === "task" && editing && editing.done !== null}
         <div class="row">
-          <span class="row-label">완료</span>
-          <Toggle checked={done} label="완료" onchange={(next) => (done = next)} />
+          <span class="row-label">{t("완료")}</span>
+          <Toggle checked={done} label={t("완료")} onchange={(next) => (done = next)} />
         </div>
       {/if}
 
       {#if mode === "new" && kind === "task"}
         <div class="group" in:fadeIn>
-          <span class="group-label" id="event-task-note">저장할 메모</span>
+          <span class="group-label" id="event-task-note">{t("저장할 메모")}</span>
           <SelectMenu
             options={taskNoteOptions}
             value={taskNote}
@@ -423,24 +424,24 @@
           >
             {#snippet icon()}<NotepadText size={16} />{/snippet}
           </SelectMenu>
-          <p class="hint">고른 메모의 끝에 Todo로 들어가요. 내용은 메모에서 고칠 수 있어요.</p>
+          <p class="hint">{t("고른 메모의 끝에 Todo로 들어가요. 내용은 메모에서 고칠 수 있어요.")}</p>
         </div>
       {/if}
 
       {#if eventForm}
         <div class="event-fields" in:fadeIn>
           <div class="row">
-            <span class="row-label">종일</span>
-            <Toggle checked={allDay} label="종일" disabled={loading} onchange={(next) => (allDay = next)} />
+            <span class="row-label">{t("종일")}</span>
+            <Toggle checked={allDay} label={t("종일")} disabled={loading} onchange={(next) => (allDay = next)} />
           </div>
           {#if !allDay}
             <div class="times" transition:expand>
               <label class="time">
-                <span>시작</span>
+                <span>{t("시작")}</span>
                 <input type="time" class="input" disabled={loading} bind:value={startTime} />
               </label>
               <label class="time">
-                <span>끝</span>
+                <span>{t("끝")}</span>
                 <input type="time" class="input" disabled={loading} bind:value={endTime} />
               </label>
             </div>
@@ -450,7 +451,7 @@
           {/if}
 
           <div class="group">
-            <span class="group-label" id="event-link-note">연결할 메모</span>
+            <span class="group-label" id="event-link-note">{t("연결할 메모")}</span>
             <div class="link-row">
               <SelectMenu
                 options={linkNoteOptions}
@@ -464,7 +465,7 @@
               {#if onopennote && original?.noteId && linkNote === original.noteId}
                 {@const noteId = original.noteId}
                 <button type="button" class="pn-button open-note" onclick={() => openNote(noteId)}>
-                  메모 열기
+                  {t("메모 열기")}
                   <ArrowUpRight size={14} />
                 </button>
               {/if}
@@ -472,7 +473,7 @@
           </div>
 
           <div class="group">
-            <span class="group-label" id="event-color">색상</span>
+            <span class="group-label" id="event-color">{t("색상")}</span>
             <div class="colors" role="group" aria-labelledby="event-color">
               {#each COLOR_ORDER as option (option)}
                 <button
@@ -494,7 +495,7 @@
           </div>
 
           <div class="group">
-            <label class="group-label" for="event-description">설명</label>
+            <label class="group-label" for="event-description">{t("설명")}</label>
             <textarea
               id="event-description"
               class="input area"
@@ -515,22 +516,22 @@
     <footer class="foot">
       {#if mode === "event"}
         <button type="button" class="pn-button danger-text" disabled={saving || loading} onclick={() => remove()}>
-          지우기
+          {t("지우기")}
         </button>
       {:else if mode === "task"}
         <button
           type="button"
           class="pn-button"
-          title="마감일만 지워요. Todo는 메모에 그대로 남아요."
+          title={t("마감일만 지워요. Todo는 메모에 그대로 남아요.")}
           disabled={saving}
           onclick={removeFromCalendar}
         >
-          캘린더에서 빼기
+          {t("캘린더에서 빼기")}
         </button>
       {/if}
       <span class="spacer"></span>
-      <button type="button" class="pn-button" onclick={close}>취소</button>
-      <button type="button" class="pn-button-primary" disabled={!canSave} onclick={() => save()}>저장</button>
+      <button type="button" class="pn-button" onclick={close}>{t("취소")}</button>
+      <button type="button" class="pn-button-primary" disabled={!canSave} onclick={() => save()}>{t("저장")}</button>
     </footer>
   </div>
 </div>
@@ -557,9 +558,9 @@
 
 {#if confirmDelete}
   <ConfirmDialog
-    title="일정을 지울까요?"
-    message={`"${original?.title ?? ""}" 일정이 지워져요. 되돌릴 수 없어요.`}
-    confirmLabel="지우기"
+    title={t("일정을 지울까요?")}
+    message={t("\"{0}\" 일정이 지워져요. 되돌릴 수 없어요.", original?.title ?? "")}
+    confirmLabel={t("지우기")}
     onconfirm={() => remove()}
     oncancel={() => (confirmDelete = false)}
   />

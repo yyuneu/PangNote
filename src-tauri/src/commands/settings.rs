@@ -6,14 +6,15 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::autostart;
+use crate::i18n;
 use crate::package;
 use crate::shortcut;
 use crate::storage::{Storage, StorageError};
 use crate::taskbar::{self, TaskbarPolicy};
 
 use super::{
-    CALENDAR_WINDOW, CALENDAR_WINDOW_ID, NOTE_WINDOW_PREFIX, SENECA_WINDOW, SENECA_WINDOW_ID,
-    TASKBAR_POLICY_CHANGED, window_error,
+    CALENDAR_WINDOW, CALENDAR_WINDOW_ID, IMAGE_WINDOW, LANGUAGE_CHANGED, NOTE_WINDOW_PREFIX,
+    SENECA_WINDOW, SENECA_WINDOW_ID, TASKBAR_POLICY_CHANGED, window_error,
 };
 
 #[derive(Serialize)]
@@ -23,6 +24,8 @@ pub struct AppInfo {
     backup_dir: String,
     /// 이 실행에서 시작 프로그램 등록을 다루는지 여부다. 개발 중에는 다루지 않는다.
     autostart_managed: bool,
+    /// Microsoft Store에서 받은 앱인지다. 설치 파일에만 맞는 안내를 보이지 않는다.
+    store: bool,
 }
 
 #[tauri::command]
@@ -31,13 +34,14 @@ pub fn app_info(app: AppHandle, storage: State<'_, Storage>) -> AppInfo {
         version: app.package_info().version.to_string(),
         backup_dir: storage.backup_dir().display().to_string(),
         autostart_managed: autostart::target().1,
+        store: crate::update::from_store(),
     }
 }
 
-/// Windows를 켤 때 앱을 자동으로 실행할지 여부다.
+/// Windows를 켤 때 앱을 자동으로 실행할지 여부다. 스토어판은 저장된 값이 아니라 Windows의 실제 상태다.
 #[tauri::command]
 pub async fn get_autostart(storage: State<'_, Storage>) -> Result<bool, StorageError> {
-    Ok(autostart_enabled(&storage))
+    Ok(planned_autostart(&storage).unwrap_or_else(package::startup_enabled))
 }
 
 #[tauri::command]
@@ -51,16 +55,14 @@ pub async fn set_autostart(storage: State<'_, Storage>, enabled: bool) -> Result
     autostart::apply(enabled).map_err(StorageError::Other)
 }
 
-/// 설정에 저장된 자동 시작 여부다. 값이 없으면 켜진 것으로 본다.
-pub fn autostart_enabled(storage: &Storage) -> bool {
-    !matches!(
-        storage
-            .get_setting(autostart::SETTING_KEY)
-            .ok()
-            .flatten()
-            .as_deref(),
-        Some("0")
-    )
+/// 앱을 시작할 때 적용할 자동 시작 여부다. `None`이면 Windows의 상태를 그대로 두는 스토어판이다.
+pub fn planned_autostart(storage: &Storage) -> Option<bool> {
+    let saved = storage
+        .get_setting(autostart::SETTING_KEY)
+        .ok()
+        .flatten()
+        .map(|value| value != "0");
+    autostart::planned(saved, package::is_packaged())
 }
 
 /// 설정 값을 조회한다. 저장된 값이 없으면 `null`을 반환한다.
@@ -79,6 +81,64 @@ pub async fn set_setting(
     value: String,
 ) -> Result<(), StorageError> {
     storage.set_setting(key, value).await
+}
+
+/// 화면의 언어다. `ko`나 `en`이다.
+#[tauri::command]
+pub fn language() -> &'static str {
+    i18n::code()
+}
+
+/// 언어를 저장하고 앱 전체에 적용한다. `choice`는 `ko`나 `en`이고, 비어 있으면 Windows의 언어를 따른다.
+/// 창은 알림을 받으면 저장을 마친 뒤 새 언어로 다시 불러온다.
+#[tauri::command]
+pub async fn set_language(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    choice: String,
+) -> Result<(), StorageError> {
+    storage
+        .set_setting(i18n::SETTING_KEY.to_owned(), choice.clone())
+        .await?;
+    let before = i18n::code();
+    i18n::apply(Some(&choice));
+    if i18n::code() == before {
+        return Ok(());
+    }
+    refresh_language(&app);
+    let _ = app.emit(LANGUAGE_CHANGED, i18n::code());
+    Ok(())
+}
+
+/// 알림 영역의 메뉴와 창의 제목을 지금 언어로 바꾼다.
+fn refresh_language(app: &AppHandle) {
+    let update = app.state::<crate::update::Updates>().available().is_some();
+    let _ = crate::tray::set_update(app, update);
+    for (label, title) in [
+        (CALENDAR_WINDOW, "pangnote 캘린더"),
+        (SENECA_WINDOW, "pangnote 세네카 계산기"),
+        (IMAGE_WINDOW, "pangnote 이미지"),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_title(i18n::t(title));
+        }
+    }
+}
+
+/// 되돌린 백업에 저장된 언어를 적용한다. 백업을 만든 뒤에 언어를 바꾸었으면 달라진다.
+/// 창은 백업을 되돌렸다는 알림을 받고 새 언어로 다시 불러온다.
+pub(super) fn reload_language(app: &AppHandle) {
+    let before = i18n::code();
+    i18n::apply(
+        app.state::<Storage>()
+            .get_setting(i18n::SETTING_KEY)
+            .ok()
+            .flatten()
+            .as_deref(),
+    );
+    if i18n::code() != before {
+        refresh_language(app);
+    }
 }
 
 /// 작업 표시줄 설정을 반환한다.

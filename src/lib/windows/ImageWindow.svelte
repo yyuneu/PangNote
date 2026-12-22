@@ -7,6 +7,8 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
 
+  import { t } from "../i18n";
+  import { followLanguage, reloadWindow } from "../i18n/reload";
   import { getImageWindowTarget } from "../ipc/images";
   import { dragRegion } from "../ui/dragRegion";
   import ImageViewer from "../ui/ImageViewer.svelte";
@@ -60,6 +62,9 @@
         if (ID_PATTERN.test(target)) id = target;
       })
       .catch(() => {});
+    const stopLanguage = followLanguage(async () => "ready");
+    // 백업을 되돌리면 언어가 달라졌을 수 있다.
+    const stopRestored = listen("data-restored", () => void reloadWindow());
     // 포커스가 그림 밖에 있어도 Esc로 닫는다.
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") close();
@@ -71,6 +76,8 @@
     return () => {
       window.removeEventListener("keydown", onKeydown);
       void stop.then((unlisten) => unlisten());
+      void stopLanguage.then((unlisten) => unlisten());
+      void stopRestored.then((unlisten) => unlisten());
       void stopResized.then((unlisten) => unlisten());
     };
   });
@@ -79,20 +86,20 @@
 <!-- 메모 창처럼 창 틀이 없다. 위의 막대를 끌어 창을 옮기고 두 번 누르면 최대화한다. -->
 <div class="window">
   <header class="bar" use:dragRegion={{ maximizeOnDoubleClick: true }}>
-    <span class="name">이미지</span>
+    <span class="name">{t("이미지")}</span>
     <div class="controls">
-      <button type="button" aria-label="최소화" title="최소화" onclick={() => void appWindow.minimize()}>
+      <button type="button" aria-label={t("최소화")} title={t("최소화")} onclick={() => void appWindow.minimize()}>
         <Minus size={15} />
       </button>
       <button
         type="button"
-        aria-label={maximized ? "이전 크기로" : "최대화"}
-        title={maximized ? "이전 크기로" : "최대화"}
+        aria-label={maximized ? t("이전 크기로") : t("최대화")}
+        title={maximized ? t("이전 크기로") : t("최대화")}
         onclick={() => void appWindow.toggleMaximize()}
       >
         {#if maximized}<Copy size={13} />{:else}<Square size={12} />{/if}
       </button>
-      <button type="button" class="close" aria-label="닫기" title="닫기 (Esc)" onclick={close}>
+      <button type="button" class="close" aria-label={t("닫기")} title={t("닫기 (Esc)")} onclick={close}>
         <X size={16} />
       </button>
     </div>
@@ -103,7 +110,7 @@
         <ImageViewer {id} standalone onready={reveal} onclose={close} />
       {/key}
     {:else}
-      <p>이미지를 찾을 수 없어요.</p>
+      <p>{t("이미지를 찾을 수 없어요.")}</p>
     {/if}
   </div>
 </div>

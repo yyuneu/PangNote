@@ -12,7 +12,7 @@ describe("창마다 미리 불러 둘 글자", () => {
       expect(has(kind, [...WEEKDAY_LABELS, "날짜를 골라 주세요", "오늘", "지우기", "취소", "적용", "·"].join(""))).toBe(true);
     }
     expect(has("seneca", "혼합 내지 추가 도련 포함 제외 최종 작업 크기")).toBe(true);
-    expect(has("calendar", "이 날에 일정 추가")).toBe(true);
+    expect(has("calendar", "이날에 일정 추가")).toBe(true);
   });
 
   it("주석의 글자와 다른 창에만 나오는 글자는 넣지 않는다", () => {

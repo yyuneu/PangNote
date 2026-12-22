@@ -8,6 +8,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import { onMount, tick, untrack } from "svelte";
 
+  import { language, t } from "../i18n";
   import type { DateString } from "../editor/dday";
   import { createEvent, MAX_EVENT_TITLE_CHARS, type CalendarItem } from "../ipc/calendar";
   import { describeError } from "../ipc/notes";
@@ -58,19 +59,20 @@
   } = $props();
 
   const VIEWS: { value: View; label: string }[] = [
-    { value: "month", label: "월" },
-    { value: "week", label: "주" },
-    { value: "day", label: "일" },
-    { value: "list", label: "목록" },
+    { value: "month", label: t("월|보기") },
+    { value: "week", label: t("주|보기") },
+    { value: "day", label: t("일|보기") },
+    { value: "list", label: t("목록") },
   ];
   const QUICK_KINDS: { value: "task" | "event"; label: string }[] = [
-    { value: "task", label: "Todo" },
-    { value: "event", label: "일정" },
+    { value: "task", label: t("Todo") },
+    { value: "event", label: t("일정") },
   ];
   /** 주는 월요일부터 놓는다. 시안의 순서다. */
   const WEEK_START = 1;
   /** 이 폭보다 좁으면 추가 버튼의 글자를 숨긴다. */
-  const NARROW_WIDTH = 560;
+  // 영어는 달 이름과 버튼의 글이 길어 더 넓을 때부터 줄인다.
+  const NARROW_WIDTH = language === "en" ? 900 : 740;
   /** 칸의 날짜 줄과 항목 한 줄의 높이다. 칸에 몇 줄이 들어가는지 계산한다. CSS와 같은 값이다. */
   const CELL_HEAD = 32;
   const CHIP_ROW = 23;
@@ -118,7 +120,7 @@
   const agenda = $derived(monthDays.filter((cell) => cell.inMonth && byDate.has(cell.date)));
   // 제목은 어느 보기에서나 달이다. 보기에 따라 길이가 달라지면 옆의 버튼이 밀린다. 고른 날짜는 날짜별 목록의 머리글에 있다.
   const title = $derived(monthLabel(yearMonthOf(selected)));
-  const stepName = $derived(view === "week" ? "주" : view === "day" ? "날" : "달");
+  const stepName = $derived(view === "week" ? t("주|단위") : view === "day" ? t("날|단위") : t("달|단위"));
 
   $effect(() => {
     modal = dialog !== null;
@@ -278,7 +280,7 @@
   function cellTitle(list: CalendarItem[]): string | undefined {
     if (!compact || list.length === 0) return undefined;
     const names = list.slice(0, 6).map(itemName);
-    return list.length > names.length ? `${names.join("\n")}\n외 ${list.length - names.length}개` : names.join("\n");
+    return list.length > names.length ? t("{0}\n외 {1}개", names.join("\n"), list.length - names.length) : names.join("\n");
   }
 
   onMount(() => {
@@ -298,29 +300,30 @@
       <h2 in:fadeIn={{ duration: 220 }}>{dayLabel(selected)}</h2>
     {/key}
     {#if selected === today}
-      <span class="today-badge">오늘</span>
+      <span class="today-badge">{t("오늘")}</span>
     {/if}
     <span class="spacer"></span>
     <div class="menu-anchor">
       <button
         type="button"
         class="pn-icon-button small"
-        aria-label="더보기"
+        aria-label={t("더보기")}
+        title={t("더보기")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onclick={() => (menuOpen = !menuOpen)}
       >
         <Ellipsis size={18} />
       </button>
-      <PopoverMenu bind:open={menuOpen} label="더보기">
+      <PopoverMenu bind:open={menuOpen} label={t("더보기")}>
         <button type="button" class="menu-item" role="menuitem" onclick={() => openNew(selected)}>
           <Plus size={16} />
-          <span class="menu-name">이 날에 일정 추가</span>
+          <span class="menu-name">{t("이날에 일정 추가")}</span>
         </button>
         {#if onpopout}
           <button type="button" class="menu-item" role="menuitem" onclick={onpopout}>
             <PictureInPicture2 size={16} />
-            <span class="menu-name">위젯으로 띄우기</span>
+            <span class="menu-name">{t("위젯으로 띄우기")}</span>
           </button>
         {/if}
       </PopoverMenu>
@@ -332,7 +335,7 @@
     <div class="panel-list" in:fadeIn={{ duration: 220 }}>
       <DayList
         items={dayItems}
-        empty="이 날은 비어 있어요."
+        empty={t("이날은 비어 있어요.")}
         ontoggle={(item) => void data.toggleTask(item)}
         onopen={(item) => (dialog = { type: "edit", item })}
       />
@@ -346,14 +349,14 @@
     <Segmented
       options={QUICK_KINDS}
       value={quickKind}
-      label="더할 종류"
+      label={t("추가할 종류")}
       size="sm"
       onchange={(next) => (quickKind = next)}
     />
     <input
       class="quick-input"
-      placeholder={quickKind === "task" ? "Todo 더하기" : "일정 더하기"}
-      aria-label={quickKind === "task" ? "더할 Todo" : "더할 일정"}
+      placeholder={quickKind === "task" ? t("Todo 추가") : t("일정 추가")}
+      aria-label={quickKind === "task" ? t("추가할 Todo") : t("추가할 일정")}
       maxlength={MAX_EVENT_TITLE_CHARS}
       bind:value={quickTitle}
       onkeydown={onQuickKeydown}
@@ -361,7 +364,7 @@
     <button
       type="button"
       class="pn-icon-button small"
-      aria-label="더하기"
+      aria-label={t("추가")}
       disabled={quickBusy || quickTitle.trim() === ""}
       onclick={() => void quickAdd()}
     >
@@ -371,11 +374,11 @@
 {/snippet}
 
 <section class="board" class:narrow data-layout={layout} bind:this={root}>
-  <h1><CalendarDays size={18} /> 캘린더</h1>
+  <h1><CalendarDays size={18} /> {t("캘린더")}</h1>
 
   <div class="bar">
     <div class="nav" data-help="cal-nav">
-      <button type="button" class="pn-icon-button small" aria-label={`이전 ${stepName}`} onclick={() => step(-1)}>
+      <button type="button" class="pn-icon-button small" aria-label={t("이전 {0}", stepName)} onclick={() => step(-1)}>
         <ChevronLeft size={19} />
       </button>
       <span class="month" aria-live="polite">
@@ -383,34 +386,35 @@
           <span class="month-text" in:fadeIn={{ duration: 220 }}>{title}</span>
         {/key}
       </span>
-      <button type="button" class="pn-icon-button small" aria-label={`다음 ${stepName}`} onclick={() => step(1)}>
+      <button type="button" class="pn-icon-button small" aria-label={t("다음 {0}", stepName)} onclick={() => step(1)}>
         <ChevronRight size={19} />
       </button>
     </div>
-    <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>오늘</button>
+    <button type="button" class="today-button" disabled={selected === today} onclick={() => select(today)}>{t("오늘")}</button>
     <!-- 사용법 안내가 보기 묶음을 가리키도록 감싼다. 묶음의 크기와 자리는 그대로다. -->
     <div class="views" data-help="cal-views">
-      <Segmented options={VIEWS} value={view} label="보기" onchange={(next) => (view = next)} />
+      <Segmented options={VIEWS} value={view} label={t("보기")} onchange={(next) => (view = next)} />
     </div>
-    <span class="spacer"></span>
-    {#if onpopout}
-      <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
-      <button
-        type="button"
-        class="widget-button"
-        data-help="cal-widget"
-        aria-label="위젯으로 띄우기"
-        title="캘린더를 바탕화면에 위젯으로 띄워요"
-        onclick={onpopout}
-      >
-        <PictureInPicture2 size={16} />
-        <span class="add-label">위젯</span>
+    <div class="ends">
+      {#if onpopout}
+        <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
+        <button
+          type="button"
+          class="widget-button"
+          data-help="cal-widget"
+          aria-label={t("위젯으로 띄우기")}
+          title={t("캘린더를 바탕화면에 위젯으로 띄워요")}
+          onclick={onpopout}
+        >
+          <PictureInPicture2 size={16} />
+          <span class="add-label">{t("위젯")}</span>
+        </button>
+      {/if}
+      <button type="button" class="add" data-help="cal-add" aria-label={t("일정 추가")} onclick={() => openNew(selected)}>
+        <Plus size={17} />
+        <span class="add-label">{t("일정 추가")}</span>
       </button>
-    {/if}
-    <button type="button" class="add" data-help="cal-add" aria-label="일정 추가" onclick={() => openNew(selected)}>
-      <Plus size={17} />
-      <span class="add-label">일정 추가</span>
-    </button>
+    </div>
   </div>
 
   {#if data.error}
@@ -447,6 +451,7 @@
               class:sun={cell.weekday === 0}
               class:today={cell.date === today}
               data-date={cell.date}
+              data-help={cell.date === selected ? "cal-day" : undefined}
               aria-pressed={cell.date === selected}
               aria-current={cell.date === today ? "date" : undefined}
               aria-label={dayAriaLabel(cell.date, today, list)}
@@ -458,7 +463,7 @@
               <span class="cell-head">
                 <span class="num">{cell.day}</span>
                 {#if cell.date === today && !compact}
-                  <span class="today-badge">오늘</span>
+                  <span class="today-badge">{t("오늘")}</span>
                 {/if}
               </span>
               {#if compact}
@@ -495,16 +500,16 @@
       </div>
 
       {#if layout !== "mini"}
-        <aside class="panel" style:width={panelWidth === null ? null : `${panelWidth}px`} aria-label={`${dayLabel(selected)}의 Todo와 일정`}>
+        <aside class="panel" style:width={panelWidth === null ? null : `${panelWidth}px`} aria-label={t("{0}의 Todo와 일정", dayLabel(selected))}>
           {@render dayCard()}
         </aside>
       {/if}
     {:else if view === "day"}
-      <section class="panel day" aria-label={`${dayLabel(selected)}의 Todo와 일정`} in:fadeIn>
+      <section class="panel day" aria-label={t("{0}의 Todo와 일정", dayLabel(selected))} in:fadeIn>
         {@render dayCard()}
       </section>
     {:else}
-      <section class="panel agenda" aria-label={`${monthLabel(yearMonthOf(selected))}의 Todo와 일정`} in:fadeIn>
+      <section class="panel agenda" aria-label={t("{0}의 Todo와 일정", monthLabel(yearMonthOf(selected)))} in:fadeIn>
         {#if agenda.length > 0}
           <div class="agenda-legend"><DayLegend /></div>
         {/if}
@@ -512,9 +517,9 @@
           <div class="agenda-day" class:picked={cell.date === selected}>
             <button type="button" class="agenda-date" class:sun={cell.weekday === 0} onclick={() => select(cell.date)}>
               <span class="agenda-num">{cell.day}</span>
-              <span class="agenda-week">{WEEKDAY_LABELS[cell.weekday]}요일</span>
+              <span class="agenda-week">{t("{0}요일", WEEKDAY_LABELS[cell.weekday])}</span>
               {#if cell.date === today}
-                <span class="today-badge">오늘</span>
+                <span class="today-badge">{t("오늘")}</span>
               {/if}
             </button>
             <div class="agenda-items">
@@ -527,7 +532,7 @@
             </div>
           </div>
         {:else}
-          <p class="agenda-empty">이 달에는 Todo와 일정이 없어요.</p>
+          <p class="agenda-empty">{t("이 달에는 Todo와 일정이 없어요.")}</p>
         {/each}
       </section>
     {/if}
@@ -596,6 +601,13 @@
     display: flex;
   }
 
+  /* 위젯과 일정 추가 버튼이다. 다음 줄로 넘어가도 둘이 함께 오른쪽 끝에 붙는다. */
+  .ends {
+    display: flex;
+    gap: 12px;
+    margin-left: auto;
+  }
+
   .small {
     width: 30px;
     height: 30px;
@@ -611,6 +623,11 @@
     letter-spacing: -0.02em;
     text-align: center;
     white-space: nowrap;
+  }
+
+  /* 영어의 가장 긴 제목(September 2026)이 들어가는 폭이다. */
+  :global(html:lang(en)) .month {
+    width: 166px;
   }
 
   /* 바뀐 제목은 같은 자리에서 나타난다. */
@@ -936,6 +953,14 @@
     line-height: 17px;
   }
 
+  /* 가장 좁은 날짜 칸에서도 "Today"가 잘리지 않는다. */
+  :global(html:lang(en)) .cell .today-badge {
+    margin-left: -2px;
+    padding: 0 4px;
+    font-size: 9px;
+    letter-spacing: -0.01em;
+  }
+
   /* 항목 한 줄이다. 시안의 알약 모양이다. 높이와 간격의 합이 스크립트의 CHIP_ROW와 같다. */
   .chip {
     display: flex;
@@ -1054,7 +1079,7 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
-  /* 폭은 스크립트가 정한다(boardLayout.ts). 가장 좁을 때도 아래의 더하기 줄에서 "Todo 더하기"가 잘리지 않는다. */
+  /* 폭은 스크립트가 정한다(boardLayout.ts). 가장 좁을 때도 아래의 더하기 줄에서 "Todo 추가"가 잘리지 않는다. */
   [data-layout="side"] aside.panel {
     flex: none;
     width: clamp(256px, 30%, 300px);

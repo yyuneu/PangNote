@@ -134,24 +134,54 @@ pub fn relaunch_for_startup() -> bool {
     false
 }
 
-/// 스토어판의 자동 시작을 켜거나 끈다. 사용자가 작업 관리자에서 꺼 두었으면 Windows가 켜지 않는다.
+/// 스토어판의 자동 시작이 Windows에서 켜져 있는지다. 알 수 없으면 꺼진 것으로 본다.
+#[cfg(windows)]
+pub fn startup_enabled() -> bool {
+    use windows::ApplicationModel::{StartupTask, StartupTaskState};
+    use windows::core::HSTRING;
+
+    // `set_startup`과 같은 까닭으로 따로 실행한다.
+    let work = std::thread::spawn(|| -> windows::core::Result<bool> {
+        let state = StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?
+            .join()?
+            .State()?;
+        Ok(matches!(
+            state,
+            StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy
+        ))
+    });
+    matches!(work.join(), Ok(Ok(true)))
+}
+
+#[cfg(not(windows))]
+pub fn startup_enabled() -> bool {
+    false
+}
+
+/// 스토어판의 자동 시작을 켜거나 끈다. 사용자가 작업 관리자나 Windows의 설정에서 꺼 두었으면 Windows가 켜지 않으므로
+/// 켜는 곳을 알리는 오류를 돌려준다.
 #[cfg(windows)]
 pub fn set_startup(enabled: bool) -> Result<(), String> {
-    use windows::ApplicationModel::StartupTask;
+    use windows::ApplicationModel::{StartupTask, StartupTaskState};
     use windows::core::HSTRING;
 
     // 창의 스레드(STA)에서는 결과를 기다릴 수 없으므로 따로 실행한다. 부른 스레드는 끝날 때까지 기다린다.
-    let work = std::thread::spawn(move || -> windows::core::Result<()> {
+    let work = std::thread::spawn(move || -> windows::core::Result<bool> {
         let task = StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?.join()?;
         if enabled {
-            task.RequestEnableAsync()?.join()?;
-        } else {
-            task.Disable()?;
+            let state = task.RequestEnableAsync()?.join()?;
+            return Ok(matches!(
+                state,
+                StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy
+            ));
         }
-        Ok(())
+        task.Disable()?;
+        Ok(true)
     });
     match work.join() {
-        Ok(result) => result.map_err(|error| error.to_string()),
+        Ok(Ok(true)) => Ok(()),
+        Ok(Ok(false)) => Err("Windows에서 자동 시작이 꺼져 있어요. Windows 설정의 앱 > 시작프로그램에서 pangnote를 켜 주세요.".into()),
+        Ok(Err(error)) => Err(error.to_string()),
         Err(_) => Err("자동 시작을 바꾸지 못했어요.".into()),
     }
 }

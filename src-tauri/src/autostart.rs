@@ -60,7 +60,7 @@ pub fn is_registered() -> bool {
     false
 }
 
-/// 자동 시작 여부를 담는 설정 키다. 값이 없으면 켜진 것으로 본다.
+/// 자동 시작 여부를 담는 설정 키다. 값이 없을 때의 동작은 `planned`가 정한다.
 pub const SETTING_KEY: &str = "autostart.enabled";
 
 /// 시작 프로그램 항목의 이름과 이 실행에서 등록을 다룰지 여부다.
@@ -75,6 +75,15 @@ pub fn target() -> (&'static str, bool) {
     );
     #[cfg(not(feature = "bench"))]
     return ("pangnote", !cfg!(debug_assertions));
+}
+
+/// 앱을 시작할 때 적용할 값이다. `None`이면 Windows의 등록 상태를 건드리지 않는다.
+///
+/// 설치 파일판은 저장된 값을 따르고, 값이 없으면 등록한다. 스토어판은 저장된 값과 관계없이 Windows의 상태를 그대로 둔다.
+/// 스토어는 동의 없이 Windows의 설정을 바꾸는 앱을 받지 않고(정책 10.2.8), 사용자가 Windows의 설정이나 작업 관리자에서
+/// 켜거나 끈 것을 앱이 되돌리면 안 된다. 스토어판의 자동 시작은 사용자가 앱의 설정에서 고를 때만 바꾼다.
+pub fn planned(saved: Option<bool>, packaged: bool) -> Option<bool> {
+    (!packaged).then(|| saved.unwrap_or(true))
 }
 
 /// 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱의 실행과 메모의 저장에는 영향이 없다.
@@ -98,6 +107,16 @@ pub fn apply(enabled: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 스토어판은_시작할_때_자동_시작을_건드리지_않는다() {
+        for saved in [None, Some(true), Some(false)] {
+            assert_eq!(planned(saved, true), None);
+        }
+        assert_eq!(planned(None, false), Some(true));
+        assert_eq!(planned(Some(true), false), Some(true));
+        assert_eq!(planned(Some(false), false), Some(false));
+    }
 
     #[test]
     fn 경로를_따옴표로_감싸고_자동_시작_인자를_붙인다() {

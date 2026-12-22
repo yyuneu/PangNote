@@ -2,6 +2,7 @@
  * 캘린더 위젯의 모양이다. 종류(기본형·오늘 중심형·미니형), 창의 투명도, 사용자가 정한 색을 설정 표의 값 하나에 JSON으로 보관한다.
  * 색을 정하지 않으면 앱의 테마를 그대로 따른다.
  */
+import { t } from "../i18n";
 import { normalizeHex } from "../theme/color";
 import { appTokens, type ThemeColors } from "../theme/theme";
 
@@ -17,9 +18,9 @@ export type WidgetType = "basic" | "today" | "mini";
 
 /** 종류의 이름과, 그 종류로 바꿀 때 맞추는 창의 크기다. 크기는 논리 픽셀이다. */
 export const WIDGET_TYPES: { value: WidgetType; label: string; hint: string; width: number; height: number }[] = [
-  { value: "basic", label: "기본형", hint: "달력과 오늘 Todo를 함께 봐요", width: 540, height: 300 },
-  { value: "today", label: "오늘 중심형", hint: "오늘 Todo에 집중해요", width: 300, height: 300 },
-  { value: "mini", label: "미니형", hint: "작은 공간에 월간 달력만 둬요", width: 270, height: 290 },
+  { value: "basic", label: t("기본형"), hint: t("달력과 고른 날의 일정을 함께 봐요"), width: 540, height: 300 },
+  { value: "today", label: t("오늘 중심형"), hint: t("오늘 Todo에 집중해요"), width: 300, height: 300 },
+  { value: "mini", label: t("미니형"), hint: t("작은 공간에 월간 달력만 둬요"), width: 270, height: 290 },
 ];
 
 export interface WidgetAppearance {

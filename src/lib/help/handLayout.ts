@@ -41,6 +41,8 @@ export interface HandLayout {
   marks: HandMark[];
   /** 만나지 않게 놓을 자리가 없는 글씨가 있는지 여부다. */
   overflow: boolean;
+  /** 비워 둘 자리를 지나는 화살표가 있는지 여부다. */
+  crossed: boolean;
 }
 
 interface Point {
@@ -69,6 +71,8 @@ const BEND = 0.2;
 const SAMPLES = 9;
 /** 그은 화살표의 둘레에 글씨를 두지 않는 간격이다. */
 const ARROW_CLEARANCE = 6;
+/** 화살촉과 화살촉 사이의 최소 거리다. 가까이 모이면 어느 글씨가 어느 요소를 가리키는지 알 수 없다. */
+const HEAD_SPACING = 18;
 /** 비워 둘 자리를 화살표가 지날 때 더하는 벌점이다. 다른 자리가 없을 때만 고른다. */
 const CROSS_PENALTY = 1000;
 
@@ -94,6 +98,25 @@ function nearest(box: Box, point: Point): Point {
     x: Math.min(Math.max(point.x, box.left), box.left + box.width),
     y: Math.min(Math.max(point.y, box.top), box.top + box.height),
   };
+}
+
+/** 두 선분이 만나는지다. */
+function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const turn = (p: Point, q: Point, r: Point): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+}
+
+/** 두 화살표가 엇갈리거나 화살촉이 한곳에 모이는지다. */
+function tangled(one: Point[], other: Point[]): boolean {
+  const head = one[one.length - 1];
+  const otherHead = other[other.length - 1];
+  if (Math.hypot(head.x - otherHead.x, head.y - otherHead.y) < HEAD_SPACING) return true;
+  for (let i = 1; i < one.length; i++) {
+    for (let j = 1; j < other.length; j++) {
+      if (segmentsCross(one[i - 1], one[i], other[j - 1], other[j])) return true;
+    }
+  }
+  return false;
 }
 
 interface Arrow {
@@ -188,11 +211,29 @@ export function layoutHandMarks(
   options: { reserved?: Box[] } = {},
 ): HandLayout {
   const forward = placeInOrder(targets, viewport, options);
-  if (!forward.overflow || targets.length < 2) return forward;
-  // 먼저 놓은 글씨가 뒤의 자리를 막았을 수 있다. 거꾸로 놓아 보고, 그래도 넘치면 처음 것을 쓴다.
-  const backward = placeInOrder([...targets].reverse(), viewport, options);
-  if (backward.overflow) return forward;
-  return { marks: backward.marks.reverse(), overflow: false };
+  let best = forward;
+  if (best.overflow || best.crossed) {
+    // 먼저 놓은 글씨가 뒤의 자리를 막았을 수 있다. 순서를 바꾸어 놓아 보고, 나은 것이 없으면 처음 것을 쓴다.
+    for (const order of otherOrders(targets)) {
+      const layout = placeInOrder(order, viewport, options);
+      if (layout.overflow || (layout.crossed && !best.overflow)) continue;
+      best = layout;
+      if (!layout.crossed) break;
+    }
+  }
+  const marks = targets.flatMap((target) => best.marks.find((mark) => mark.id === target.id) ?? []);
+  return { marks, overflow: best.overflow, crossed: best.crossed };
+}
+
+/** 처음 순서로 잘 놓지 못했을 때 놓아 볼 순서다. 거꾸로, 하나씩 건너뛰며, 차례를 하나씩 밀어 가며 놓는다. */
+function otherOrders(targets: HandTarget[]): HandTarget[][] {
+  const skipping = [0, 1].flatMap((first) => targets.filter((_, index) => index % 2 === first));
+  const orders = [[...targets].reverse(), skipping, [...skipping].reverse()];
+  for (let shift = 1; shift < targets.length; shift++) {
+    const shifted = [...targets.slice(shift), ...targets.slice(0, shift)];
+    orders.push(shifted, [...shifted].reverse());
+  }
+  return orders;
 }
 
 function placeInOrder(
@@ -204,8 +245,10 @@ function placeInOrder(
   const frame: Box = { left: MARGIN, top: MARGIN, width: viewport.width - MARGIN * 2, height: viewport.height - MARGIN * 2 };
   const labels: Box[] = [];
   const strokes: Box[] = [];
+  const arrows: Point[][] = [];
   const marks: HandMark[] = [];
   let overflow = false;
+  let crossed = false;
 
   targets.forEach((target, index) => {
     const hole = holes[index];
@@ -243,7 +286,8 @@ function placeInOrder(
               labels.some((box) => holds(grow(box, 3), point)) ||
               // 이미 그은 화살표와 엇갈리면 어지럽다.
               strokes.some((box) => holds(box, point)),
-          )
+          ) ||
+          arrows.some((points) => tangled(arrow.points, points))
         ) {
           continue;
         }
@@ -256,8 +300,10 @@ function placeInOrder(
 
     const chosen = best ?? fallback;
     if (!best) overflow = true;
+    else if (best.score >= CROSS_PENALTY) crossed = true;
     if (!chosen) return;
     labels.push(chosen.label);
+    arrows.push(chosen.arrow.points);
     for (const point of chosen.arrow.points) {
       strokes.push({
         left: point.x - ARROW_CLEARANCE,
@@ -275,5 +321,5 @@ function placeInOrder(
     });
   });
 
-  return { marks, overflow };
+  return { marks, overflow, crossed };
 }

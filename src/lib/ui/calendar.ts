@@ -1,4 +1,5 @@
 import { type DateString, monthDayLabel, WEEKDAY_LABELS } from "../editor/dday";
+import { fullDateText, monthText, shortDayText, yearMonthText } from "../i18n/dates";
 import type { NoteColor } from "../ipc/notes";
 
 /** 달력 한 칸이다. */
@@ -127,23 +128,24 @@ export function dayLabel(date: DateString): string {
 
 /** 연도까지 쓴다. 예: 2026년 12월 18일 (금) */
 export function fullDayLabel(date: DateString): string {
-  return `${Number(date.split("-")[0])}년 ${dayLabel(date)}`;
+  const [year, month, day] = date.split("-").map(Number);
+  return fullDateText(year, month, day, weekdayOf(date));
 }
 
 /** 달력 머리글의 문구다. 예: 2026년 11월 */
 export function monthLabel({ year, month }: YearMonth): string {
-  return `${year}년 ${month}월`;
+  return yearMonthText(year, month);
 }
 
 /** 달만 쓴다. 작은 달력의 머리글이다. 예: 12월 */
 export function shortMonthLabel(date: DateString): string {
-  return `${Number(date.split("-")[1])}월`;
+  return monthText(Number(date.split("-")[1]));
 }
 
 /** 날짜를 짧게 쓴다. 예: 12.18 금 */
 export function shortDayLabel(date: DateString): string {
   const [, month, day] = date.split("-").map(Number);
-  return `${month}.${day} ${WEEKDAY_LABELS[weekdayOf(date)]}`;
+  return shortDayText(month, day, weekdayOf(date));
 }
 
 /**

@@ -6,6 +6,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onDestroy } from "svelte";
 
+  import { t } from "../i18n";
   import { isCustomColor, NOTE_COLOR_NAMES, NOTE_PRESET_COLORS, type NoteColor } from "../ipc/notes";
   import { contrast, typedHex } from "../theme/color";
   import { applyTheme, currentTheme, onThemeChange, saveSavedSlot, saveTheme } from "../theme/store";
@@ -224,7 +225,7 @@
   }
 
   const presets: Preset[] = $derived([
-    ...(kind === "app" ? [preset("기본", APP_DEFAULT, true)] : []),
+    ...(kind === "app" ? [preset(t("기본"), APP_DEFAULT, true)] : []),
     ...NOTE_PRESET_COLORS.map((c) => preset(NOTE_COLOR_NAMES[c], defaultColors(c))),
   ]);
 
@@ -316,7 +317,7 @@
 
 <div class="editor" class:compact>
   {#if !compact}
-    <div class="presets" role="group" aria-label="기본 색상">
+    <div class="presets" role="group" aria-label={t("기본 색")}>
       {#each presets as item (item.label)}
         <button
           type="button"
@@ -338,7 +339,7 @@
   {/if}
   {#if kind === "app" && !compact}
     <!-- 내 색이다. 빈칸을 누르면 지금 입력한 바탕색·강조색·글자색을 담고, 담은 색을 누르면 입력 칸에 다시 올린다. -->
-    <div class="presets" role="group" aria-label="내 색">
+    <div class="presets" role="group" aria-label={t("내 색")}>
       {#each slots as item, index (index)}
         {#if item}
           <span class="saved" in:popIn={{ y: 0, scale: 0.5, duration: 320 }}>
@@ -346,8 +347,8 @@
               type="button"
               class="preset"
               data-keep-open
-              title={`내 색 ${index + 1}`}
-              aria-label={`내 색 ${index + 1} ${item.background}`}
+              title={t("내 색 {0}", index + 1)}
+              aria-label={t("내 색 {0} {1}", index + 1, item.background)}
               aria-pressed={savedPressed(item)}
               style:--swatch={item.background}
               style:--tick={noteTokens({ background: item.background })["--pn-text"]}
@@ -366,8 +367,8 @@
               type="button"
               class="saved-remove"
               data-keep-open
-              aria-label={`내 색 ${index + 1} 지우기`}
-              title="내 색 지우기 (Delete)"
+              aria-label={t("내 색 {0} 지우기", index + 1)}
+              title={t("내 색 지우기 (Delete)")}
               disabled={keeping}
               onclick={() => drop(index)}
             >
@@ -379,14 +380,14 @@
             type="button"
             class="preset empty"
             data-keep-open
-            aria-label="지금 색을 내 색에 담기"
+            aria-label={t("지금 색을 내 색에 담기")}
             title={canKeep
-              ? "지금 색을 내 색에 담아요"
+              ? t("지금 색을 내 색에 담아요")
               : useDefault
-                ? "기본 색은 담지 않아도 늘 있어요"
+                ? t("기본 색은 담지 않아도 늘 있어요")
                 : colors === null
-                  ? "색을 올바르게 적으면 담을 수 있어요"
-                  : "이미 담은 색이에요"}
+                  ? t("색을 올바르게 적으면 담을 수 있어요")
+                  : t("이미 담은 색이에요")}
             disabled={!canKeep || keeping}
             onclick={() => keep(index)}
             in:popIn={{ y: 0, scale: 0.5, duration: 320 }}
@@ -399,13 +400,13 @@
   {/if}
 
   <div class="row">
-    <span class="row-label">바탕색</span>
+    <span class="row-label">{t("바탕색")}</span>
     <span class="field" class:invalid={background === null}>
       <button
         type="button"
         class="chip"
         data-keep-open
-        aria-label="바탕색 고르기"
+        aria-label={t("바탕색 고르기")}
         aria-expanded={picking === "background"}
         style:--chip={background ?? "#ffffff"}
         onclick={() => (picking = picking === "background" ? null : "background")}
@@ -415,7 +416,7 @@
         type="text"
         maxlength="7"
         spellcheck="false"
-        aria-label="바탕색 HEX"
+        aria-label={t("바탕색 HEX")}
         value={backgroundText}
         oninput={(event) => {
           touch();
@@ -429,21 +430,21 @@
         class="auto-toggle"
         data-keep-open
         aria-pressed={background === baseBackground}
-        title="바탕색만 기본값으로 되돌려요"
+        title={t("바탕색만 기본값으로 되돌려요")}
         onclick={() => {
           if (background === baseBackground) return;
           touch();
           backgroundText = baseBackground;
         }}
       >
-        기본
+        {t("기본")}
       </button>
     {/if}
   </div>
   {#if picking === "background"}
     <div class="picker" transition:expand={{ duration: 260 }}>
       <ColorPicker
-        label="바탕색"
+        label={t("바탕색")}
         value={background ?? "#ffffff"}
         onchange={(hex) => {
           touch();
@@ -454,13 +455,13 @@
   {/if}
 
   <div class="row">
-    <span class="row-label">강조색</span>
+    <span class="row-label">{t("강조색")}</span>
     <span class="field" class:invalid={!autoAccent && accent === null} class:auto={autoAccent}>
       <button
         type="button"
         class="chip"
         data-keep-open
-        aria-label="강조색 고르기"
+        aria-label={t("강조색 고르기")}
         aria-expanded={picking === "accent"}
         style:--chip={accent ?? effectiveAccent}
         onclick={() => (picking = picking === "accent" ? null : "accent")}
@@ -470,7 +471,7 @@
         type="text"
         maxlength="7"
         spellcheck="false"
-        aria-label="강조색 HEX"
+        aria-label={t("강조색 HEX")}
         placeholder={effectiveAccent}
         value={autoAccent ? "" : accentText}
         oninput={(event) => {
@@ -485,7 +486,7 @@
       class="auto-toggle"
       data-keep-open
       aria-pressed={autoAccent}
-      title="바탕색에서 자동으로 만들어요"
+      title={t("바탕색에서 자동으로 만들어요")}
       onclick={() => {
         const next = !autoAccent;
         if (!next) accentText = effectiveAccent;
@@ -493,13 +494,13 @@
         autoAccent = next;
       }}
     >
-      자동
+      {t("자동")}
     </button>
   </div>
   {#if picking === "accent"}
     <div class="picker" transition:expand={{ duration: 260 }}>
       <ColorPicker
-        label="강조색"
+        label={t("강조색")}
         value={accent ?? effectiveAccent}
         onchange={(hex) => {
           touch();
@@ -511,13 +512,13 @@
   {/if}
 
   <div class="row">
-    <span class="row-label">글자색</span>
+    <span class="row-label">{t("글자색")}</span>
     <span class="field" class:invalid={!autoTextColor && text === null} class:auto={autoTextColor}>
       <button
         type="button"
         class="chip"
         data-keep-open
-        aria-label="글자색 고르기"
+        aria-label={t("글자색 고르기")}
         aria-expanded={picking === "text"}
         style:--chip={text ?? effectiveText}
         onclick={() => (picking = picking === "text" ? null : "text")}
@@ -527,7 +528,7 @@
         type="text"
         maxlength="7"
         spellcheck="false"
-        aria-label="글자색 HEX"
+        aria-label={t("글자색 HEX")}
         placeholder={effectiveText}
         value={autoTextColor ? "" : textText}
         oninput={(event) => {
@@ -542,7 +543,7 @@
       class="auto-toggle"
       data-keep-open
       aria-pressed={autoTextColor}
-      title="바탕색에 맞춰 잘 보이는 색으로 정해요"
+      title={t("바탕색에 맞춰 잘 보이는 색으로 정해요")}
       onclick={() => {
         const next = !autoTextColor;
         if (!next) textText = effectiveText;
@@ -550,13 +551,13 @@
         autoTextColor = next;
       }}
     >
-      자동
+      {t("자동")}
     </button>
   </div>
   {#if picking === "text"}
     <div class="picker" transition:expand={{ duration: 260 }}>
       <ColorPicker
-        label="글자색"
+        label={t("글자색")}
         value={text ?? effectiveText}
         onchange={(hex) => {
           touch();
@@ -569,7 +570,7 @@
   {#if hardToRead}
     <!-- 글자가 안 보이면 다른 버튼도 읽을 수 없으므로, 늘 읽히는 이 안내 안에 되돌리는 버튼을 둔다. -->
     <p class="message warn" transition:expand={{ duration: 220 }}>
-      <span class="warn-text">글자색이 바탕색과 비슷해서 읽기 어려울 수 있어요.</span>
+      <span class="warn-text">{t("글자색이 바탕색과 비슷해서 읽기 어려울 수 있어요.")}</span>
       <button
         type="button"
         class="warn-action"
@@ -579,7 +580,7 @@
           autoTextColor = true;
         }}
       >
-        자동으로
+        {t("자동으로")}
       </button>
     </p>
   {/if}
@@ -587,29 +588,29 @@
   <!-- 지금 상태를 한 줄로 알린다. 저장했는지, 아직인지가 늘 보인다. -->
   <div class="status" aria-live="polite">
     {#if !valid && !useDefault}
-      <p class="message bad" role="alert" in:popIn={{ y: -3, duration: 220 }}>#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce</p>
+      <p class="message bad" role="alert" in:popIn={{ y: -3, duration: 220 }}>{t("#RRGGBB 형식으로 적어 주세요. 예: #f5d5ce")}</p>
     {:else if error}
       <p class="message bad" role="alert" in:popIn={{ y: -3, duration: 220 }}>{error}</p>
     {:else if dirty}
       <p class="message pending" in:popIn={{ y: -3, duration: 220 }}>
         <span class="dot" aria-hidden="true"></span>
-        미리 보는 중이에요. 저장을 눌러야 유지돼요.
+        {t("미리 보는 중이에요. 저장을 눌러야 유지돼요.")}
       </p>
     {:else if notice}
       <p class="message good" in:popIn={{ y: -3, duration: 220 }}>
         <Check size={13} strokeWidth={3} />
         {notice === "saved"
-          ? "저장했어요. 다시 실행해도 유지돼요."
+          ? t("저장했어요. 다시 실행해도 유지돼요.")
           : notice === "kept"
-            ? "내 색에 담았어요. 언제든 다시 고를 수 있어요."
+            ? t("내 색에 담았어요. 언제든 다시 고를 수 있어요.")
             : notice === "dropped"
-              ? "내 색을 지웠어요."
+              ? t("내 색을 지웠어요.")
               : custom
-                ? "색을 지웠어요."
-                : "기본 색상으로 되돌렸어요."}
+                ? t("색을 지웠어요.")
+                : t("기본 색상으로 되돌렸어요.")}
       </p>
     {:else if kind === "note"}
-      <p class="message">이 색을 쓰는 모든 메모가 바뀌어요.</p>
+      <p class="message">{t("이 색을 쓰는 모든 메모가 바뀌어요.")}</p>
     {/if}
   </div>
 
@@ -617,10 +618,10 @@
     <button type="button" class="pn-button small" data-keep-open disabled={saving || isDefault} onclick={restore}>
       {#if custom}
         <Trash2 size={14} />
-        내 색 지우기
+        {t("내 색 지우기")}
       {:else}
         <RotateCcw size={14} />
-        기본 색상 복원
+        {t("기본 색상 복원")}
       {/if}
     </button>
     <button
@@ -635,11 +636,11 @@
         <span class="save-label" in:popIn={{ y: 0, scale: 0.7, duration: 300 }}>
           {#if saveState === "clean"}
             <Check size={14} strokeWidth={3} />
-            저장됨
+            {t("저장됨")}
           {:else if saveState === "saving"}
-            저장 중
+            {t("저장 중")}
           {:else}
-            저장
+            {t("저장")}
           {/if}
         </span>
       {/key}
@@ -776,7 +777,7 @@
   .saved-remove:hover {
     border-color: var(--pn-danger);
     background: var(--pn-danger);
-    color: var(--pn-on-accent);
+    color: var(--pn-on-danger);
   }
 
   .row {
@@ -790,6 +791,10 @@
     width: 44px;
     color: var(--pn-text-subtle);
     font-size: 12.5px;
+  }
+
+  :global(html:lang(en)) .row-label {
+    width: 72px;
   }
 
   .field {
@@ -868,8 +873,10 @@
     text-transform: lowercase;
   }
 
+  /* 누르면 글자가 굵어진다. 폭을 잡아 두어 앞의 입력칸 끝이 줄마다 어긋나지 않게 한다. */
   .auto-toggle {
     flex: none;
+    min-width: 42px;
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);
@@ -884,6 +891,10 @@
       color 200ms var(--pn-ease-soft),
       border-color 200ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
+  }
+
+  :global(html:lang(en)) .auto-toggle {
+    min-width: 58px;
   }
 
   .auto-toggle:hover {
@@ -1012,5 +1023,22 @@
 
   .compact .row-label {
     width: 40px;
+  }
+
+  :global(html:lang(en)) .compact .row-label {
+    width: 70px;
+  }
+
+  /* 이름과 "Default"가 길어 색 코드가 잘리지 않게 줄인다. */
+  :global(html:lang(en)) .compact .row {
+    gap: 5px;
+  }
+
+  :global(html:lang(en)) .compact .auto-toggle {
+    padding: 0 5px;
+  }
+
+  :global(html:lang(en)) .compact .hex {
+    font-size: 12px;
   }
 </style>
