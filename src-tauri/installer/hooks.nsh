@@ -69,6 +69,7 @@
 !macroend
 
 ; 설치 언어의 이름으로 바로가기를 만들고 다른 언어의 이름으로 만든 것은 지운다.
+; 이름만 바꾸는 것이므로 작업표시줄에 고정한 것은 풀지 않는다. 고정한 것까지 푸는 매크로는 앱을 지울 때만 쓴다.
 ; 앱 안에서 업데이트하는 중(/UPDATE)이면 있는 바로가기만 고친다. 사용자가 지운 바로가기를 되살리지 않는다.
 !macro PANGNOTE_CREATE_WIDGET_LINK dir korean english kind args
   ${If} $UpdateMode = 1
@@ -79,10 +80,10 @@
       !insertmacro PANGNOTE_WRITE_WIDGET_LINK "${dir}" "${english}" "${kind}" "${args}"
     ${EndIf}
   ${ElseIf} $LANGUAGE = 1042
-    !insertmacro PANGNOTE_DELETE_WIDGET_LINK "${dir}" "${english}"
+    Delete "${dir}\${english}.lnk"
     !insertmacro PANGNOTE_WRITE_WIDGET_LINK "${dir}" "${korean}" "${kind}" "${args}"
   ${Else}
-    !insertmacro PANGNOTE_DELETE_WIDGET_LINK "${dir}" "${korean}"
+    Delete "${dir}\${korean}.lnk"
     !insertmacro PANGNOTE_WRITE_WIDGET_LINK "${dir}" "${english}" "${kind}" "${args}"
   ${EndIf}
 !macroend
