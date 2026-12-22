@@ -4,10 +4,11 @@
  * 글꼴은 메모마다 하나이고 본문에만 쓴다. 저장하는 것은 글꼴의 이름뿐이다. 글꼴 파일을 앱에 싣거나 내려받지 않는다.
  * 목록은 창마다 한 번만 읽어 기억하고, 새로 고칠 때만 다시 읽는다.
  */
+import { language } from "./i18n";
 import { listFonts, type FontFamily } from "./ipc/notes";
 
-/** 글꼴 미리보기에 쓰는 글이다. 한글, 영문, 숫자를 함께 보인다. */
-export const FONT_SAMPLE = "가나다라마바사 Pangnote 123";
+/** 글꼴 미리보기에 쓰는 글이다. 한국어 화면에서는 한글, 영문, 숫자를 함께 보인다. */
+export const FONT_SAMPLE = language === "en" ? "The quick brown fox 123" : "가나다라마바사 Pangnote 123";
 
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
 const collator = new Intl.Collator("ko", { sensitivity: "base", numeric: true });
