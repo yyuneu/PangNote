@@ -94,5 +94,5 @@ export function colorNotice(colors: ThemeColors | null): string | null {
   const used = appTokens(colors)["--pn-accent"];
   if (used === picked) return null;
   const ratio = contrast(picked, normalizeHex(colors.background) ?? "#ffffff");
-  return t("강조색이 바탕색과 비슷해요(명암비 {0}:1). 버튼이 보이도록 {1}로 맞춰 보여요.", ratio.toFixed(1), used.toUpperCase());
+  return t("강조색이 바탕색과 비슷해요(명암비 {0}:1). 버튼이 보이도록 {1} 색으로 맞춰 보여요.", ratio.toFixed(1), used.toUpperCase());
 }

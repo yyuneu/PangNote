@@ -8,7 +8,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Undo2 from "@lucide/svelte/icons/undo-2";
 
-  import { language, t } from "../i18n";
+  import { t } from "../i18n";
   import { formatDateTime } from "../time";
   import { MAX_NAME_CHARS, type HistoryEntry } from "../ipc/seneca";
   import { fold } from "./catalog";
@@ -56,21 +56,6 @@
       (entry) => (filter === "all" || entry.favorite) && (needle === "" || fold(entry.title).includes(needle)),
     );
   });
-
-  const dateFormat = new Intl.DateTimeFormat("ko-KR", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-
-  function when(entry: HistoryEntry): string {
-    const date = new Date(entry.createdAt);
-    if (Number.isNaN(date.getTime())) return "";
-    return language === "en" ? formatDateTime(date) : dateFormat.format(date);
-  }
 
   function startRename(entry: HistoryEntry): void {
     draft = entry.title;
@@ -150,7 +135,7 @@
             {:else}
               <button type="button" class="sn-row-main" title={t("이 기록의 입력을 계산기로 불러와요")} onclick={() => onload(entry)}>
                 <span class="sn-row-title">{entry.title}</span>
-                <span class="sn-row-sub">{formatMm(entry.spineMm)} mm · {when(entry)}</span>
+                <span class="sn-row-sub">{formatMm(entry.spineMm)} mm · {formatDateTime(new Date(entry.createdAt))}</span>
               </button>
             {/if}
             <button
@@ -176,9 +161,9 @@
           {#if openId === entry.id}
             <div class="actions" transition:expand={{ duration: 220 }}>
               <button type="button" class="sn-link" onclick={() => onload(entry)}><Undo2 size={14} /> {t("불러오기")}</button>
-              <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> {t("이름")}</button>
+              <button type="button" class="sn-link" onclick={() => startRename(entry)}><Pencil size={14} /> {t("이름 바꾸기")}</button>
               <button type="button" class="sn-link" onclick={() => oncopy(entry)}><Copy size={14} /> {t("복사")}</button>
-              <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> {t("메모에")}</button>
+              <button type="button" class="sn-link" onclick={() => onmemo(entry)}><NotebookPen size={14} /> {t("메모에 추가")}</button>
               <button type="button" class="sn-link danger" onclick={() => ondelete(entry)}><Trash2 size={14} /> {t("지우기")}</button>
             </div>
           {/if}

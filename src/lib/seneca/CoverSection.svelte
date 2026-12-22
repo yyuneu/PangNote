@@ -132,7 +132,7 @@
           <span class="sn-label">{t("날개")}</span>
           <span class="flap-toggle">
             <Toggle checked={cover.flaps} label={t("날개 사용")} onchange={(next) => onchange({ ...cover, flaps: next })} />
-            <span class="sn-hint">{cover.flaps ? t("사용") : t("없음")}</span>
+            <span class="sn-hint">{cover.flaps ? t("사용") : t("없음|날개")}</span>
           </span>
         </div>
       </div>
@@ -179,10 +179,10 @@
 
       <div class="result">
         <!-- 펼친 표지의 그림이다. 폭은 실제 비율이 아니라 자리의 순서만 보여 준다. -->
-        <div class="diagram" class:flapped={cover.flaps} role="img" aria-label={t("뒷표지, 책등, 앞표지의 순서로 놓인 펼침면")}>
+        <div class="diagram" class:flapped={cover.flaps} role="img" aria-label={t("뒤표지, 책등, 앞표지의 순서로 놓인 펼침면")}>
           {#if cover.flaps}<span class="part flap">{t("날개")}</span>{/if}
           <span class="part">
-            {t("뒷표지")}
+            {t("뒤표지")}
             <small>{formatInput(input.trimWidth ?? 0)} mm</small>
           </span>
           <span class="part spine">

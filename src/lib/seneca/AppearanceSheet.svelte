@@ -67,12 +67,13 @@
   <label class="row">
     <span class="sn-label name">{t("창 투명도")}</span>
     <input
-      class="range"
+      class="pn-range range"
       type="range"
       min="0"
       max={MAX_OPACITY - MIN_OPACITY}
       step={OPACITY_STEP}
       value={transparency}
+      style:--fill="{(transparency / (MAX_OPACITY - MIN_OPACITY)) * 100}%"
       aria-valuetext={`${transparency}%`}
       oninput={(event) => onchange({ ...appearance, opacity: MAX_OPACITY - event.currentTarget.valueAsNumber })}
     />
@@ -119,10 +120,6 @@
   .range {
     flex: 1;
     min-width: 0;
-    height: 20px;
-    margin: 0;
-    accent-color: var(--pn-accent);
-    cursor: pointer;
   }
 
   .range-value {
