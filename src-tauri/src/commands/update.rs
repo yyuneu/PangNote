@@ -4,7 +4,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, State, WebviewWindow};
 
 use crate::storage::StorageError;
-use crate::update::{self, Notice, ReleaseNotes, Settled, Update, Updates};
+use crate::update::{self, ReleaseNotes, Settled, Update, Updates};
 
 /// 이미 찾은 새 버전이다. 인터넷에 묻지 않는다.
 #[tauri::command]
@@ -25,10 +25,10 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, StorageError
         })
 }
 
-/// 이 창이 새 버전을 알릴 차례인지 묻는다. 차례가 아니면 `null`이다.
+/// 지금 창에 보일 새 버전이다. 사용자가 닫았거나 업데이트하는 중이면 `null`이다.
 #[tauri::command]
-pub async fn claim_update_notice(app: AppHandle, window: WebviewWindow) -> Option<Notice> {
-    update::claim(&app, window.label())
+pub async fn update_notice(app: AppHandle) -> Option<Update> {
+    update::notice(&app)
 }
 
 /// 방금 업데이트했고 이 창이 아직 알리지 않았으면 지금 버전이다.
@@ -71,16 +71,10 @@ pub async fn open_release_page(
         .map_err(StorageError::Other)
 }
 
-/// 이 창의 알림이 끝났다. 다 보이기 전에 가려졌으면 `seen`이 거짓이다.
+/// 사용자가 알림을 닫았다. 모든 창에서 사라지고, 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다.
 #[tauri::command]
-pub fn finish_update_notice(window: WebviewWindow, updates: State<'_, Updates>, seen: bool) {
-    updates.finish(window.label(), seen);
-}
-
-/// 사용자가 알림을 닫았다. 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다.
-#[tauri::command]
-pub fn dismiss_update(updates: State<'_, Updates>) {
-    updates.dismiss();
+pub fn dismiss_update(app: AppHandle) {
+    update::dismiss(&app);
 }
 
 /// 받거나 설치하는 중이면 진행률이다.
