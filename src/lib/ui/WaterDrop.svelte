@@ -399,6 +399,7 @@
   class="slot"
   class:window={place === "window"}
   class:strong
+  class:yields
   style:scale={scale === 1 ? null : scale}
   style:left={frameBox ? `${frameBox.left}px` : null}
   style:width={frameBox ? `${frameBox.width}px` : null}
@@ -485,6 +486,11 @@
     position: fixed;
     bottom: calc(var(--frame-bottom, 0px) + var(--drop-bottom, 20px));
     z-index: 70;
+  }
+
+  /* 닫을 때까지 떠 있는 알림은 메뉴와 날짜 선택기의 단추를 가리지 않게 그 뒤에 둔다. 메모 창의 도구 모음(5)보다 낮아야 한다. */
+  .slot.window.yields {
+    z-index: 4;
   }
 
   .drop {
