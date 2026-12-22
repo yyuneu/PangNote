@@ -8,6 +8,7 @@ mod fonts;
 mod i18n;
 pub mod image;
 mod links;
+mod old_app;
 mod package;
 mod shortcut;
 pub mod storage;
@@ -279,8 +280,8 @@ pub fn run() {
                 if let Some(enabled) = planned {
                     let _ = autostart::apply(enabled);
                 }
-                if moving && autostart::is_registered() {
-                    show_message(i18n::t(OLD_APP_LEFT), Tone::Info);
+                if moving && let Some(uninstaller) = old_app::uninstaller() {
+                    offer_removal(&uninstaller);
                 }
             });
             // 알림 영역의 아이콘이다. 만들지 못해도 앱은 계속 실행한다.
@@ -382,9 +383,13 @@ const INSTALL_FAILED: &str = "새 버전의 설치를 시작하지 못했어요.
      pangnote를 다시 실행해 한 번 더 업데이트해 주세요.";
 const CLOSE_OTHER_APP: &str = "설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n\
      알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.";
-const OLD_APP_LEFT: &str = "메모와 설정을 모두 옮겼어요.\n\n\
-     설치 파일로 설치한 pangnote가 남아 있어요. 이전 버전은 PC를 켤 때 오류 창을 띄울 수 있으니, \
-     Windows 설정의 앱 목록에서 제거하거나 최신 버전으로 업데이트해 주세요. 제거해도 옮긴 메모는 그대로 있어요.";
+const REMOVE_OLD_APP: &str = "메모와 설정을 모두 옮겼어요.\n\n\
+     설치 파일로 설치한 이전 pangnote를 지금 제거할까요? 제거해도 메모는 그대로 있어요.\n\n\
+     작업 표시줄에 고정한 이전 아이콘은 사라지니 새로 고정해 주세요.";
+const REMOVE_OLD_APP_FAILED: &str = "이전 pangnote를 제거하지 못했어요. 메모는 그대로 있어요.\n\n\
+     Windows 설정의 앱 목록에서 제거해 주세요.";
+const KEEP_AUTOSTART: &str = "PC를 켤 때 pangnote를 자동으로 실행할까요?\n\n\
+     이전 pangnote에서 켜 두었던 설정이에요. 나중에 설정에서 바꿀 수 있어요.";
 
 /// 스토어판을 처음 실행해 설치 파일판의 데이터를 옮겨야 하는지다.
 fn first_store_run(identifier: &str) -> bool {
@@ -446,6 +451,53 @@ fn show_message(text: &str, tone: Tone) {
 
 #[cfg(not(windows))]
 fn show_message(_text: &str, _tone: Tone) {}
+
+/// Windows의 알림 창으로 묻는다. "예"를 누르면 참이다. 단추의 말은 Windows의 언어를 따른다.
+#[cfg(windows)]
+fn ask(text: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+    };
+    use windows::core::HSTRING;
+
+    let text = HSTRING::from(text);
+    // SAFETY: 두 문자열은 대화 상자가 닫힐 때까지 살아 있다.
+    let answer = unsafe {
+        MessageBoxW(
+            None,
+            &text,
+            &HSTRING::from("pangnote"),
+            MB_YESNO | MB_SETFOREGROUND | MB_ICONQUESTION,
+        )
+    };
+    answer == IDYES
+}
+
+#[cfg(not(windows))]
+fn ask(_text: &str) -> bool {
+    false
+}
+
+/// 메모를 옮긴 뒤 남은 설치 파일판을 제거할지 묻고, 그러겠다고 하면 제거한다.
+///
+/// 설치 파일판을 제거하면 자동 시작 등록도 사라진다. 스토어판은 동의 없이 자동 시작을 켤 수 없으므로(정책 10.2.8)
+/// 등록되어 있었으면 이어서 켤지 묻는다. 묻지 않으면 PC를 켤 때 띄워 둔 메모가 말없이 나타나지 않는다.
+fn offer_removal(uninstaller: &std::path::Path) {
+    if !ask(i18n::t(REMOVE_OLD_APP)) {
+        return;
+    }
+    let autostarted = autostart::is_registered();
+    if !old_app::remove(uninstaller) {
+        show_message(i18n::t(REMOVE_OLD_APP_FAILED), Tone::Error);
+        return;
+    }
+    if autostarted
+        && ask(i18n::t(KEEP_AUTOSTART))
+        && let Err(error) = autostart::apply(true)
+    {
+        show_message(i18n::t(&error), Tone::Error);
+    }
+}
 
 /// 하루에 한 번 자동 백업을 만들고, 보관 기간이 지난 지운 메모를 완전히 지운다.
 ///
