@@ -798,8 +798,8 @@
     <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
 
-  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
-  <div class="body" inert={sheet !== null}>
+  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. 사용법 안내는 이 영역을 넘겨 가며 보여 준다. -->
+  <div class="body" data-help-scroll inert={sheet !== null}>
     <section class="result" aria-live="polite" use:enter={{ index: 0 }}>
       <div class="result-head">
         <span class="result-label">{t("예상 책등 두께")}</span>
@@ -1178,7 +1178,10 @@
     align-items: center;
     gap: 10px;
     height: 54px;
+    /* 사용법 안내의 단추 줄이 놓일 자리다. 아래의 자리는 본문이 비운다. */
+    margin-top: var(--pn-help-band);
     padding: 0 10px 0 16px;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   h1 {
@@ -1227,10 +1230,12 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
+    margin-bottom: var(--pn-help-band);
     padding: 2px 16px 16px;
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   /* 결과다. 시안처럼 가장 큰 글자로 보이고 옅은 강조색의 면에 놓인다. */
