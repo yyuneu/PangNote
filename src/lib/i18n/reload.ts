@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { finishUpdateNotice, type Settled } from "../ipc/update";
+import type { Settled } from "../ipc/update";
 import { language, type Language } from ".";
 
 /** 저장을 마치지 못한 창이 다시 확인하는 간격이다. */
@@ -18,8 +18,6 @@ export function withLanguage(href: string, next: Language): string {
 /** 앱의 언어로 창을 다시 불러온다. 언어를 읽지 못하면 지금 언어 그대로 불러온다. */
 export async function reloadWindow(): Promise<void> {
   const next = await invoke<Language>("language").catch(() => language);
-  // 이 창이 새 버전을 알리고 있었으면 차례를 돌려놓는다. 그대로 두면 다시 불러온 뒤 어느 창도 알리지 않는다.
-  await finishUpdateNotice(false).catch(() => {});
   const url = withLanguage(location.href, next);
   // 주소가 같으면 replace가 문서를 다시 불러오지 않을 수 있다.
   if (url === location.href) location.reload();

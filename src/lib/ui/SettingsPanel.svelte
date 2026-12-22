@@ -9,6 +9,7 @@
   import PanelBottom from "@lucide/svelte/icons/panel-bottom";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
+  import { emit } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
   import { t } from "../i18n";
@@ -40,7 +41,7 @@
     type TaskbarPolicy,
   } from "../ipc/notes";
   import { getImageUsage, type ImageUsage } from "../ipc/images";
-  import { UPDATE_NOTIFY_KEY } from "../ipc/update";
+  import { UPDATE_NOTICE, UPDATE_NOTIFY_KEY } from "../ipc/update";
   import { enter } from "../motion/enter";
   import { motionEnabled, onMotionChange, saveMotion } from "../motion/preference";
   import { systemPrefersReducedMotion } from "../motion/prefersReducedMotion";
@@ -181,6 +182,8 @@
     error = null;
     try {
       await setSetting(UPDATE_NOTIFY_KEY, next ? "1" : "0");
+      // 다른 창에 떠 있는 알림도 바로 맞춘다.
+      void emit(UPDATE_NOTICE).catch(() => {});
     } catch (cause) {
       updateNotify = before;
       report(cause);
