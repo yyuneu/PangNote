@@ -98,6 +98,7 @@
   <button
     type="button"
     class="toggle"
+    data-help="seneca-cover"
     aria-expanded={cover.open}
     aria-controls="{uid}-body"
     onclick={() => onchange({ ...cover, open: !cover.open })}
@@ -113,7 +114,7 @@
   {#if cover.open}
     <div class="body" id="{uid}-body" transition:expand={{ duration: 280 }}>
       <div class="fields">
-        <div class="cell format">
+        <div class="cell format" data-help="seneca-format">
           <span class="sn-label" id="{uid}-format">{t("판형")}</span>
           <SelectMenu options={FORMAT_OPTIONS} value={cover.format} labelledby="{uid}-format" onchange={chooseFormat} />
         </div>
@@ -125,12 +126,13 @@
             unit="mm"
             step={1}
             invalid={failed.has("bleedLeft")}
+            help="seneca-trim"
             oninput={(text) => onchange({ ...cover, bleed: text })}
           />
         </div>
         <div class="cell flaps">
           <span class="sn-label">{t("날개")}</span>
-          <span class="flap-toggle">
+          <span class="flap-toggle" data-help="seneca-flaps">
             <Toggle checked={cover.flaps} label={t("날개 사용")} onchange={(next) => onchange({ ...cover, flaps: next })} />
             <span class="sn-hint">{cover.flaps ? t("사용") : t("없음|날개")}</span>
           </span>
@@ -206,6 +208,7 @@
             <!-- 날개와 같은 스위치다. 켜면 도련을 더한 크기가 나온다. -->
             <label
               class="bleed"
+              data-help="seneca-bleed"
               title={cover.bleedIncluded ? t("도련을 뺀 크기로 바꿔요") : t("도련을 더한 크기로 바꿔요")}
             >
               <span class="sn-hint">{t("도련")}</span>
@@ -222,6 +225,7 @@
                 <button
                   type="button"
                   class="size"
+                  data-help="seneca-size"
                   class:copied
                   aria-label={t("최종 작업 크기 {0} 복사", sizeText)}
                   title={t("눌러서 복사")}

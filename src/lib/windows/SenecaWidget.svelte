@@ -705,6 +705,7 @@
     width={112}
     step={group.unit === "sheets" ? 1 : 2}
     invalid={marked(issue)}
+    help="seneca-count"
     oninput={(text) => setGroup(index, { ...group, count: text })}
   />
 {/snippet}
@@ -821,6 +822,7 @@
         <button
           type="button"
           class="pn-button copy"
+          data-help="seneca-copy"
           disabled={result === null}
           title={t("책등 두께의 숫자만 복사해요")}
           onclick={() => result && void copy(formatMm(result.spineMm), t("책등 두께({0})를 복사했어요.", formatMm(result.spineMm)), "spine")}
@@ -882,14 +884,16 @@
     <section class="block" use:enter={{ index: 2 }}>
       <div class="line">
         <span class="sn-label grow">{t("인쇄 방식")}</span>
-        <Segmented
-          options={MODES}
-          value={first.mode}
-          label={t("인쇄 방식")}
-          size="sm"
-          disabled={first.unit === "sheets"}
-          onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
-        />
+        <div data-help="seneca-mode">
+          <Segmented
+            options={MODES}
+            value={first.mode}
+            label={t("인쇄 방식")}
+            size="sm"
+            disabled={first.unit === "sheets"}
+            onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
+          />
+        </div>
       </div>
       <div class="line">
         {#if calc.mixed}
@@ -915,6 +919,7 @@
           width={112}
           step={0.1}
           invalid={marked(allowanceIssue)}
+          help="seneca-allowance"
           oninput={(text) => (calc = { ...calc, allowance: text })}
         />
       </div>
@@ -1004,13 +1009,14 @@
       <button
         type="button"
         class="pn-button-primary"
+        data-help="seneca-memo"
         disabled={result === null}
         onclick={() => openMemo(reportLines(calc, data.papers))}
       >
         <NotebookPen size={16} />
         {t("계산 내역을 메모에 추가")}
       </button>
-      <button type="button" class="pn-button" disabled={result === null} onclick={copyReport}>
+      <button type="button" class="pn-button" data-help="seneca-report" disabled={result === null} onclick={copyReport}>
         {#if copied === "report"}
           <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
         {:else}

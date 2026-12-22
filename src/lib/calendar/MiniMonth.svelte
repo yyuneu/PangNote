@@ -121,7 +121,7 @@
         onclick={(event) => onDayClick(event, cell.date)}
         ondblclick={() => onopen(clicks.date ?? cell.date)}
       >
-        <span class="num"><span class="pn-digits">{cell.day}</span></span>
+        <span class="num" data-help={cell.date === selected ? "cal-day" : undefined}><span class="pn-digits">{cell.day}</span></span>
         <span class="dots">
           {#each list.slice(0, DAY_MARK_LIMIT) as item (itemKey(item))}
             <span class="dot" class:done={item.done === true} data-note-color={item.color}></span>

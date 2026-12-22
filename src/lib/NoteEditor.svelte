@@ -2009,6 +2009,7 @@
       <button
         type="button"
         class="pn-icon-button"
+        data-help="image"
         aria-label={t("이미지 삽입")}
         title={t("이미지 삽입")}
         aria-haspopup="dialog"

@@ -351,6 +351,7 @@
       <button
         type="button"
         class="pn-icon-button filter"
+        data-help="filter"
         class:active={filtering}
         aria-label={filtering ? t("필터 (색상 {0}개 적용 중)", filterColors.length) : t("필터")}
         aria-haspopup="menu"
@@ -381,7 +382,7 @@
       {#if view === "scheduled"}
         <span class="sort">{DUE_ORDER_LABEL}</span>
       {:else}
-        <span class="sort">
+        <span class="sort" data-help="order">
           <span class="label-hidden" id="note-order-label">{t("목록 순서")}</span>
           <SelectMenu compact options={ORDER_OPTIONS} value={order} labelledby="note-order-label" onchange={onorder} />
         </span>
@@ -390,6 +391,7 @@
         <button
           type="button"
           class="text-button"
+          data-help="select"
           bind:this={toggle}
           class:active={selecting}
           aria-pressed={selecting}
