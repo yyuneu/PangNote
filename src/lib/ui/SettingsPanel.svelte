@@ -130,8 +130,8 @@
   }
 
   function formatSize(bytes: number): string {
-    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
   async function toggleLicenses(): Promise<void> {
@@ -327,6 +327,8 @@
   }
 
   function onKeydown(event: KeyboardEvent): void {
+    // 펼친 선택 목록은 Esc를 스스로 받아 닫는다.
+    if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-popover]")) return;
     // 확인 창이 열려 있으면 그 창이 Esc를 받는다.
     // 패치노트 창도 Esc를 스스로 받는다.
     if (event.key === "Escape" && restoreTarget === null && !purgeAsking && !document.querySelector("[data-patch-notes]")) {
@@ -512,7 +514,7 @@
                   {#if systemStill}
                     {t("Windows의 애니메이션이 꺼져 있어요. 켜면 pangnote만 움직여요.")}
                   {:else}
-                    {t("메뉴와 목록, 단추가 부드럽게 움직여요. 끄면 움직임 없이 바로 바뀌어요.")}
+                    {t("메뉴와 목록, 버튼이 부드럽게 움직여요. 끄면 움직임 없이 바로 바뀌어요.")}
                   {/if}
                 </span>
               </div>
@@ -906,6 +908,10 @@
     width: 150px;
   }
 
+  :global(html:lang(en)) .language {
+    width: 184px;
+  }
+
   .always {
     color: var(--pn-accent-text);
     font-size: 12.5px;
@@ -1008,10 +1014,11 @@
   }
 
   .backup-size {
-    width: 54px;
+    width: 62px;
     color: var(--pn-text-subtle);
     font-size: 12.5px;
     text-align: right;
+    white-space: nowrap;
   }
 
   .small {

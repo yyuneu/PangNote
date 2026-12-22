@@ -30,7 +30,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick, type Snippet } from "svelte";
 
-  import { t } from "./i18n";
+  import { language, t } from "./i18n";
   import { isBlankParagraph, KEEP_DUE } from "./editor/blockMeta";
   import { createNoteEditor, type ScrollInset } from "./editor/createEditor";
   import { COPIED_MILLISECONDS, COPY_TEXT_LIMIT, copyChipsIn, restoreText, toggleCopyChip } from "./editor/copyChip";
@@ -545,8 +545,12 @@
     placeImageBar();
   }
 
-  /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. */
-  const IMAGE_BAR = { width: 322, narrow: 234, folded: 160, height: 36, gap: 8 };
+  /** 막대의 폭과 높이, 크기 창의 크기다. 아래 스타일의 값과 같다. 영어는 크기의 이름이 길어 막대가 더 넓다. */
+  const IMAGE_BAR = {
+    ...(language === "en" ? { width: 366, narrow: 242, folded: 166 } : { width: 322, narrow: 234, folded: 160 }),
+    height: 36,
+    gap: 8,
+  };
   const SIZE_PANEL = { width: 272, height: 232 };
 
   /** 고른 이미지 위에 막대를 놓는다. */
@@ -981,12 +985,15 @@
     chipMenuOpen = true;
   }
 
+  /** 이미지 메뉴의 대략적인 높이다. 다른 메뉴보다 항목이 많다. */
+  const IMAGE_MENU_HEIGHT = 240;
+
   /** 오른쪽 클릭 메뉴를 둘 자리다. 메뉴가 메모 영역 밖으로 나가지 않게 한다. 메뉴의 대략적인 크기를 쓴다. */
-  function menuSpot(x: number, y: number): { left: number; top: number } {
+  function menuSpot(x: number, y: number, height = 190): { left: number; top: number } {
     const bounds = noteElement.getBoundingClientRect();
     return {
       left: Math.min(Math.max(8, x - bounds.left), Math.max(8, bounds.width - 196)),
-      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - 190)),
+      top: Math.min(Math.max(8, y - bounds.top + 6), Math.max(8, bounds.height - height)),
     };
   }
 
@@ -1039,7 +1046,7 @@
   }
 
   function openImageMenu(pos: number, attrs: ImageAttrs, x: number, y: number): void {
-    imageMenu = { pos, attrs, ...menuSpot(x, y) };
+    imageMenu = { pos, attrs, ...menuSpot(x, y, IMAGE_MENU_HEIGHT) };
     imageMenuOpen = true;
   }
 
@@ -1682,6 +1689,7 @@
     {@const picked = imageSel}
     <div
       class="image-bar"
+      class:narrow={bar.narrow}
       role="toolbar"
       aria-label={t("이미지")}
       style:left="{bar.left}px"
@@ -1750,8 +1758,8 @@
       <button
         type="button"
         class="pn-icon-button"
-        aria-label={t("더 보기")}
-        title={t("더 보기")}
+        aria-label={t("더보기")}
+        title={t("더보기")}
         aria-haspopup="menu"
         onmousedown={(event) => event.preventDefault()}
         onclick={openImageBarMenu}
@@ -1861,6 +1869,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("굵게")}
+        title={t("굵게")}
         use:pressPop
         data-keep-open
         aria-pressed={active.bold}
@@ -1874,6 +1883,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("기울임")}
+        title={t("기울임")}
         use:pressPop
         data-keep-open
         aria-pressed={active.italic}
@@ -1887,6 +1897,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("밑줄")}
+        title={t("밑줄")}
         use:pressPop
         data-keep-open
         aria-pressed={active.underline}
@@ -1900,6 +1911,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("취소선")}
+        title={t("취소선")}
         use:pressPop
         data-keep-open
         aria-pressed={active.strike}
@@ -1914,6 +1926,7 @@
         class="pn-icon-button"
         data-help="checkbox"
         aria-label={t("체크박스")}
+        title={t("체크박스")}
         use:pressPop
         aria-pressed={active.checkbox}
         disabled={!editable}
@@ -1928,6 +1941,7 @@
         data-help="due"
         data-due-toggle
         aria-label={t("마감일")}
+        title={t("마감일")}
         aria-expanded={dueTargetId !== null}
         disabled={!editable}
         onclick={toggleDueInput}
@@ -1939,6 +1953,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("글머리 기호 목록")}
+        title={t("글머리 기호 목록")}
         use:pressPop
         data-keep-open
         aria-pressed={active.bulletList}
@@ -1952,6 +1967,7 @@
         type="button"
         class="pn-icon-button"
         aria-label={t("번호 목록")}
+        title={t("번호 목록")}
         use:pressPop
         data-keep-open
         aria-pressed={active.orderedList}
@@ -2349,6 +2365,9 @@
     right: auto;
     left: 0;
     min-width: 180px;
+    /* 메뉴보다 낮은 메모 창에서는 메뉴 안에서 스크롤한다. */
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
   }
 
   .note.sticky {
@@ -2853,6 +2872,15 @@
       color 160ms var(--pn-ease-soft);
   }
 
+  /* 영어의 크기 이름이 가장 좁은 메모 창(260px)에도 들어가게 여백을 줄인다. */
+  :global(html:lang(en)) .image-bar.narrow .image-bar-sizes button {
+    padding: 0 2px;
+  }
+
+  :global(html:lang(en)) .image-bar.narrow .image-bar-divider {
+    margin: 0 1px;
+  }
+
   .image-bar-sizes button:hover {
     background: color-mix(in srgb, var(--pn-text) 7%, transparent);
     color: var(--pn-text);
@@ -2992,6 +3020,10 @@
     color: var(--pn-text-subtle);
     font-size: 12px;
     line-height: 1.2;
+  }
+
+  :global(html:lang(en)) .body :global(.pn-image[data-state="missing"]::after) {
+    content: "Image not found";
   }
 
   .note.sticky .body :global(.pn-image) {

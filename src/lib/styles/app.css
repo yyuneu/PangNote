@@ -214,6 +214,37 @@ input {
   cursor: default;
 }
 
+/* 값을 끌어 정하는 막대다. 채운 만큼(`--fill`)은 강조색이다. */
+.pn-range {
+  height: 18px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+.pn-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--pn-accent) var(--fill), var(--pn-border) var(--fill));
+}
+
+.pn-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid var(--pn-accent);
+  border-radius: 50%;
+  background: var(--pn-surface);
+  box-shadow: var(--pn-shadow-sm);
+  transition: scale 160ms var(--pn-ease-spring);
+  appearance: none;
+}
+
+.pn-range:active::-webkit-slider-thumb {
+  scale: 1.15;
+}
+
 /* 아이콘 버튼: 도구 모음과 머리글 */
 .pn-icon-button {
   display: inline-grid;

@@ -463,7 +463,8 @@
                       in:popIn={{ y: 0, scale: 0.6, duration: 320 }}
                     >
                       <PictureInPicture2 size={12} />
-                      {t("바탕화면에 띄움")}
+                      <!-- 예정된 항목은 마감일과 남은 날이 잘리지 않게 아이콘만 보인다. 글자는 화면 읽기 프로그램에 남긴다. -->
+                      <span class:icon-only={view === "scheduled"}>{t("바탕화면에 띄움")}</span>
                     </span>
                   {/if}
                   <span class="meta-text">{meta(note)}</span>
@@ -945,6 +946,7 @@
   }
 
   .floating {
+    position: relative;
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -952,6 +954,14 @@
     color: var(--pn-accent-text);
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  .icon-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   /* 검색어와 맞는 글자다. 메모 색과 관계없이 같은 색으로 강조한다. */

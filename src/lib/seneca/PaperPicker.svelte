@@ -26,7 +26,7 @@
   } from "./catalog";
   import { formatInput, formatUm } from "./engine";
   import Sheet from "./Sheet.svelte";
-  import { customPaperId, uniqueRefs, type PaperPick } from "./state";
+  import { customPaperId, gsmLabel, uniqueRefs, type PaperPick } from "./state";
 
   let {
     current,
@@ -80,7 +80,7 @@
       sub:
         paper.weights.length === 0
           ? t("평량과 두께를 직접 입력해요")
-          : `${paper.weights.map((weight) => weight.gsm).join(" / ")} g`,
+          : t("{0} g|평량", paper.weights.map((weight) => weight.gsm).join(" / ")),
       tag:
         paper.weights.length === 0
           ? t("두께 미확인")
@@ -109,7 +109,7 @@
     const value = weight ? defaultValue(weight, basis) : null;
     return {
       key: `${target.paper}:${target.gsm}`,
-      title: weight ? `${paper.name} ${weight.gsm}g` : paper.name,
+      title: weight ? `${paper.name} ${gsmLabel(weight.gsm)}` : paper.name,
       sub: value ? `${formatUm(value.um)} μm` : t("두께를 직접 입력해요"),
       tag: weight ? STATUS_TAGS[weightStatus(weight, basis)] : t("두께 미확인"),
       picked: current === paper.id && (weight === null || currentGsm === weight.gsm),
@@ -120,7 +120,7 @@
   function customRow(paper: CustomPaper): Row {
     return {
       key: `custom:${paper.id}`,
-      title: `${paper.name} ${formatInput(paper.gsm)}g`,
+      title: `${paper.name} ${gsmLabel(paper.gsm)}`,
       sub: [`${formatInput(paper.thicknessUm)} μm`, paper.maker].filter((part) => part !== "").join(" · "),
       tag: t("사용자 지정"),
       picked: current === `custom:${paper.id}`,
@@ -142,13 +142,13 @@
 
   const emptyText = $derived(
     query.trim() !== ""
-      ? t("찾는 용지가 없어요. 사용자 지정 용지로 직접 더할 수 있어요.")
+      ? t("찾는 용지가 없어요. 사용자 지정 용지로 직접 추가할 수 있어요.")
       : filter === "favorites"
         ? t("즐겨찾는 용지가 없어요. 용지 옆의 책갈피를 누르면 여기에 모여요.")
         : filter === "recents"
           ? t("최근에 쓴 용지가 없어요.")
           : filter === "custom"
-            ? t("직접 더한 용지가 없어요. 인쇄소에서 받은 두께로 용지를 만들어 둘 수 있어요.")
+            ? t("직접 추가한 용지가 없어요. 인쇄소에서 받은 두께로 용지를 만들어 둘 수 있어요.")
             : t("이 분류에는 용지가 없어요."),
   );
 </script>
@@ -223,7 +223,7 @@
         {#if filter === "custom"}
           <button type="button" class="pn-button manage" onclick={onmanage}>
             <PencilLine size={15} />
-            {t("용지 더하기와 고치기")}
+            {t("용지 추가와 고치기")}
           </button>
         {/if}
       </div>

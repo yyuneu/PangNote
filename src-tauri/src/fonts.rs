@@ -11,7 +11,7 @@ use serde::Serialize;
 pub struct FontFamily {
     /// 저장하고 화면에 적용할 때 쓰는 이름이다. Windows의 표시 언어와 관계없이 같도록 영어 이름을 쓴다.
     pub family: String,
-    /// 목록에 보여 주는 이름이다. 한국어 이름이 있으면 한국어 이름이다.
+    /// 목록에 보여 주는 이름이다. 한국어 화면에서는 한국어 이름이 있으면 한국어 이름이고, 영어 화면에서는 영어 이름이다.
     pub name: String,
 }
 
@@ -69,7 +69,11 @@ mod directwrite {
             else {
                 continue;
             };
-            let name = localized(&names, w!("ko-kr")).unwrap_or_else(|| family.clone());
+            let name = if crate::i18n::code() == "en" {
+                family.clone()
+            } else {
+                localized(&names, w!("ko-kr")).unwrap_or_else(|| family.clone())
+            };
             fonts.push(FontFamily { family, name });
         }
         Ok(fonts)

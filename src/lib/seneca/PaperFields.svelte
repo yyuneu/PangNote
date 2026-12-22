@@ -88,7 +88,7 @@
       // 칸에는 평량만 보이고, 펼친 목록에서 평량마다 기본 두께를 함께 본다.
       const value = defaultValue(item, basis);
       const note = !value ? t("두께 미확인") : `${isEstimate(value) ? t("추정 ") : ""}${formatUm(value.um)} μm`;
-      return { value: item.gsm, label: `${item.gsm} g/m²`, note };
+      return { value: item.gsm, label: t("{0} g/m²", item.gsm), note };
     }),
   );
   /** 용지 아래에 보이는 설명이다. 제지사와 분류다. */
@@ -158,7 +158,7 @@
         />
       </div>
     {:else if group.gsm !== null}
-      <span class="weight fixed">{formatInput(group.gsm)} g/m²</span>
+      <span class="weight fixed">{t("{0} g/m²", formatInput(group.gsm))}</span>
     {/if}
     <button
       type="button"

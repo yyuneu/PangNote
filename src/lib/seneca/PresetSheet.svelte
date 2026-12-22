@@ -18,6 +18,7 @@
     onsave,
     ondelete,
     onclose,
+    drafting = $bindable(false),
   }: {
     presets: readonly PrinterPreset[];
     /** 계산기에 지금 들어 있는 제본 보정값과 도련이다. 새 프리셋의 시작 값이다. */
@@ -28,6 +29,8 @@
     onsave: (id: string | null, input: PrinterPresetInput) => Promise<boolean>;
     ondelete: (preset: PrinterPreset) => void;
     onclose: () => void;
+    /** 프리셋을 적는 칸이 열려 있는지다. 창을 다시 불러오거나 닫기 전에 본다. */
+    drafting?: boolean;
   } = $props();
 
   /** 고치는 중인 프리셋이다. `new`는 새로 만드는 중이다. */
@@ -46,6 +49,11 @@
   const nameOk = $derived(name.trim() !== "");
   const allowanceOk = $derived(inRange(allowanceText));
   const bleedOk = $derived(inRange(bleedText));
+
+  $effect(() => {
+    drafting = editing !== null;
+    return () => (drafting = false);
+  });
 
   // 고치던 프리셋을 지우면 입력 칸을 닫는다.
   $effect(() => {
@@ -113,7 +121,7 @@
   {#if editing === null}
     <button type="button" class="pn-button add" onclick={startNew}>
       <Plus size={15} />
-      {t("프리셋 더하기")}
+      {t("프리셋 추가")}
     </button>
   {:else}
     <form class="sn-form" novalidate onsubmit={submit} transition:expand={{ duration: 240 }}>

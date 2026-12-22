@@ -354,10 +354,19 @@ function numberText(input: string): string {
   return typeof parsed === "number" ? String(parsed) : input.trim();
 }
 
+/** 평량을 적는다. 예: `80g`. 영어 화면에서는 `80 gsm`이다. */
+export function gsmLabel(gsm: number): string {
+  return t("{0}g|평량", formatInput(gsm));
+}
+
+/** 묶음에 고른 용지의 이름이다. 고르지 않았으면 직접 입력했다고 적는다. */
+function paperName(group: GroupState): string {
+  return group.name.trim() === "" ? t("직접 입력한 용지") : group.name;
+}
+
 /** 묶음에 고른 용지를 한 줄로 적는다. 예: `백색모조지 80g`. */
-export function paperLabel(group: GroupState): string {
-  const name = group.name.trim() === "" ? t("직접 입력한 용지") : group.name;
-  return group.gsm === null ? name : `${name} ${formatInput(group.gsm)}g`;
+export function paperLabel(group: GroupState, name = paperName(group)): string {
+  return group.gsm === null ? name : `${name} ${gsmLabel(group.gsm)}`;
 }
 
 /** 묶음의 수량을 한 줄로 적는다. 예: `240쪽(양면)`, `2장`. */
@@ -373,15 +382,26 @@ function clipName(title: string): string {
   return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("")}…` : title;
 }
 
+/** 용지의 이름이 길어 한도를 넘으면 용지의 이름만 줄여, 뒤에 적는 평량과 수량이 잘리지 않게 한다. */
+function fitTitle(name: string, build: (name: string) => string): string {
+  const over = Array.from(build(name)).length - MAX_NAME_CHARS;
+  if (over <= 0) return build(name);
+  const chars = Array.from(name);
+  return clipName(build(`${chars.slice(0, Math.max(0, chars.length - over - 1)).join("").trimEnd()}…`));
+}
+
 /** 계산 기록의 제목이다. 예: `백색모조지 80g · 240쪽`, `백색모조지 80g 외 2종 · 248장`. */
 export function historyTitle(state: CalcState, sheets: number): string {
   const groups = activeGroups(state);
   const first = groups[0];
   if (groups.length === 1) {
     const count = numberText(first.count);
-    return clipName(`${paperLabel(first)} · ${first.unit === "sheets" ? t("{0}장", count) : t("{0}쪽", count)}`);
+    const amount = first.unit === "sheets" ? t("{0}장", count) : t("{0}쪽", count);
+    return fitTitle(paperName(first), (name) => `${paperLabel(first, name)} · ${amount}`);
   }
-  return clipName(t("{0} 외 {1}종 · {2}장", paperLabel(first), groups.length - 1, sheets));
+  return fitTitle(paperName(first), (name) =>
+    t("{0} 외 {1}종 · {2}장", paperLabel(first, name), groups.length - 1, sheets),
+  );
 }
 
 function originLabel(group: GroupState, customPapers: readonly CustomPaper[], basis: PrinterBasis | null): string {

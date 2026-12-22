@@ -22,6 +22,16 @@ function ends(path: string): { start: [number, number]; end: [number, number] } 
   return { start: [numbers[0], numbers[1]], end: [numbers[4], numbers[5]] };
 }
 
+/** 두 화살표의 시작점과 끝점을 이은 직선이 만나는지다. */
+function crosses(one: ReturnType<typeof ends>, other: ReturnType<typeof ends>): boolean {
+  const turn = (p: number[], q: number[], r: number[]): number =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return (
+    turn(one.start, one.end, other.start) * turn(one.start, one.end, other.end) < 0 &&
+    turn(other.start, other.end, one.start) * turn(other.start, other.end, one.end) < 0
+  );
+}
+
 describe("손글씨 안내 배치", () => {
   it("글씨는 창 안에 있고 가리키는 요소와 만나지 않는다", () => {
     const items = [target("a", 20, 20), target("b", 740, 20), target("c", 380, 540), target("d", 20, 540)];
@@ -45,6 +55,26 @@ describe("손글씨 안내 배치", () => {
     const boxes = layout.marks.map((mark, index) => labelBox(mark, items[index]));
     for (let a = 0; a < boxes.length; a++) {
       for (let b = a + 1; b < boxes.length; b++) expect(meets(boxes[a], boxes[b])).toBe(false);
+    }
+  });
+
+  it("화살촉이 한곳에 모이거나 화살표가 엇갈리지 않는다", () => {
+    for (const count of [2, 3, 4, 5]) {
+      for (const step of [36, 40, 50, 60]) {
+        for (const top of [20, 550]) {
+          const items = Array.from({ length: count }, (_, index) => target(`t${index}`, 300 + index * step, top));
+          const layout = layoutHandMarks(items, VIEWPORT);
+          if (layout.overflow) continue;
+          const arrows = layout.marks.map((mark) => ends(mark.path));
+          for (let a = 0; a < arrows.length; a++) {
+            for (let b = a + 1; b < arrows.length; b++) {
+              const [one, other] = [arrows[a], arrows[b]];
+              expect(Math.hypot(one.end[0] - other.end[0], one.end[1] - other.end[1])).toBeGreaterThanOrEqual(17.9);
+              expect(crosses(one, other)).toBe(false);
+            }
+          }
+        }
+      }
     }
   });
 

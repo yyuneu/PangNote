@@ -104,7 +104,8 @@ function textTokens(background: string, textInput: string | undefined): Record<s
     "--pn-text": text,
     "--pn-text-subtle": ensureContrast(mix(text, background, 0.3), background, 4.5),
     "--pn-text-secondary": ensureContrast(mix(text, background, 0.45), background, 3),
-    "--pn-text-done": isDark(background) ? DARK_DONE : NOTE_DONE,
+    // 중간 밝기의 바탕에서 정해 둔 회색이 묻히지 않게 한다. 기본 색에서는 값이 그대로다.
+    "--pn-text-done": ensureContrast(isDark(background) ? DARK_DONE : NOTE_DONE, background, 2),
   };
 }
 

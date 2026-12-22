@@ -93,6 +93,7 @@
     margin: 0 0 20px;
     color: var(--pn-text-subtle);
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
 
   .actions {

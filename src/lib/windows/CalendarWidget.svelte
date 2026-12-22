@@ -433,7 +433,7 @@
 {#snippet dayList()}
   <DayList
     items={listItems}
-    empty={listDate === today ? t("오늘은 비어 있어요.") : t("이 날은 비어 있어요.")}
+    empty={listDate === today ? t("오늘은 비어 있어요.") : t("이날은 비어 있어요.")}
     ontoggle={(item) => void data.toggleTask(item)}
     onopen={(item) => openDialog({ type: "edit", item })}
   />

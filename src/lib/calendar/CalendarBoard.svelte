@@ -72,7 +72,7 @@
   const WEEK_START = 1;
   /** 이 폭보다 좁으면 추가 버튼의 글자를 숨긴다. */
   // 영어는 달 이름과 버튼의 글이 길어 더 넓을 때부터 줄인다.
-  const NARROW_WIDTH = language === "en" ? 900 : 560;
+  const NARROW_WIDTH = language === "en" ? 900 : 740;
   /** 칸의 날짜 줄과 항목 한 줄의 높이다. 칸에 몇 줄이 들어가는지 계산한다. CSS와 같은 값이다. */
   const CELL_HEAD = 32;
   const CHIP_ROW = 23;
@@ -308,6 +308,7 @@
         type="button"
         class="pn-icon-button small"
         aria-label={t("더보기")}
+        title={t("더보기")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onclick={() => (menuOpen = !menuOpen)}
@@ -317,7 +318,7 @@
       <PopoverMenu bind:open={menuOpen} label={t("더보기")}>
         <button type="button" class="menu-item" role="menuitem" onclick={() => openNew(selected)}>
           <Plus size={16} />
-          <span class="menu-name">{t("이 날에 일정 추가")}</span>
+          <span class="menu-name">{t("이날에 일정 추가")}</span>
         </button>
         {#if onpopout}
           <button type="button" class="menu-item" role="menuitem" onclick={onpopout}>
@@ -334,7 +335,7 @@
     <div class="panel-list" in:fadeIn={{ duration: 220 }}>
       <DayList
         items={dayItems}
-        empty={t("이 날은 비어 있어요.")}
+        empty={t("이날은 비어 있어요.")}
         ontoggle={(item) => void data.toggleTask(item)}
         onopen={(item) => (dialog = { type: "edit", item })}
       />
@@ -348,14 +349,14 @@
     <Segmented
       options={QUICK_KINDS}
       value={quickKind}
-      label={t("더할 종류")}
+      label={t("추가할 종류")}
       size="sm"
       onchange={(next) => (quickKind = next)}
     />
     <input
       class="quick-input"
-      placeholder={quickKind === "task" ? t("Todo 더하기") : t("일정 더하기")}
-      aria-label={quickKind === "task" ? t("더할 Todo") : t("더할 일정")}
+      placeholder={quickKind === "task" ? t("Todo 추가") : t("일정 추가")}
+      aria-label={quickKind === "task" ? t("추가할 Todo") : t("추가할 일정")}
       maxlength={MAX_EVENT_TITLE_CHARS}
       bind:value={quickTitle}
       onkeydown={onQuickKeydown}
@@ -363,7 +364,7 @@
     <button
       type="button"
       class="pn-icon-button small"
-      aria-label={t("더하기")}
+      aria-label={t("추가")}
       disabled={quickBusy || quickTitle.trim() === ""}
       onclick={() => void quickAdd()}
     >
@@ -394,25 +395,26 @@
     <div class="views" data-help="cal-views">
       <Segmented options={VIEWS} value={view} label={t("보기")} onchange={(next) => (view = next)} />
     </div>
-    <span class="spacer"></span>
-    {#if onpopout}
-      <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
-      <button
-        type="button"
-        class="widget-button"
-        data-help="cal-widget"
-        aria-label={t("위젯으로 띄우기")}
-        title={t("캘린더를 바탕화면에 위젯으로 띄워요")}
-        onclick={onpopout}
-      >
-        <PictureInPicture2 size={16} />
-        <span class="add-label">{t("위젯")}</span>
+    <div class="ends">
+      {#if onpopout}
+        <!-- 위젯을 닫은 뒤에도 바로 다시 띄울 수 있게 도구 줄에 늘 보인다. -->
+        <button
+          type="button"
+          class="widget-button"
+          data-help="cal-widget"
+          aria-label={t("위젯으로 띄우기")}
+          title={t("캘린더를 바탕화면에 위젯으로 띄워요")}
+          onclick={onpopout}
+        >
+          <PictureInPicture2 size={16} />
+          <span class="add-label">{t("위젯")}</span>
+        </button>
+      {/if}
+      <button type="button" class="add" data-help="cal-add" aria-label={t("일정 추가")} onclick={() => openNew(selected)}>
+        <Plus size={17} />
+        <span class="add-label">{t("일정 추가")}</span>
       </button>
-    {/if}
-    <button type="button" class="add" data-help="cal-add" aria-label={t("일정 추가")} onclick={() => openNew(selected)}>
-      <Plus size={17} />
-      <span class="add-label">{t("일정 추가")}</span>
-    </button>
+    </div>
   </div>
 
   {#if data.error}
@@ -596,6 +598,13 @@
 
   .views {
     display: flex;
+  }
+
+  /* 위젯과 일정 추가 버튼이다. 다음 줄로 넘어가도 둘이 함께 오른쪽 끝에 붙는다. */
+  .ends {
+    display: flex;
+    gap: 12px;
+    margin-left: auto;
   }
 
   .small {
@@ -1069,7 +1078,7 @@
     box-shadow: var(--pn-shadow-sm);
   }
 
-  /* 폭은 스크립트가 정한다(boardLayout.ts). 가장 좁을 때도 아래의 더하기 줄에서 "Todo 더하기"가 잘리지 않는다. */
+  /* 폭은 스크립트가 정한다(boardLayout.ts). 가장 좁을 때도 아래의 더하기 줄에서 "Todo 추가"가 잘리지 않는다. */
   [data-layout="side"] aside.panel {
     flex: none;
     width: clamp(256px, 30%, 300px);

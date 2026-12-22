@@ -9,18 +9,22 @@
   import { formatInput, MAX_THICKNESS_UM, parseNumber } from "./engine";
   import NumberField from "./NumberField.svelte";
   import Sheet from "./Sheet.svelte";
+  import { gsmLabel } from "./state";
 
   let {
     papers,
     onsave,
     ondelete,
     onclose,
+    drafting = $bindable(false),
   }: {
     papers: readonly CustomPaper[];
     /** 용지를 만들거나 고친다. 저장했으면 `true`다. */
     onsave: (id: string | null, input: CustomPaperInput) => Promise<boolean>;
     ondelete: (paper: CustomPaper) => void;
     onclose: () => void;
+    /** 용지를 적는 칸이 열려 있는지다. 창을 다시 불러오거나 닫기 전에 본다. */
+    drafting?: boolean;
   } = $props();
 
   /** 고치는 중인 용지다. `new`는 새로 만드는 중이다. */
@@ -40,6 +44,11 @@
   const nameOk = $derived(name.trim() !== "");
   const gsmOk = $derived(positive(gsmText, MAX_GSM));
   const thicknessOk = $derived(positive(thicknessText, MAX_THICKNESS_UM));
+
+  $effect(() => {
+    drafting = editing !== null;
+    return () => (drafting = false);
+  });
 
   // 고치던 용지가 목록에서 지워지면(지우기 단추) 편집 폼도 닫는다. 지워진 id로 저장하지 않게 한다.
   $effect(() => {
@@ -86,13 +95,13 @@
   </p>
 
   {#if papers.length === 0 && editing === null}
-    <p class="sn-empty">{t("직접 더한 용지가 없어요.")}</p>
+    <p class="sn-empty">{t("직접 추가한 용지가 없어요.")}</p>
   {:else}
     <ul class="sn-list">
       {#each papers as paper (paper.id)}
         <li class="sn-row">
           <span class="sn-row-main static">
-            <span class="sn-row-title">{paper.name} {formatInput(paper.gsm)}g</span>
+            <span class="sn-row-title">{paper.name} {gsmLabel(paper.gsm)}</span>
             <span class="sn-row-sub">
               {formatInput(paper.thicknessUm)} μm{paper.maker === "" ? "" : ` · ${paper.maker}`}
             </span>
@@ -111,7 +120,7 @@
   {#if editing === null}
     <button type="button" class="pn-button add" onclick={startNew}>
       <Plus size={15} />
-      {t("용지 더하기")}
+      {t("용지 추가")}
     </button>
   {:else}
     <form class="sn-form" novalidate onsubmit={submit} transition:expand={{ duration: 240 }}>
@@ -133,7 +142,7 @@
         <NumberField
           value={gsmText}
           label={t("평량")}
-          unit="g/m²"
+          unit={t("g/m²")}
           invalid={tried && !gsmOk}
           oninput={(text) => (gsmText = text)}
         />

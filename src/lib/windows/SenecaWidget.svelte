@@ -352,9 +352,14 @@
     if (appearanceJson !== savedAppearance) await persistAppearance(appearanceJson);
   }
 
+  /** 용지나 프리셋을 적는 칸이 열려 있는지다. 적던 내용은 저장하기 전에는 이 창에만 있다. */
+  let drafting = $state(false);
+
   async function settleForUpdate(): Promise<Settled> {
     await flush();
-    return !ready || serializeState(calc) === savedCalc ? "ready" : "unsaved";
+    if (drafting) return "draft";
+    const saved = serializeState(calc) === savedCalc && serializeSenecaAppearance(appearance) === savedAppearance;
+    return !ready || saved ? "ready" : "unsaved";
   }
 
   /** 저장소를 부르는 동작이다. 실패하면 창 위쪽이나 떠 있는 판에 까닭을 보이고 `false`를 돌려준다. */
@@ -514,7 +519,7 @@
   function replaceCalc(next: CalcState, message: string): void {
     const before = calc;
     calc = next;
-    notify(message, t("되돌리기"), () => {
+    notify(message, t("되돌리기|계산"), () => {
       calc = before;
       toast = null;
     });
@@ -1036,6 +1041,7 @@
   {:else if sheet?.type === "papers"}
     {@const from = sheet.from}
     <PaperManagerSheet
+      bind:drafting
       papers={data.papers}
       onsave={async (id, input) => {
         let saved: CustomPaper | null = null;
@@ -1079,6 +1085,7 @@
     />
   {:else if sheet?.type === "presets"}
     <PresetSheet
+      bind:drafting
       presets={data.presets}
       allowance={calc.allowance}
       bleed={calc.cover.bleed}

@@ -79,10 +79,11 @@ pub fn target() -> (&'static str, bool) {
 
 /// 앱을 시작할 때 적용할 값이다. `None`이면 Windows의 등록 상태를 건드리지 않는다.
 ///
-/// 저장된 값이 없으면 설치 파일판은 등록한다. 스토어판은 사용자가 설정에서 고르기 전에는 등록하지 않는다. 스토어는
-/// 동의 없이 Windows의 설정을 바꾸는 앱을 받지 않는다(정책 10.2.8). 사용자가 Windows의 설정에서 직접 켰을 수 있어 빼지도 않는다.
+/// 설치 파일판은 저장된 값을 따르고, 값이 없으면 등록한다. 스토어판은 저장된 값과 관계없이 Windows의 상태를 그대로 둔다.
+/// 스토어는 동의 없이 Windows의 설정을 바꾸는 앱을 받지 않고(정책 10.2.8), 사용자가 Windows의 설정이나 작업 관리자에서
+/// 켜거나 끈 것을 앱이 되돌리면 안 된다. 스토어판의 자동 시작은 사용자가 앱의 설정에서 고를 때만 바꾼다.
 pub fn planned(saved: Option<bool>, packaged: bool) -> Option<bool> {
-    saved.or((!packaged).then_some(true))
+    (!packaged).then(|| saved.unwrap_or(true))
 }
 
 /// 설정에 맞게 시작 프로그램에 등록하거나 뺀다. 실패해도 앱의 실행과 메모의 저장에는 영향이 없다.
@@ -108,13 +109,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 스토어판은_고르기_전에_자동_시작을_건드리지_않는다() {
-        assert_eq!(planned(None, true), None);
-        assert_eq!(planned(None, false), Some(true));
-        for packaged in [true, false] {
-            assert_eq!(planned(Some(true), packaged), Some(true));
-            assert_eq!(planned(Some(false), packaged), Some(false));
+    fn 스토어판은_시작할_때_자동_시작을_건드리지_않는다() {
+        for saved in [None, Some(true), Some(false)] {
+            assert_eq!(planned(saved, true), None);
         }
+        assert_eq!(planned(None, false), Some(true));
+        assert_eq!(planned(Some(true), false), Some(true));
+        assert_eq!(planned(Some(false), false), Some(false));
     }
 
     #[test]

@@ -135,7 +135,8 @@
   {/if}
 </div>
 
-{#if version && !busy}
+<!-- 실패하면 이유와 "직접 받기"가 들어갈 자리를 비워 준다. -->
+{#if version && !busy && !failed}
   <button type="button" class="pn-button" onclick={() => (notesOpen = true)}>{t("패치노트")}</button>
 {/if}
 {#if notesOpen}
@@ -214,13 +215,13 @@
     flex: none;
     height: 34px;
     padding: 0 14px;
+    border-radius: 999px;
   }
 
   .action {
     position: relative;
     isolation: isolate;
     padding: 0;
-    border-radius: 999px;
     /* 글자가 바뀌면 단추의 폭이 스프링처럼 늘고 준다. 이 단추 하나만 다시 배치한다. */
     transition:
       width 420ms var(--pn-ease-spring),

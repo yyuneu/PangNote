@@ -636,6 +636,10 @@
     gap: 6px;
   }
 
+  :global(html:lang(en)) .actions .pn-soft-button {
+    padding: 0 12px;
+  }
+
   /* 단추의 모양은 app.css의 .pn-soft-button이다. 오늘 단추만 아이콘 쪽 여백을 줄인다. */
   .today-button {
     padding: 0 14px 0 11px;

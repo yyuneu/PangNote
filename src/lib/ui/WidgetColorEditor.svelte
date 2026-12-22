@@ -344,7 +344,8 @@
   }
 
   .editor.compact {
-    --swatch-size: 28px;
+    /* 기본 색 일곱 개가 한 줄에 들어가는 크기다. */
+    --swatch-size: 26px;
     --swatch-gap: 4px;
     --field-height: 32px;
     --label-width: 44px;
@@ -599,8 +600,10 @@
     color: var(--pn-text-secondary);
   }
 
+  /* 누르면 글자가 굵어진다. 폭을 잡아 두어 앞의 입력칸 끝이 줄마다 어긋나지 않게 한다. */
   .auto-toggle {
     flex: none;
+    min-width: 42px;
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);

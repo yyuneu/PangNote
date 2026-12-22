@@ -393,7 +393,14 @@ describe("계산 내역", () => {
     const state: CalcState = { ...basic(), groups: [{ ...pickCustom(emptyGroup(), long), count: "240" }] };
     const made = makeSnapshot(state)!;
     expect(Array.from(made.title)).toHaveLength(60);
-    expect(made.title.endsWith("…")).toBe(true);
+    // 이름만 줄이고 뒤의 평량과 수량은 남긴다.
+    expect(made.title).toMatch(/^가+… \d+g · 240쪽$/);
+    for (const length of [48, 49, 50, 51, 52, 53]) {
+      const name = "가".repeat(length);
+      const title = historyTitle({ ...state, groups: [{ ...state.groups[0], name }] }, 120);
+      expect(Array.from(title).length).toBeLessThanOrEqual(60);
+      expect(title).toMatch(/^가+…? \d+g · 240쪽$/);
+    }
     expect(historyTitle(basic(), 120)).toBe("백색모조지 80g · 240쪽");
   });
 

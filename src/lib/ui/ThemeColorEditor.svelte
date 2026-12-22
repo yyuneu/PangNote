@@ -317,7 +317,7 @@
 
 <div class="editor" class:compact>
   {#if !compact}
-    <div class="presets" role="group" aria-label={t("기본 색상")}>
+    <div class="presets" role="group" aria-label={t("기본 색")}>
       {#each presets as item (item.label)}
         <button
           type="button"
@@ -777,7 +777,7 @@
   .saved-remove:hover {
     border-color: var(--pn-danger);
     background: var(--pn-danger);
-    color: var(--pn-on-accent);
+    color: var(--pn-on-danger);
   }
 
   .row {
@@ -873,8 +873,10 @@
     text-transform: lowercase;
   }
 
+  /* 누르면 글자가 굵어진다. 폭을 잡아 두어 앞의 입력칸 끝이 줄마다 어긋나지 않게 한다. */
   .auto-toggle {
     flex: none;
+    min-width: 42px;
     height: 26px;
     padding: 0 9px;
     border: 1px solid var(--pn-border);
@@ -889,6 +891,10 @@
       color 200ms var(--pn-ease-soft),
       border-color 200ms var(--pn-ease-soft),
       scale 300ms var(--pn-ease-spring);
+  }
+
+  :global(html:lang(en)) .auto-toggle {
+    min-width: 58px;
   }
 
   .auto-toggle:hover {
@@ -1021,5 +1027,18 @@
 
   :global(html:lang(en)) .compact .row-label {
     width: 70px;
+  }
+
+  /* 이름과 "Default"가 길어 색 코드가 잘리지 않게 줄인다. */
+  :global(html:lang(en)) .compact .row {
+    gap: 5px;
+  }
+
+  :global(html:lang(en)) .compact .auto-toggle {
+    padding: 0 5px;
+  }
+
+  :global(html:lang(en)) .compact .hex {
+    font-size: 12px;
   }
 </style>

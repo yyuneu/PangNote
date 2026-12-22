@@ -48,6 +48,19 @@ pub fn code() -> &'static str {
     }
 }
 
+/// WebView에 따로 정해 줄 언어다. 앱의 언어가 Windows와 같으면 WebView의 기본값을 쓴다.
+pub fn webview_language() -> Option<&'static str> {
+    webview_override(ENGLISH.load(Ordering::Relaxed), system_is_korean())
+}
+
+fn webview_override(english: bool, system_korean: bool) -> Option<&'static str> {
+    match (english, system_korean) {
+        (true, true) => Some("en-US"),
+        (false, false) => Some("ko"),
+        _ => None,
+    }
+}
+
 /// 문구를 지금 언어로 바꾼다. 사전에 없으면 그대로 돌려준다.
 pub fn t(text: &str) -> &str {
     if ENGLISH.load(Ordering::Relaxed) {
@@ -89,9 +102,9 @@ const EN: &[(&str, &str)] = &[
     ("새 버전으로 업데이트", "Update to the new version"),
     ("pangnote 캘린더", "pangnote Calendar"),
     ("pangnote 세네카 계산기", "pangnote Spine Calculator"),
-    ("pangnote 메모", "pangnote note"),
+    ("pangnote 메모", "pangnote Note"),
     ("pangnote 새 메모", "pangnote New Note"),
-    ("pangnote 이미지", "pangnote image"),
+    ("pangnote 이미지", "pangnote Image"),
     // 파일 선택 창
     ("링크할 폴더 선택", "Choose a folder to link"),
     ("링크할 파일 선택", "Choose a file to link"),
@@ -108,17 +121,17 @@ const EN: &[(&str, &str)] = &[
     ("새 버전의 설치를 시작하지 못했어요. 메모와 설정은 그대로 있어요.\n\npangnote를 다시 실행해 한 번 더 업데이트해 주세요.",
      "The new version couldn't start installing. Your notes and settings are unchanged.\n\nOpen pangnote again and try the update once more."),
     ("설치 파일로 설치한 pangnote가 실행 중이라 메모를 아직 옮기지 못했어요.\n\n알림 영역의 pangnote 아이콘을 오른쪽 클릭해 종료한 뒤 다시 실행해 주세요. 메모와 설정을 모두 옮겨 드려요.",
-     "Your notes haven't been moved yet because the pangnote you installed from the installer is still running.\n\nRight-click the pangnote icon in the notification area and quit it, then open pangnote again. All your notes and settings will be moved."),
+     "Your notes haven't been moved yet because the version of pangnote you installed with the setup file is still running.\n\nRight-click the pangnote icon in the notification area and quit it, then open pangnote again. All your notes and settings will be moved."),
     ("메모와 설정을 모두 옮겼어요.\n\n설치 파일로 설치한 pangnote가 남아 있어요. 이전 버전은 PC를 켤 때 오류 창을 띄울 수 있으니, Windows 설정의 앱 목록에서 제거하거나 최신 버전으로 업데이트해 주세요. 제거해도 옮긴 메모는 그대로 있어요.",
-     "All your notes and settings have been moved.\n\nThe pangnote you installed from the installer is still on this PC. An older version may show an error when your PC starts, so uninstall it from the app list in Windows Settings or update it to the latest version. The notes you moved will stay."),
+     "All your notes and settings have been moved.\n\nThe version of pangnote you installed with the setup file is still on this PC. An older version may show an error when your PC starts, so uninstall it from the app list in Windows Settings or update it to the latest version. The notes you moved will stay."),
     ("%Y년 %m월 %d일 %H:%M", "%Y-%m-%d %H:%M"),
     // 저장소
     ("찾을 수 없어요. 이미 지웠을 수 있어요.", "Not found. It may already have been deleted."),
     ("다른 창에서 이 메모를 먼저 고쳤어요. (리비전 {0})", "This note was changed in another window first. (revision {0})"),
     ("디스크 공간이 부족해요. 공간을 비운 뒤 다시 해 주세요.", "Your disk is full. Free up some space and try again."),
-    ("저장 기능이 멈췄어요. 앱을 다시 시작해 주세요.", "Saving has stopped. Please restart the app."),
-    ("메모를 읽지 못했어요. 앱을 다시 시작해 주세요.", "Your notes couldn't be read. Please restart the app."),
-    ("메모 저장소가 더 새로운 버전의 pangnote에서 만들어졌어요. 앱을 최신 버전으로 업데이트해 주세요.", "Your notes were saved by a newer version of pangnote. Please update the app to the latest version."),
+    ("저장 기능이 멈췄어요. 앱을 다시 시작해 주세요.", "Saving has stopped. Restart the app."),
+    ("메모를 읽지 못했어요. 앱을 다시 시작해 주세요.", "Your notes couldn't be read. Restart the app."),
+    ("메모 저장소가 더 새로운 버전의 pangnote에서 만들어졌어요. 앱을 최신 버전으로 업데이트해 주세요.", "Your notes were saved by a newer version of pangnote. Update the app to the latest version."),
     ("메모 저장소에 손상된 부분이 있어 옮기지 못했어요. 원래 메모는 그대로 있어요.", "Your notes couldn't be moved because part of the note storage is damaged. The original notes are still there."),
     ("다른 pangnote가 메모를 쓰고 있어 옮기지 못했어요. 알림 영역에서 pangnote를 종료한 뒤 다시 실행해 주세요.", "Your notes couldn't be moved because another pangnote is using them. Quit pangnote from the notification area, then open it again."),
     ("메모 저장소에 손상된 부분이 있어 백업하지 못했어요. 이전 백업은 그대로 있어요.", "The backup failed because part of the note storage is damaged. Your earlier backups are still there."),
@@ -178,12 +191,13 @@ const EN: &[(&str, &str)] = &[
     ("계산 기록이 너무 길어요.", "That calculation is too long to save."),
     ("계산 기록을 읽을 수 없어요.", "That saved calculation couldn't be read."),
     // 창
-    ("최소화된 창은 접거나 펼 수 없어요.", "A minimized window can't be rolled up or down."),
+    ("최소화된 창은 접거나 펼 수 없어요.", "A minimized window can't be rolled up or unrolled."),
     ("독립 메모 창에서만 쓸 수 있어요.", "This only works in a note window."),
     ("위젯 창에서만 쓸 수 있어요.", "This only works in a widget window."),
     ("캘린더 위젯 창에서만 쓸 수 있어요.", "This only works in the calendar widget."),
     ("데이터 폴더를 찾지 못했어요.", "The data folder couldn't be found."),
     ("자동 시작을 바꾸지 못했어요.", "The startup setting couldn't be changed."),
+    ("Windows에서 자동 시작이 꺼져 있어요. Windows 설정의 앱 > 시작프로그램에서 pangnote를 켜 주세요.", "Startup is turned off in Windows. Turn on pangnote in Windows Settings > Apps > Startup."),
     // 이미지
     ("이미지가 너무 커서 넣지 못했어요. 파일 링크로 넣어 주세요.", "The image file is too large to insert. Add it as a file link instead."),
     ("이미지의 크기가 너무 커서 넣지 못했어요. 파일 링크로 넣어 주세요.", "The image dimensions are too large to insert. Add it as a file link instead."),
@@ -220,7 +234,7 @@ const EN: &[(&str, &str)] = &[
     ("받은 파일을 저장하지 못했어요. 저장 공간을 확인하고 다시 해 주세요.", "The downloaded file couldn't be saved. Check your disk space and try again."),
     ("닫히지 않은 창이 있어 업데이트를 멈췄어요. 저장하지 못한 메모가 있는지 확인하고 다시 해 주세요.", "The update stopped because a window didn't close. Check for unsaved notes and try again."),
     ("저장하지 못한 내용이 있어 업데이트를 멈췄어요. 메모가 저장된 뒤에 다시 해 주세요.", "The update stopped because something isn't saved yet. Try again once your notes are saved."),
-    ("작성하던 일정이 열려 있어 업데이트를 멈췄어요. 일정을 저장하거나 닫고 다시 해 주세요.", "The update stopped because an event is still being edited. Save or close it, then try again."),
+    ("작성하던 내용이 열려 있어 업데이트를 멈췄어요. 저장하거나 닫고 다시 해 주세요.", "The update stopped because something is still being edited. Save or close it, then try again."),
     ("Microsoft Store에서 업데이트하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.", "The update from Microsoft Store failed. Check your internet connection and try again."),
     ("패치노트를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.", "The release notes couldn't be loaded. Check your internet connection and try again."),
     ("이미지를 불러오지 못했어요.", "The image couldn't be loaded."),
@@ -239,6 +253,14 @@ mod tests {
         assert!(is_english(Some(""), false));
         assert!(!is_english(Some("ko"), false));
         assert!(is_english(Some("en"), true));
+    }
+
+    #[test]
+    fn 앱의_언어가_windows와_다를_때만_webview의_언어를_정한다() {
+        assert_eq!(webview_override(true, true), Some("en-US"));
+        assert_eq!(webview_override(false, false), Some("ko"));
+        assert_eq!(webview_override(false, true), None);
+        assert_eq!(webview_override(true, false), None);
     }
 
     #[test]

@@ -199,7 +199,7 @@
           <p>{t("글꼴 목록을 읽지 못했어요.")}</p>
           <button type="button" class="retry" data-keep-open onclick={() => void load(true)}>{t("다시 시도")}</button>
         {:else}
-          <p>{t("글꼴을 불러오는 중이에요.")}</p>
+          <p>{t("글꼴을 불러오고 있어요.")}</p>
         {/if}
       </div>
     {:else if filtered.length === 0}
