@@ -658,8 +658,25 @@
     align-items: flex-start;
     box-sizing: border-box;
     height: 52px;
+    /*
+     * 사용법 안내의 자리만큼 내려온다. 배치는 창의 크기로 정하므로(container) 창의 여백 대신 여기에 둔다.
+     * 달력은 줄이면 날짜가 겹치므로 크기를 지키고 아래 끝이 안내의 막에 가린다.
+     */
+    margin-top: var(--pn-help-band);
     padding: 14px 14px 0 26px;
     pointer-events: none;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
+  }
+
+  .basic,
+  .mini {
+    margin-bottom: calc(-1 * var(--pn-help-band));
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
+  }
+
+  .today {
+    margin-bottom: var(--pn-help-band);
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   .title,
@@ -908,6 +925,13 @@
     flex: none;
     justify-content: center;
     margin-top: 4px;
+  }
+
+  /* 영어는 버튼의 이름과 범례가 길어 좁은 창에서 서로 만난다. 버튼을 왼쪽에 둔다. */
+  @container (max-width: 360px) {
+    :global(html:lang(en)) .today-foot {
+      justify-content: flex-start;
+    }
   }
 
   .today-foot > :global(.legend) {

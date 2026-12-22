@@ -1401,7 +1401,11 @@
   .window {
     display: flex;
     flex-direction: column;
+    box-sizing: border-box;
     height: 100%;
+    /* 사용법 안내가 장을 넘기는 줄의 자리다. 위의 단추 줄은 비어 있는 제목 줄의 가운데에 놓인다. */
+    padding-bottom: var(--pn-help-band);
+    transition: padding var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   .panes {

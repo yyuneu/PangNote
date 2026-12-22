@@ -705,6 +705,7 @@
     width={112}
     step={group.unit === "sheets" ? 1 : 2}
     invalid={marked(issue)}
+    help="seneca-count"
     oninput={(text) => setGroup(index, { ...group, count: text })}
   />
 {/snippet}
@@ -798,8 +799,8 @@
     <p class="error" role="alert" in:popIn={{ y: -6 }} out:popOut={{ y: -4 }}>{error}</p>
   {/if}
 
-  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. -->
-  <div class="body" inert={sheet !== null}>
+  <!-- 판이 떠 있는 동안에는 뒤의 화면이 포커스와 입력을 받지 않는다. 사용법 안내는 이 영역을 넘겨 가며 보여 준다. -->
+  <div class="body" data-help-scroll inert={sheet !== null}>
     <section class="result" aria-live="polite" use:enter={{ index: 0 }}>
       <div class="result-head">
         <span class="result-label">{t("예상 책등 두께")}</span>
@@ -821,6 +822,7 @@
         <button
           type="button"
           class="pn-button copy"
+          data-help="seneca-copy"
           disabled={result === null}
           title={t("책등 두께의 숫자만 복사해요")}
           onclick={() => result && void copy(formatMm(result.spineMm), t("책등 두께({0})를 복사했어요.", formatMm(result.spineMm)), "spine")}
@@ -882,14 +884,16 @@
     <section class="block" use:enter={{ index: 2 }}>
       <div class="line">
         <span class="sn-label grow">{t("인쇄 방식")}</span>
-        <Segmented
-          options={MODES}
-          value={first.mode}
-          label={t("인쇄 방식")}
-          size="sm"
-          disabled={first.unit === "sheets"}
-          onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
-        />
+        <div data-help="seneca-mode">
+          <Segmented
+            options={MODES}
+            value={first.mode}
+            label={t("인쇄 방식")}
+            size="sm"
+            disabled={first.unit === "sheets"}
+            onchange={(mode: PrintMode) => setGroup(0, { ...first, mode })}
+          />
+        </div>
       </div>
       <div class="line">
         {#if calc.mixed}
@@ -915,6 +919,7 @@
           width={112}
           step={0.1}
           invalid={marked(allowanceIssue)}
+          help="seneca-allowance"
           oninput={(text) => (calc = { ...calc, allowance: text })}
         />
       </div>
@@ -1004,13 +1009,14 @@
       <button
         type="button"
         class="pn-button-primary"
+        data-help="seneca-memo"
         disabled={result === null}
         onclick={() => openMemo(reportLines(calc, data.papers))}
       >
         <NotebookPen size={16} />
         {t("계산 내역을 메모에 추가")}
       </button>
-      <button type="button" class="pn-button" disabled={result === null} onclick={copyReport}>
+      <button type="button" class="pn-button" data-help="seneca-report" disabled={result === null} onclick={copyReport}>
         {#if copied === "report"}
           <span class="copy-icon" in:popIn={{ y: 0, scale: 0.4, duration: 320 }}><Check size={15} /></span>
         {:else}
@@ -1178,7 +1184,10 @@
     align-items: center;
     gap: 10px;
     height: 54px;
+    /* 사용법 안내의 단추 줄이 놓일 자리다. 아래의 자리는 본문이 비운다. */
+    margin-top: var(--pn-help-band);
     padding: 0 10px 0 16px;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   h1 {
@@ -1227,10 +1236,12 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
+    margin-bottom: var(--pn-help-band);
     padding: 2px 16px 16px;
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
+    transition: margin var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   /* 결과다. 시안처럼 가장 큰 글자로 보이고 옅은 강조색의 면에 놓인다. */

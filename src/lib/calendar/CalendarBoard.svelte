@@ -451,6 +451,7 @@
               class:sun={cell.weekday === 0}
               class:today={cell.date === today}
               data-date={cell.date}
+              data-help={cell.date === selected ? "cal-day" : undefined}
               aria-pressed={cell.date === selected}
               aria-current={cell.date === today ? "date" : undefined}
               aria-label={dayAriaLabel(cell.date, today, list)}

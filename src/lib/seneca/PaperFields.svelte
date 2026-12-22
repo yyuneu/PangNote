@@ -149,7 +149,7 @@
     </button>
     <!-- 저장해 둔 평량이 지금 카탈로그에 없으면(카탈로그 개정 뒤의 옛 기록) 고정 글자로 보인다. -->
     {#if paper && group.gsm !== null && weightOptions.some((option) => option.value === group.gsm)}
-      <div class="weight" id="{uid}-weight" aria-label={t("평량")} role="group">
+      <div class="weight" id="{uid}-weight" data-help="seneca-weight" aria-label={t("평량")} role="group">
         <SelectMenu
           options={weightOptions}
           value={group.gsm}
@@ -163,6 +163,7 @@
     <button
       type="button"
       class="pn-icon-button favorite"
+      data-help="seneca-favorite"
       bind:this={favoriteButton}
       aria-label={t("즐겨찾기")}
       aria-pressed={favorite}
@@ -192,6 +193,7 @@
       step={1}
       invalid={issueText !== null}
       describedby="{uid}-origin"
+      help="seneca-thickness"
       oninput={(text) => onchange(typeThickness(group, text))}
     />
     <button
@@ -215,6 +217,7 @@
     <button
       type="button"
       class="sn-link sources-toggle"
+      data-help="seneca-sources"
       aria-expanded={sourcesOpen}
       aria-controls="{uid}-sources"
       onclick={() => (sourcesOpen = !sourcesOpen)}

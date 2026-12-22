@@ -496,6 +496,19 @@ input {
   scale: 1 !important;
 }
 
+/*
+ * 사용법 안내가 떠 있는 동안 창의 화면이 위아래로 물러나는 높이다. 비운 자리에 안내의 단추 줄과 장을 넘기는 줄이 놓인다.
+ * 각 창의 화면이 이 값만큼 여백을 둔다. HelpOverlay의 `BAND`, `SHIFT_MILLISECONDS`와 같다.
+ */
+:root {
+  --pn-help-band: 0px;
+  --pn-help-shift: 260ms;
+}
+
+:root[data-help-open] {
+  --pn-help-band: 40px;
+}
+
 /* 움직임을 줄이는지는 앱 설정과 Windows 설정으로 정한다(motion/preference.ts). 미디어 쿼리를 바로 쓰지 않는다. */
 :root[data-motion="reduced"] {
   &,

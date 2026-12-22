@@ -560,12 +560,17 @@
     animation: rise-soft 0.5s var(--pn-ease-soft) backwards;
     display: flex;
     flex-direction: column;
+    box-sizing: border-box;
     height: 100%;
+    /* 사용법 안내의 자리다. 안내가 떠 있을 때만 있다. */
+    padding: var(--pn-help-band) 0;
     /* 안의 내용이 창보다 넓어져도 창 전체가 옆으로 밀리지 않게 한다. 밀리면 앱 색의 스크롤 막대와 바탕이 드러난다. */
     min-width: 0;
     overflow: hidden;
     background: var(--note-body);
-    transition: background-color 200ms var(--pn-ease-out);
+    transition:
+      background-color 200ms var(--pn-ease-out),
+      padding var(--pn-help-shift) var(--pn-ease-soft);
   }
 
   .strip {
