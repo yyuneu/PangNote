@@ -910,6 +910,13 @@
     margin-top: 4px;
   }
 
+  /* 영어는 버튼의 이름과 범례가 길어 좁은 창에서 서로 만난다. 버튼을 왼쪽에 둔다. */
+  @container (max-width: 360px) {
+    :global(html:lang(en)) .today-foot {
+      justify-content: flex-start;
+    }
+  }
+
   .today-foot > :global(.legend) {
     position: absolute;
     right: 0;
