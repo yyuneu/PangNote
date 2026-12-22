@@ -20,8 +20,10 @@ $json = msstore submission get $ProductId
 Assert-Done "제출 정보 읽기"
 $submission = ($json -join "`n") | ConvertFrom-Json -Depth 100
 $text = (Get-Content $Notes -Raw -Encoding utf8).Trim()
-foreach ($listing in $submission.Listings.PSObject.Properties.Value) {
-  $listing.BaseListing | Add-Member -NotePropertyName ReleaseNotes -NotePropertyValue $text -Force
+# 릴리스 노트는 한국어로 쓴다. 다른 언어의 등록 정보에는 고정한 영어 문구를 넣는다.
+foreach ($listing in $submission.Listings.PSObject.Properties) {
+  $value = if ($listing.Name -like "ko*") { $text } else { "New features, improvements, and bug fixes." }
+  $listing.Value.BaseListing | Add-Member -NotePropertyName ReleaseNotes -NotePropertyValue $value -Force
 }
 $file = Join-Path ([IO.Path]::GetTempPath()) "submission.json"
 $submission | ConvertTo-Json -Depth 100 | Set-Content $file -Encoding utf8

@@ -1367,6 +1367,7 @@
 <WaterDrop bind:this={drop} place="window" scale={1.2} strong anchor={() => document.querySelector<HTMLElement>(".list-pane")} />
 <UpdateNotice
   away={modalOpen || !ready}
+  view={calendarOpen ? "calendar" : noNotesAtAll ? "empty" : "list"}
   settle={settleForUpdate}
   anchor={() => document.querySelector<HTMLElement>(".list-pane")}
   onnotes={(version) => (notesVersion = version)}
