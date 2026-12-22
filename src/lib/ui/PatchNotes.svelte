@@ -134,7 +134,7 @@
       {#if error}
         <p class="failed" role="alert">{error}</p>
       {:else if blocks === null}
-        <p class="waiting">{t("패치노트를 불러오고 있어요")}</p>
+        <p class="waiting">{t("패치노트를 불러오고 있어요.")}</p>
       {:else}
         {#each blocks as block, index (index)}
           {#if block.kind === "rule"}
@@ -169,7 +169,7 @@
           {t("브라우저에서 보기")}
         </button>
       {/if}
-      <button type="button" class="pn-button pn-button-primary" onclick={onclose}>{t("닫기")}</button>
+      <button type="button" class="pn-button-primary" onclick={onclose}>{t("닫기")}</button>
     </footer>
   </div>
 </div>
@@ -310,7 +310,8 @@
     padding: 12px 18px 16px;
   }
 
-  footer .pn-button {
+  footer .pn-button,
+  footer .pn-button-primary {
     height: 34px;
     padding: 0 14px;
   }

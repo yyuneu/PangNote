@@ -49,7 +49,7 @@
     { id: "file", label: t("파일"), icon: FileText },
     { id: "folder", label: t("폴더"), icon: FolderIcon },
     { id: "network", label: t("네트워크"), icon: Network },
-    { id: "direct", label: t("직접 입력"), icon: Pencil },
+    { id: "direct", label: t("직접 입력|경로"), icon: Pencil },
   ] as const;
 
   const PLACEHOLDER: Record<LinkMode, string> = {

@@ -5,6 +5,7 @@
   import X from "@lucide/svelte/icons/x";
   import { onMount } from "svelte";
 
+  import { formatDueDate, isValidDateString, todayLocal } from "../editor/dday";
   import { t } from "../i18n";
   import {
     describeError,
@@ -211,7 +212,7 @@
                     <span class="marker">{block.marker}</span>
                   {/if}
                   <span class="text">{block.text || " "}</span>
-                  {#if block.due}<span class="due">{block.due}</span>{/if}
+                  {#if block.due}<span class="due">{isValidDateString(block.due) ? formatDueDate(block.due, todayLocal()) : block.due}</span>{/if}
                 </div>
               {/each}
             </article>
@@ -393,6 +394,7 @@
     margin: 0 0 14px;
     font-size: 20px;
     font-weight: 700;
+    overflow-wrap: anywhere;
   }
 
   h3.untitled {

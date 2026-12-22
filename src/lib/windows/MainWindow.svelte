@@ -1196,7 +1196,7 @@
                 data-help="folder-pick"
                 aria-haspopup="menu"
                 aria-expanded={folderMenuOpen}
-                title={t("폴더 옮기기")}
+                title={t("폴더로 옮기기")}
                 onclick={() => (folderMenuOpen = !folderMenuOpen)}
               >
                 {#if currentFolder}
@@ -1207,7 +1207,7 @@
                   <span class="chip-name muted">{t("폴더 없음")}</span>
                 {/if}
               </button>
-              <PopoverMenu bind:open={folderMenuOpen} label={t("폴더 옮기기")}>
+              <PopoverMenu bind:open={folderMenuOpen} label={t("폴더로 옮기기")}>
                 <div class="menu-label">{t("폴더로 옮기기")}</div>
                 <button type="button" class="menu-item" role="menuitem" onclick={() => void moveToFolder(null)}>
                   <span class="chip-swatch empty" aria-hidden="true"></span>
@@ -1244,6 +1244,7 @@
                 bind:this={starButton}
                 data-help="favorite"
                 aria-label={t("즐겨찾기")}
+                title={current.favorite ? t("즐겨찾기에서 빼기") : t("즐겨찾기에 넣기")}
                 aria-pressed={current.favorite}
                 onclick={toggleFavorite}
               >
@@ -1255,6 +1256,7 @@
                   class="pn-icon-button"
                   data-help="more"
                   aria-label={t("더보기")}
+                  title={t("더보기")}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   onclick={() => (menuOpen = !menuOpen)}

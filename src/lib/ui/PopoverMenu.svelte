@@ -34,6 +34,21 @@
   let pillVisible = false;
   let pillHiddenAt = 0;
 
+  /** 메뉴를 열 때 포커스가 있던 요소다. 메뉴 안에 포커스를 둔 채 닫으면 여기로 돌려준다. */
+  let opener: Element | null = null;
+  $effect.pre(() => {
+    if (open) opener ??= document.activeElement;
+    else opener = null;
+  });
+
+  /** 메뉴를 닫는다. 항목의 동작이 포커스를 이미 다른 곳으로 옮겼으면 그대로 둔다. */
+  function close(): void {
+    if (menu?.contains(document.activeElement) && opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+    open = false;
+  }
+
   // 메뉴를 닫으면 강조 배경의 상태를 잊는다. 다시 열 때 구석에서 미끄러져 오지 않게 한다.
   $effect(() => {
     if (open) return;
@@ -92,7 +107,7 @@
     if (open && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      open = false;
+      close();
     }
   }
 
@@ -101,7 +116,7 @@
     const item = (event.target as HTMLElement).closest("button");
     if (!item) return;
     if (!item.hasAttribute("data-keep-open")) {
-      open = false;
+      close();
       return;
     }
     // 누른 항목이 메뉴의 다른 화면으로 바뀌어 사라졌으면 강조 배경이 빈자리에 남지 않게 숨긴다.
