@@ -36,7 +36,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 
 ### 메모와 할 일
 
-<img src=".github/assets/poster-02-main-app.webp" alt="메인 앱. 사이드바, 메모 목록, 편집기로 구성된 화면에서 메모와 할 일, 예정된 항목을 관리" width="100%">
+<img src=".github/assets/poster-02-main-app.webp" alt="메인 앱. 사이드바, 메모 목록, 편집기로 구성된 화면. 열린 메모에 할 일과 마감일, 파일 링크, 눌러서 복사하는 글자가 있음" width="100%">
 
 - 제목, 목록, 인용문, 코드 블록 등의 서식과 Markdown 입력 규칙 지원
 - 문단 단위로 체크박스를 켜고 마감일과 D-Day 표시
@@ -44,7 +44,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 
 ### 바탕화면 메모
 
-<img src=".github/assets/poster-03-memo-widget.webp" alt="바탕화면 메모. 체크리스트와 마감일이 있는 메모를 독립된 창에서 편집" width="100%">
+<img src=".github/assets/poster-03-memo-widget.webp" alt="바탕화면 메모. 색이 다른 여러 메모를 각각 독립된 창으로 표시" width="100%">
 
 - 메모마다 독립된 창으로 열고, 필요한 창만 항상 위에 고정
 - 열어 둔 메모 창은 앱을 다시 실행할 때 같은 위치에 복원
@@ -66,7 +66,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 <summary><strong>캘린더 위젯</strong> · 바탕화면에서 일정 확인</summary>
 <br>
 
-<img src=".github/assets/poster-05-calendar-widget.webp" alt="캘린더 위젯의 기본형, 오늘 중심형, 미니형" width="100%">
+<img src=".github/assets/poster-05-calendar-widget.webp" alt="캘린더 위젯의 미니형, 기본형, 오늘 중심형" width="100%">
 
 | 유형 | 표시 내용 |
 |---|---|
@@ -82,7 +82,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 <summary><strong>파일·폴더 링크</strong> · 메모에서 작업 자료 열기</summary>
 <br>
 
-<img src=".github/assets/poster-07-file-link.webp" alt="파일·폴더 링크 추가 창과 메모에 삽입된 링크" width="100%">
+<img src=".github/assets/poster-07-file-link.webp" alt="파일, 폴더, 네트워크 경로를 연결한 메모와 링크를 추가하고 여는 순서" width="100%">
 
 로컬 파일과 폴더, NAS 등의 네트워크 경로를 메모에 연결합니다. 원본 파일은 복사하지 않고 경로만 저장합니다.
 
@@ -104,7 +104,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 <summary><strong>테마와 사용자 지정</strong> · 색상과 글꼴 설정</summary>
 <br>
 
-<img src=".github/assets/poster-06-theme.webp" alt="테마와 사용자 지정 설정 화면" width="100%">
+<img src=".github/assets/poster-06-theme.webp" alt="여러 색상 테마를 적용한 메인 앱" width="100%">
 
 7가지 기본 색상 중에서 고르거나 배경색, 강조색, 글자색을 HEX 코드로 직접 지정할 수 있습니다. 글꼴은 PC에 설치된 글꼴을 사용하며 메모별로 다르게 설정할 수 있습니다.
 
