@@ -197,27 +197,24 @@
           {#if cover.flaps}<span class="part flap">{t("날개")}</span>{/if}
         </div>
         <!--
-          시안의 오른쪽 카드다. 도련을 넣을지는 이름 옆의 작은 알약으로 바꾸고, 크기는 눌러서 복사한다. 버튼을 따로 늘어놓지 않는다.
+          시안의 오른쪽 카드다. 도련을 넣을지는 이름 옆의 스위치로 바꾸고, 크기는 눌러서 복사한다. 버튼을 따로 늘어놓지 않는다.
           식이 길어지거나 짧아져 줄 수가 바뀌면 카드의 높이가 미끄러지듯 따라간다.
         -->
         <div class="final">
           <div class="final-head">
             <span class="sn-label">{t("최종 작업 크기")}</span>
-            <button
-              type="button"
+            <!-- 날개와 같은 스위치다. 켜면 도련을 더한 크기가 나온다. -->
+            <label
               class="bleed"
-              aria-pressed={cover.bleedIncluded}
-              aria-label={t("작업 크기에 도련 포함")}
               title={cover.bleedIncluded ? t("도련을 뺀 크기로 바꿔요") : t("도련을 더한 크기로 바꿔요")}
-              onclick={() => onchange({ ...cover, bleedIncluded: !cover.bleedIncluded })}
             >
-              <span class="bleed-dot" aria-hidden="true"></span>
-              <span class="bleed-text" aria-hidden="true">
-                {#key cover.bleedIncluded}
-                  <span in:fadeIn={{ duration: 200 }}>{cover.bleedIncluded ? t("도련 포함") : t("도련 제외")}</span>
-                {/key}
-              </span>
-            </button>
+              <span class="sn-hint">{t("도련")}</span>
+              <Toggle
+                checked={cover.bleedIncluded}
+                label={t("작업 크기에 도련 포함")}
+                onchange={(next) => onchange({ ...cover, bleedIncluded: next })}
+              />
+            </label>
           </div>
           <div class="final-body" use:smoothHeight>
             <div class="final-content">
@@ -425,68 +422,13 @@
     white-space: nowrap;
   }
 
-  /* 도련을 넣을지 바꾸는 작은 알약이다. 켜면 강조색으로 차고 점이 채워진다. 글자가 바뀌어도 폭은 같다. */
   .bleed {
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 9px 0 8px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--pn-border);
-    color: var(--pn-text-subtle);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 600;
+    gap: 6px;
     white-space: nowrap;
     cursor: pointer;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      box-shadow 220ms var(--pn-ease-soft),
-      color 220ms var(--pn-ease-soft),
-      scale 300ms var(--pn-ease-spring);
-  }
-
-  .bleed[aria-pressed="true"] {
-    background: var(--pn-accent-soft);
-    box-shadow: inset 0 0 0 1px transparent;
-    color: var(--pn-accent-text);
-  }
-
-  .bleed:hover {
-    scale: 1.05;
-  }
-
-  .bleed:active {
-    scale: 0.94;
-  }
-
-  .bleed-dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px currentColor;
-    transition:
-      background-color 220ms var(--pn-ease-soft),
-      scale 320ms var(--pn-ease-spring);
-  }
-
-  .bleed[aria-pressed="true"] .bleed-dot {
-    background: currentColor;
-    scale: 1.15;
-  }
-
-  /* 바뀐 글자는 같은 자리에서 나타난다. */
-  .bleed-text {
-    display: grid;
-  }
-
-  .bleed-text > :global(span) {
-    grid-area: 1 / 1;
   }
 
   .final-content {
@@ -565,7 +507,6 @@
   }
 
   /* 줄어드는 동안에도 누르는 영역은 줄지 않게 한다(app.css의 "누르는 영역"). */
-  .bleed:active::after,
   .size:active::after {
     position: absolute;
     inset: -14%;

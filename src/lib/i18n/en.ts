@@ -616,7 +616,6 @@ export const EN: Record<string, string> = {
   "작업 크기에 도련 포함": "Include bleed in the cover size",
   "도련을 뺀 크기로 바꿔요": "Switches to the size without bleed",
   "도련을 더한 크기로 바꿔요": "Switches to the size with bleed",
-  "도련 포함": "With bleed",
   "도련 제외": "No bleed",
   "최종 작업 크기 {0} 복사": "Copy cover size {0}",
   "눌러서 복사": "Click to copy",
