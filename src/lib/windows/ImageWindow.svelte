@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
 
   import { t } from "../i18n";
-  import { followLanguage } from "../i18n/reload";
+  import { followLanguage, reloadWindow } from "../i18n/reload";
   import { getImageWindowTarget } from "../ipc/images";
   import { dragRegion } from "../ui/dragRegion";
   import ImageViewer from "../ui/ImageViewer.svelte";
@@ -63,6 +63,8 @@
       })
       .catch(() => {});
     const stopLanguage = followLanguage(async () => "ready");
+    // 백업을 되돌리면 언어가 달라졌을 수 있다.
+    const stopRestored = listen("data-restored", () => void reloadWindow());
     // 포커스가 그림 밖에 있어도 Esc로 닫는다.
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") close();
@@ -75,6 +77,7 @@
       window.removeEventListener("keydown", onKeydown);
       void stop.then((unlisten) => unlisten());
       void stopLanguage.then((unlisten) => unlisten());
+      void stopRestored.then((unlisten) => unlisten());
       void stopResized.then((unlisten) => unlisten());
     };
   });
