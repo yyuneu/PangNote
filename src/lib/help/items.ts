@@ -59,7 +59,7 @@ export const HELP_ITEMS: HelpItem[] = [
     target: "due",
     topic: 2,
     name: t("마감일 설정"),
-    description: t("남은 날을 D-Day로 보여줘요"),
+    description: t("남은 날을 D-Day로 보여 줘요"),
     keys: "Ctrl+Shift+D",
   },
   {
@@ -74,7 +74,7 @@ export const HELP_ITEMS: HelpItem[] = [
     target: "cal-add",
     topic: 1,
     name: t("일정 추가"),
-    description: t("고른 날에 Todo나 일정을 더해요"),
+    description: t("고른 날에 Todo나 일정을 추가해요"),
   },
   {
     target: "cal-nav",
@@ -93,7 +93,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "cal-quick",
     topic: 1,
-    name: t("바로 더하기"),
+    name: t("바로 추가"),
     description: t("종류를 고르고 제목을 쳐요"),
     keys: "Enter",
     group: true,
@@ -128,6 +128,7 @@ export const HELP_ITEMS: HelpItem[] = [
     topic: 1,
     name: t("혼합 내지"),
     description: t("용지가 다른 내지를 함께 계산해요"),
+    group: true,
   },
   {
     target: "seneca-method",
@@ -179,7 +180,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "pin",
     topic: 1,
-    name: t("항상 위에 두기"),
+    name: t("항상 위에 고정"),
     description: t("다른 창 위에 고정해요"),
   },
   {
@@ -230,7 +231,7 @@ export const HELP_ITEMS: HelpItem[] = [
   {
     target: "folder-pick",
     topic: 3,
-    name: t("폴더 옮기기"),
+    name: t("폴더로 옮기기"),
     description: t("메모를 다른 폴더로 옮겨요"),
   },
   {
@@ -357,7 +358,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: t("주의 처음 · 끝"), keys: "Home / End" },
       { name: t("이전 · 다음 달"), keys: "PageUp / PageDown" },
       { name: t("이전 · 다음 해"), keys: "Shift+PageUp / PageDown" },
-      { name: t("고른 날에 더하기"), keys: "Enter" },
+      { name: t("고른 날에 추가"), keys: "Enter" },
     ],
   },
   {

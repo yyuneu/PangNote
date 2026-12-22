@@ -26,7 +26,7 @@
   const PAGER_CLEARANCE = 10;
   /** 아래 도구 모음 위에 글씨와 화살표가 놓일 높이다. 장을 넘기는 줄을 올릴 때 이만큼 더 올려 그 위에 둔다. */
   const LABEL_BAND = 124;
-  const NO_LAYOUT: HandLayout = { marks: [], overflow: false };
+  const NO_LAYOUT: HandLayout = { marks: [], overflow: false, crossed: false };
   /** 모서리가 둥글지 않은 요소를 밝혀 두는 자리의 둥글기다. */
   const DEFAULT_RADIUS = 6;
   /** 제목 줄을 찾지 못했을 때 쓰는 제목 줄의 아래 끝이다. 메모 관리 창의 제목 줄 높이와 같다. */
@@ -37,9 +37,10 @@
   const DOCK_HEIGHT = 30;
   /**
    * 제목 줄에 자리가 없을 때 단추 줄을 제목 줄 아래로 내리는 거리다. 제목 줄에 있는 대상의 글씨와 화살표가 놓일
-   * 높이만큼 내려, 화살표가 단추 줄을 지나지 않게 한다.
+   * 높이만큼 내려, 화살표가 단추 줄을 지나지 않게 한다. 미니 캘린더처럼 제목 줄 바로 아래에도 대상이 있으면 그
+   * 글씨가 단추 줄과 만나므로, 화살표가 단추 줄을 지나지 않는 거리를 앞에서부터 찾는다.
    */
-  const DOCK_DROP = 104;
+  const DOCK_DROPS = [104, 128, 152];
   /** 단추 줄과 창의 왼쪽, 오른쪽 끝 사이에 남기는 간격이다. */
   const DOCK_MARGIN = 8;
   /** 요소가 창이나 스크롤 영역의 가장자리를 이만큼 넘어도 보이는 것으로 본다. 소수점 아래의 어긋남을 무시한다. */
@@ -110,6 +111,8 @@
   let dockCenter = $state<number | null>(null);
   /** 단추 줄을 제목 줄 아래로 내렸는지 여부다. 제목 줄에 단추 줄을 둘 빈자리가 없을 때다. */
   let dockBelow = $state(false);
+  /** 단추 줄을 제목 줄 아래로 내린 거리다. */
+  let dockDrop = $state(DOCK_DROPS[0]);
   /** 단추 줄의 글자를 줄였는지 여부다. 제목 줄의 빈자리가 좁을 때다. */
   let dockCompact = $state(false);
   /** 글자를 줄이지 않았을 때의 단추 줄 폭이다. */
@@ -301,15 +304,15 @@
       nextDockBelow = narrow.hit;
       nextDockCenter = narrow.hit ? size.width / 2 : narrow.center;
     }
-    const dockBox = {
+    const dockBoxAt = (drop: number): Box => ({
       left: nextDockCenter - dock.offsetWidth / 2 - DOCK_GAP,
       // 자리는 스타일과 같은 식으로 구한다. 화면에서 읽으면 방금 정한 자리가 아직 반영되지 않은 값이다.
-      top: (nextDockBelow ? nextBar.bottom + DOCK_DROP : Math.max(4, (nextBar.bottom - DOCK_HEIGHT) / 2)) - DOCK_GAP,
+      top: (nextDockBelow ? nextBar.bottom + drop : Math.max(4, (nextBar.bottom - DOCK_HEIGHT) / 2)) - DOCK_GAP,
       width: dock.offsetWidth + DOCK_GAP * 2,
       height: dock.offsetHeight + DOCK_GAP * 2,
-    };
+    });
     const pagerSize = { width: pager.offsetWidth, height: pager.offsetHeight };
-    const next = JSON.stringify([size, nextBar, dockBox, nextDockCompact, nextDockBelow, pagerSize, found.map((item) => item.target), measured, nextRadii]);
+    const next = JSON.stringify([size, nextBar, dockBoxAt(DOCK_DROPS[0]), nextDockCompact, nextDockBelow, pagerSize, found.map((item) => item.target), measured, nextRadii]);
     if (next === signature) return;
     signature = next;
     dockCompact = nextDockCompact;
@@ -334,26 +337,40 @@
         height: rect.height + padding * 2,
       })),
     );
-    const reserved = [
-      dockBox,
-      {
-        left: (size.width - pagerSize.width) / 2 - PAGER_CLEARANCE,
-        top: nextPagerTop - PAGER_CLEARANCE,
-        width: pagerSize.width + PAGER_CLEARANCE * 2,
-        height: pagerSize.height + PAGER_CLEARANCE * 2,
-      },
-    ];
+    const pagerBox = {
+      left: (size.width - pagerSize.width) / 2 - PAGER_CLEARANCE,
+      top: nextPagerTop - PAGER_CLEARANCE,
+      width: pagerSize.width + PAGER_CLEARANCE * 2,
+      height: pagerSize.height + PAGER_CLEARANCE * 2,
+    };
     // 묶음의 차례대로 장에 놓는다. 항목은 글씨가 서로 만나지 않고 개수를 넘지 않는 가장 앞의 장에 들어간다.
     // 한 번에 보여도 되는 것은 한 장에 모으고, 항목을 빼지 않으므로 창이 작아도 모든 기능을 볼 수 있다.
     const ordered = measured
       .map((item, index) => ({ item, index }))
       .sort((a, b) => a.item.topic - b.item.topic || a.index - b.index)
       .map(({ item }) => item);
-    const place = (items: HandTarget[]): HandLayout => layoutHandMarks(items, size, { reserved });
-    const nextPages = packEvenPages(ordered, PAGE_MAX, (items) => !place(items).overflow).map((items) => ({
-      ids: items.map((item) => item.id),
-      layout: place(items),
-    }));
+    const pagesAt = (drop: number): { ids: string[]; layout: HandLayout }[] => {
+      const reserved = [dockBoxAt(drop), pagerBox];
+      const place = (items: HandTarget[]): HandLayout => layoutHandMarks(items, size, { reserved });
+      return packEvenPages(ordered, PAGE_MAX, (items) => !place(items).overflow).map((items) => ({
+        ids: items.map((item) => item.id),
+        layout: place(items),
+      }));
+    };
+    let nextDrop = DOCK_DROPS[0];
+    let nextPages = pagesAt(nextDrop);
+    if (nextDockBelow && nextPages.some(({ layout }) => layout.crossed)) {
+      for (const drop of DOCK_DROPS.slice(1)) {
+        const box = dockBoxAt(drop);
+        if (box.top + box.height > pagerBox.top) break;
+        const lowered = pagesAt(drop);
+        if (lowered.some(({ layout }) => layout.crossed)) continue;
+        nextDrop = drop;
+        nextPages = lowered;
+        break;
+      }
+    }
+    dockDrop = nextDrop;
     pagerTop = nextPagerTop;
     pages = nextPages;
     if (page > nextPages.length - 1) page = Math.max(0, nextPages.length - 1);
@@ -465,7 +482,7 @@
   aria-label={t("사용법")}
   tabindex="-1"
   style:--bar-bottom="{bar.bottom}px"
-  style:--dock-drop="{DOCK_DROP}px"
+  style:--dock-drop="{dockDrop}px"
   bind:this={root}
   out:fadeSoft={{ duration: 200 }}
 >
