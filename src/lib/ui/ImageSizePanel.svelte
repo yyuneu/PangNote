@@ -86,7 +86,12 @@
           min={min}
           max={max}
           value={shown}
-          onchange={(event) => commit(event.currentTarget.valueAsNumber)}
+          onchange={(event) => {
+            const input = event.currentTarget;
+            commit(input.valueAsNumber);
+            // 정한 값이 앞의 값과 같으면 칸이 저절로 고쳐지지 않는다. 한도를 넘거나 비운 글을 남기지 않는다.
+            input.value = String(shown);
+          }}
         />
         <em>px</em>
       </span>
@@ -99,7 +104,11 @@
           type="number"
           inputmode="numeric"
           value={Math.round(shown / ratio)}
-          onchange={(event) => commit(event.currentTarget.valueAsNumber * ratio)}
+          onchange={(event) => {
+            const input = event.currentTarget;
+            commit(input.valueAsNumber * ratio);
+            input.value = String(Math.round(shown / ratio));
+          }}
         />
         <em>px</em>
       </span>
@@ -107,7 +116,7 @@
   </div>
 
   <input
-    class="range"
+    class="pn-range range"
     type="range"
     aria-label={t("너비")}
     min={Math.min(min, max)}
@@ -240,33 +249,7 @@
 
   .range {
     width: 100%;
-    height: 18px;
     margin: 12px 0 10px;
-    background: none;
-    cursor: pointer;
-    appearance: none;
-  }
-
-  .range::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 2px;
-    background: linear-gradient(to right, var(--pn-accent) var(--fill), var(--pn-border) var(--fill));
-  }
-
-  .range::-webkit-slider-thumb {
-    width: 16px;
-    height: 16px;
-    margin-top: -6px;
-    border: 2px solid var(--pn-accent);
-    border-radius: 50%;
-    background: var(--pn-surface);
-    box-shadow: var(--pn-shadow-sm);
-    transition: scale 160ms var(--pn-ease-spring);
-    appearance: none;
-  }
-
-  .range:active::-webkit-slider-thumb {
-    scale: 1.15;
   }
 
   .presets {

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { fullDateText, monthDayWeekdayText, WEEKDAY_LABELS } from "../i18n/dates";
 
 /** 요일의 짧은 이름이다. 0은 일요일이다. */
@@ -41,11 +42,14 @@ export function daysUntil(due: DateString, today: DateString): number {
   return toDayNumber(due) - toDayNumber(today);
 }
 
-/** `D-7`, `D-Day`, `D+2` 형식의 표기를 반환한다. */
+/**
+ * `D-7`, `D-Day`, `D+2` 형식의 표기를 반환한다. 영어 화면에서는 `7d left`, `Today`, `2d ago`다.
+ * 좁은 메모 창의 칩과 목록에 들어가므로 짧게 쓰고, 일정의 날짜에도 쓰므로 마감이라는 말을 넣지 않는다.
+ */
 export function formatDday(due: DateString, today: DateString): string {
   const diff = daysUntil(due, today);
-  if (diff === 0) return "D-Day";
-  return diff > 0 ? `D-${diff}` : `D+${-diff}`;
+  if (diff === 0) return t("D-Day");
+  return diff > 0 ? t("D-{0}", diff) : t("D+{0}", -diff);
 }
 
 function weekdayOf(year: number, month: number, day: number): number {
