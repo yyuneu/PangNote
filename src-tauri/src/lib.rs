@@ -217,7 +217,8 @@ pub fn run() {
             app.manage(commands::RolledNotes::default());
             app.manage(commands::images::ImageWindowTarget::default());
             let storage = app.state::<Storage>();
-            // 다른 판에서 자동 시작을 껐으면 이 판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
+            // 스토어판에서 자동 시작을 껐으면 설치 파일판의 등록이 아직 남아 있다. 등록을 빼고 창을 열지 않는다.
+            // 스토어판의 자동 시작은 저장한 값이 아니라 Windows의 상태를 따르므로 여기에 해당하지 않는다.
             if autostarted && commands::planned_autostart(&storage) == Some(false) {
                 let _ = autostart::apply(false);
                 app.handle().exit(0);
