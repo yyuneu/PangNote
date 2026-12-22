@@ -38,6 +38,8 @@ const exe = join(release, "pangnote.exe");
 const isBenchExe = readFileSync(exe).includes("com.pangnote.desktop.bench");
 if (isBenchExe !== bench) throw new Error(`실행 파일이 ${isBenchExe ? "측정용" : "배포용"} 빌드다`);
 
+/** 스토어에 예약한 앱 이름이다. 패키지의 이름이 이와 다르면 Partner Center가 패키지를 받지 않는다. 앱과 시작 메뉴의 이름은 따로 정한다. */
+const STORE_NAME = "PangNote memo";
 /** 패키지가 담는 언어다. 첫 언어는 Windows가 다른 언어일 때 쓴다. 이름은 `i18n.rs`의 창 제목과 같다. */
 const LANGUAGES = ["en-US", "ko-KR"];
 /** 시작 메뉴에 나오는 항목이다. id는 앱 사용자 모델 ID의 끝이 되며 `package.rs`와 같아야 한다. 이름과 설명은 언어의 차례대로 적는다. */
@@ -107,7 +109,7 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
   IgnorableNamespaces="uap uap5 uap10 rescap">
   <Identity Name="${escape(identity.name)}" Publisher="${escape(identity.publisher)}" Version="${version}" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>ms-resource:main-name</DisplayName>
+    <DisplayName>${escape(STORE_NAME)}${bench ? " (Bench)" : ""}</DisplayName>
     <PublisherDisplayName>${escape(identity.publisherName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
   </Properties>
