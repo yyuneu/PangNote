@@ -48,6 +48,9 @@
   /** 창을 덮은 화면이 닫힌 뒤 다시 묻기까지의 시간이다. 닫히는 움직임이 끝나기를 기다린다. */
   const BACK_MS = 500;
 
+  /** 업데이트한 버전을 이 창에 적어 두는 이름이다. 창을 닫으면 사라진다. */
+  const UPDATED_KEY = "pangnote.updated";
+
   let drop = $state<WaterDrop | null>(null);
   let note = $state.raw<DropNote | null>(null);
   let asking = false;
@@ -98,7 +101,10 @@
   function finish(seen: boolean): void {
     if (!note) return;
     // 업데이트했다는 알림이 다 보이기 전에 가려졌으면 버전을 남겨 두어 가린 화면이 닫힌 뒤 다시 알린다.
-    if (note.id === "updated" && seen) updated = null;
+    if (note.id === "updated" && seen) {
+      updated = null;
+      sessionStorage.removeItem(UPDATED_KEY);
+    }
     note = null;
     void finishUpdateNotice(seen).catch(() => {});
   }
@@ -211,7 +217,9 @@
     const onUse = (): void => void ask();
     void claimUpdatedNotice().then(
       (version) => {
-        updated = version;
+        // Rust는 창마다 한 번만 답한다. 알림을 다 보기 전에 언어를 바꿔 창을 다시 불러와도 이어서 알리게 창에 적어 둔다.
+        updated = version ?? sessionStorage.getItem(UPDATED_KEY);
+        if (updated !== null) sessionStorage.setItem(UPDATED_KEY, updated);
       },
       () => {},
     );
