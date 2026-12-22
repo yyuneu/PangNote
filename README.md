@@ -9,6 +9,8 @@
 
 생각은 가볍게, 기록은 안전하게.
 
+**한국어** &nbsp;|&nbsp; [English](README.en.md)
+
 [![Release](https://img.shields.io/github/v/release/yyuneu/PangNote?style=flat-square&label=release&labelColor=4F4F55&color=9B72D2)](https://github.com/yyuneu/PangNote/releases/latest) [![Platform](https://img.shields.io/badge/platform-Windows-4B7FBD?style=flat-square&labelColor=4F4F55)](#설치) [![License](https://img.shields.io/badge/license-MIT-5F9E78?style=flat-square&labelColor=4F4F55)](LICENSE) [![Storage](https://img.shields.io/badge/storage-Local-9B72D2?style=flat-square&labelColor=4F4F55)](#데이터와-개인정보)
 
 <a href="https://github.com/yyuneu/PangNote/releases/latest">
@@ -68,7 +70,7 @@ pangnote(팡노트)는 메모, 할 일, 일정을 함께 관리하는 Windows용
 
 | 유형 | 표시 내용 |
 |---|---|
-| 기본형 | 월간 달력과 선택한 날짜의 일정 |
+| 기본형 | 월간 달력과 선택한 날짜의 일정과 할 일 |
 | 오늘 중심형 | 오늘의 일정과 할 일 |
 | 미니형 | 작은 크기의 월간 달력 |
 
