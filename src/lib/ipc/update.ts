@@ -63,7 +63,7 @@ export function checkUpdate(): Promise<Update | null> {
   return invoke<Update | null>("check_update");
 }
 
-/** 이 창이 새 버전을 알릴 차례를 얻는다. 다른 창이 이미 알렸거나 사용자가 미뤘으면 `null`이다. */
+/** 이 창이 새 버전을 알릴 차례를 얻는다. 다른 창이 이미 알렸거나 사용자가 닫았으면 `null`이다. */
 export function claimUpdateNotice(): Promise<UpdateNotice | null> {
   return invoke<UpdateNotice | null>("claim_update_notice");
 }
@@ -73,8 +73,9 @@ export function finishUpdateNotice(seen: boolean): Promise<void> {
   return invoke<void>("finish_update_notice", { seen });
 }
 
-export function snoozeUpdate(): Promise<void> {
-  return invoke<void>("snooze_update");
+/** 사용자가 알림을 닫았다. 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다. */
+export function dismissUpdate(): Promise<void> {
+  return invoke<void>("dismiss_update");
 }
 
 /** 받거나 설치하는 중이면 진행률이다. */
@@ -95,7 +96,7 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
 }
 
-/** 새 버전을 받는 곳을 연다. 열었으면 같은 버전을 며칠 동안 다시 알리지 않는다. */
+/** 새 버전을 받는 곳을 연다. 열었으면 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다. */
 export function openUpdate(): Promise<void> {
   return invoke<void>("open_update");
 }

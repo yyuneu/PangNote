@@ -77,9 +77,10 @@ pub fn finish_update_notice(window: WebviewWindow, updates: State<'_, Updates>, 
     updates.finish(window.label(), seen);
 }
 
+/// 사용자가 알림을 닫았다. 앱을 다시 실행할 때까지 같은 버전을 알리지 않는다.
 #[tauri::command]
-pub async fn snooze_update(app: AppHandle) -> Result<(), StorageError> {
-    update::snooze(&app).await
+pub fn dismiss_update(updates: State<'_, Updates>) {
+    updates.dismiss();
 }
 
 /// 받거나 설치하는 중이면 진행률이다.
