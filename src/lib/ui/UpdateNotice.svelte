@@ -28,6 +28,7 @@
   let {
     away = false,
     anchor = null,
+    view = null,
     settle,
     onnotes = null,
   }: {
@@ -37,6 +38,8 @@
     away?: boolean;
     /** 이 요소의 아래 가운데에서 솟는다. 없으면 창의 가운데다. */
     anchor?: (() => HTMLElement | null) | null;
+    /** 창에 보이는 화면이다. 바뀌면 `anchor`의 자리를 다시 잰다. */
+    view?: string | null;
     /** 업데이트하려고 앱을 닫기 전에 부른다. 미뤄 둔 저장을 마치고 이 창을 닫아도 되는지 답한다. */
     settle: () => Settled | Promise<Settled>;
   } = $props();
@@ -80,6 +83,7 @@
 
   // 방금 한 일을 알리는 물방울이 있으면 비켜 있다가, 그 물방울이 사라지면 다시 솟는다.
   $effect(() => {
+    void view;
     if (note && !away && !dropBusy()) void drop?.show(note);
     else drop?.hide();
   });

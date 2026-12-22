@@ -380,6 +380,8 @@
 
   function onResize(): void {
     if (place === "window" && items.length > 0) measureFrame();
+    // 문구의 폭은 창의 폭에 맞춰 줄고 는다. 알약도 함께 맞춘다.
+    if (!falling) fit();
   }
 
   onDestroy(() => {
