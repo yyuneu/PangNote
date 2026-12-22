@@ -87,7 +87,7 @@ export const HELP_ITEMS: HelpItem[] = [
     target: "cal-day",
     topic: 1,
     name: t("두 번 눌러 추가"),
-    description: t("날짜를 한 번 누르면 고르고, 두 번 누르면 일정을 추가해요"),
+    description: t("날짜를 한 번 누르면 고르고, 두 번 누르면 Todo나 일정을 추가해요"),
   },
   {
     target: "cal-views",
@@ -185,9 +185,16 @@ export const HELP_ITEMS: HelpItem[] = [
     description: t("내지 페이지 수를 넣으면 책등 두께가 나와요"),
   },
   {
+    // 혼합 내지에서 수량을 장수로 셀 때 같은 칸에 놓인다.
+    target: "seneca-sheets",
+    topic: 1,
+    name: t("장수 넣기"),
+    description: t("내지 장수를 넣으면 책등 두께가 나와요"),
+  },
+  {
     target: "seneca-allowance",
     topic: 1,
-    name: t("제본 여유 더하기"),
+    name: t("제본 보정 넣기"),
     description: t("인쇄소가 책등에 더하라고 한 두께예요"),
   },
   {
@@ -270,7 +277,7 @@ export const HELP_ITEMS: HelpItem[] = [
     target: "select",
     topic: 3,
     name: t("여러 개 고르기"),
-    description: t("메모를 여러 개 골라 한 번에 옮기거나 지워요"),
+    description: t("메모를 여러 개 골라 한 번에 지워요"),
   },
   {
     target: "text-style",

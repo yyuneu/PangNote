@@ -217,7 +217,7 @@
     <button
       type="button"
       class="sn-link sources-toggle"
-      data-help="seneca-sources"
+      data-help={sourced > 0 ? "seneca-sources" : undefined}
       aria-expanded={sourcesOpen}
       aria-controls="{uid}-sources"
       onclick={() => (sourcesOpen = !sourcesOpen)}
