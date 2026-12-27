@@ -427,6 +427,8 @@
   .text {
     min-width: 0;
     white-space: pre-wrap;
+    /* 편집기에서 Tab으로 띄운 칸의 폭이다. 제목과 본문이 같은 자리에서 시작한다. */
+    tab-size: 30px;
     overflow-wrap: anywhere;
   }
 

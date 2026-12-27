@@ -454,10 +454,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { name: t("굵게 · 기울임 · 밑줄"), keys: "Ctrl+B / I / U" },
       { name: t("취소선"), keys: "Ctrl+Shift+X" },
       { name: t("제목과 본문 오가기"), keys: "↑ / ↓", only: ["sticky"] },
+      { name: t("칸 띄우기 · 줄이기"), keys: "Tab / Shift+Tab" },
       { name: t("같은 문단 안에서 줄바꿈"), keys: "Shift+Enter" },
       { name: t("빈 줄에 쳐서 구분선 넣기"), keys: "---" },
       { name: t("실행 취소"), keys: "Ctrl+Z" },
       { name: t("다시 실행"), keys: "Ctrl+Y / Ctrl+Shift+Z" },
+      { name: t("본문에서 버튼으로 나가기"), keys: t("Esc 다음에 Tab") },
     ],
   },
   {

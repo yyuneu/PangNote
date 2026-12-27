@@ -17,6 +17,7 @@ import { FollowScroll } from "./followScroll";
 import { FileLink, type FileLinkOptions } from "./fileLink";
 import { Image, type ImageOptions } from "./image";
 import { PointerSelection } from "./pointerSelection";
+import { TabIndent } from "./tabIndent";
 import { WebLink, type WebLinkOptions } from "./webLink";
 
 /** 고유 식별자를 부여하는 블록 유형이다. 인용문과 목록 항목은 내부 문단이 식별자를 가진다. */
@@ -378,6 +379,7 @@ export function createNoteEditor(config: NoteEditorConfig): Editor {
       UniqueID.configure({ attributeName: "id", types: ID_NODE_TYPES }),
       BlockMeta.configure({ onRequestDueDate: config.onRequestDueDate }),
       ExtraShortcuts,
+      TabIndent,
       DividerMotion,
       Arrow,
       PointerSelection,
