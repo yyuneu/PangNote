@@ -14,6 +14,7 @@ import {
   type DateString,
 } from "./dday";
 import { slideFrom, springPop } from "../motion/transitions";
+import { onlySpace } from "./tabIndent";
 
 /** 체크박스와 마감일을 가질 수 있는 노드 유형이다. */
 const META_NODE = "paragraph";
@@ -540,11 +541,14 @@ export const BlockMeta = Extension.create<
           // 목록의 기본 분할은 문단의 속성을 그대로 복사하므로 여기에서 직접 처리한다.
           const parent = $cursor.depth > 1 ? $cursor.node(-1) : null;
           const listItem = parent?.type.name === "listItem" ? parent : null;
+          // 앞에 띄운 칸만 있으면 문단의 맨 앞으로 본다.
+          const atFront = current.textBetween(0, $cursor.parentOffset, null, "\ufffc").trim() === "";
 
-          if (isCheckbox && current.content.size === 0) {
-            // 빈 체크박스 문단에서는 새 문단을 만들지 않고 일반 문단으로 되돌린다.
+          if (isCheckbox && (current.content.size === 0 || onlySpace(current))) {
+            // 빈 체크박스 문단에서는 새 문단을 만들지 않고 일반 문단으로 되돌린다. 띄운 칸만 있어도 빈 문단으로 본다.
+            tr.delete($cursor.start(), $cursor.end());
             tr.setNodeAttribute($cursor.before(), "checked", null);
-          } else if ($cursor.parentOffset === 0 && current.content.size > 0) {
+          } else if (atFront && $cursor.parentOffset < current.content.size) {
             // 문단의 맨 앞에서는 위에 빈 문단을 넣는다. 본문이 있는 기존 문단은 그대로 두므로
             // 식별자, 완료 여부, 마감일이 본문과 함께 유지된다.
             const empty = current.type.create(newAttrs);

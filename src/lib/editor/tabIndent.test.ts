@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor, JSONContent } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 
 import { createNoteEditor, plainText } from "./createEditor";
@@ -259,6 +260,179 @@ describe("Tab으로 칸 띄우기", () => {
     expect(editor.state.doc.firstChild?.textContent).toBe(source.replace(/^/gm, "\t"));
     editor.commands.undo();
     expect(editor.state.doc.firstChild?.textContent).toBe(source);
+  });
+
+  const enter = (init: KeyboardEventInit = {}): boolean => press("Enter", { keyCode: 13, ...init });
+  /** 앞의 입력과 실행 취소 단계를 나눈다. 실제로는 입력 사이의 시간이 나눈다. */
+  const pause = (): void => editor.view.dispatch(closeHistory(editor.state.tr));
+  const write = (value: string): void => editor.view.dispatch(editor.state.tr.insertText(value));
+
+  it("Enter를 누르면 윗줄과 같은 칸에서 시작하고 실행 취소 한 번에 돌아간다", () => {
+    make(line("\t\t하나둘"));
+    caretAt("둘");
+    enter();
+    expect(lines()).toEqual(["\t\t하나", "\t\t둘"]);
+    editor.commands.undo();
+    expect(lines()).toEqual(["\t\t하나둘"]);
+    editor.destroy();
+    make(line("  \t하나"));
+    select(5);
+    enter({ shiftKey: true });
+    write("둘");
+    expect(lines()).toEqual(["  \t하", "  \t둘나"]);
+    expect(editor.state.doc.childCount).toBe(1);
+  });
+
+  it("커서보다 뒤에 있는 빈칸은 더하지 않고, 칸이 없는 줄에서는 그대로 나눈다", () => {
+    make(line("\t\t글"));
+    select(2);
+    enter();
+    expect(lines()).toEqual(["\t", "\t\t글"]);
+    editor.destroy();
+    make(line("\t글"));
+    select(1);
+    enter();
+    expect(lines()).toEqual(["", "\t글"]);
+    editor.destroy();
+    make(line("글"));
+    select(2);
+    enter();
+    write("\t");
+    expect(lines()).toEqual(["글", "\t"]);
+  });
+
+  it("여러 줄을 고르고 Enter를 누르면 고른 글을 지우고 첫 줄의 칸을 이어 간다", () => {
+    make(line("\t하나"), line("\t\t둘셋"));
+    select(3, 9);
+    enter();
+    expect(lines()).toEqual(["\t하", "\t셋"]);
+  });
+
+  it("이어 쓰는 글자의 서식을 지킨다", () => {
+    make({ type: "paragraph", content: [text("\t"), text("굵게", "bold")] });
+    select(4);
+    enter();
+    write("글");
+    expect(editor.getHTML()).toMatch(/<p[^>]*>\t<strong>글<\/strong><\/p>$/);
+  });
+
+  it("코드 블록에서도 이어 가고, 빈 줄 두 개 뒤의 Enter로 나간다", () => {
+    make(code("if {\n\ta"), line("끝"));
+    caretAt("if");
+    select(editor.state.selection.from + 7);
+    enter();
+    expect(lines()).toEqual(["if {", "\ta", "\t", "끝"]);
+    enter();
+    enter();
+    expect(editor.state.doc.firstChild?.textContent).toBe("if {\n\ta");
+    expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+    expect(lines()).toEqual(["if {", "\ta", "", "끝"]);
+  });
+
+  it("목록 안의 코드 블록에서 글자를 고르고 Enter를 눌러도 이어 간다", () => {
+    make({ type: "bulletList", content: [{ type: "listItem", content: [line("글"), code("\t가나")] }] });
+    caretAt("나");
+    const at = editor.state.selection.from;
+    select(at, at + 1);
+    enter();
+    expect(lines()).toEqual(["글", "\t가", "\t"]);
+  });
+
+  it("띄운 할 일은 다음 할 일도 같은 칸에서 시작하고, 빈 할 일에서 Enter를 누르면 체크박스를 푼다", () => {
+    make(line("\t할 일", { checked: true, due: "2026-12-31" }));
+    select(5);
+    enter();
+    expect(lines()).toEqual(["\t할 일", "\t"]);
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ checked: false, due: null });
+    pause();
+    enter();
+    expect(editor.state.doc.childCount).toBe(2);
+    expect(editor.state.doc.child(1).attrs.checked).toBeNull();
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ checked: true, due: "2026-12-31" });
+    expect(lines()).toEqual(["\t할 일", ""]);
+    editor.commands.undo();
+    expect(lines()).toEqual(["\t할 일", "\t"]);
+    expect(editor.state.doc.child(1).attrs.checked).toBe(false);
+  });
+
+  it("띄운 할 일의 글 앞에서 Enter를 눌러도 완료 여부와 마감일이 글과 함께 남는다", () => {
+    make(line("\t할 일", { checked: true, due: "2026-12-31" }));
+    const { id } = editor.state.doc.child(0).attrs;
+    caretAt("할");
+    enter();
+    expect(lines()).toEqual(["", "\t할 일"]);
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ id, checked: true, due: "2026-12-31" });
+  });
+
+  it("인용문에서도 이어 가고, 빈 줄에서 Enter를 누르면 나간다", () => {
+    make({ type: "blockquote", content: [line("\t인용")] });
+    select(5);
+    enter();
+    expect(editor.state.doc.firstChild?.childCount).toBe(2);
+    expect(lines()).toEqual(["\t인용", "\t"]);
+    pause();
+    enter();
+    expect(editor.state.doc.firstChild?.childCount).toBe(1);
+    expect(editor.state.selection.$from.depth).toBe(1);
+    editor.commands.undo();
+    expect(lines()).toEqual(["\t인용", "\t"]);
+  });
+
+  it("기호만 치고 Enter로 목록이나 인용문을 만들면 칸을 넣지 않는다", () => {
+    for (const mark of ["-", ">"]) {
+      make(line(`\t${mark}`));
+      select(3);
+      enter();
+      expect(["bulletList", "blockquote"]).toContain(editor.state.doc.firstChild?.type.name);
+      expect(editor.state.doc.textContent).toBe("");
+      editor.destroy();
+    }
+    make(line("글"));
+  });
+
+  const paste = (html: string, data: Record<string, string>): void => {
+    const event = Object.assign(new Event("paste"), { clipboardData: { files: [], getData: (type: string) => data[type] ?? "" } });
+    editor.view.pasteHTML(html, event as unknown as ClipboardEvent);
+  };
+  const CODE = '<pre data-pm-slice="1 1 []"><code>x\ny</code></pre>';
+
+  it("칸만 있는 줄에 코드 블록을 붙여 넣으면 코드 블록이 된다", () => {
+    make(line("\t글"), line("\t"));
+    select(6);
+    paste(CODE, { "text/plain": "x\ny" });
+    expect(editor.state.doc.child(1).type.name).toBe("codeBlock");
+    expect(editor.state.doc.child(1).textContent).toBe("x\ny");
+    editor.destroy();
+    make(line("\t글"), line("\t"));
+    select(6);
+    paste("<div>x</div><div>y</div>", { "text/plain": "x\ny", "vscode-editor-data": '{"mode":"typescript"}' });
+    expect(editor.state.doc.child(1).type.name).toBe("codeBlock");
+    expect(editor.state.doc.child(1).textContent).toBe("x\ny");
+  });
+
+  it("마감일이 있거나 목록의 첫 문단이거나 글자 없는 이미지를 붙여 넣으면 칸을 지우지 않는다", () => {
+    make(line("\t", { checked: false, due: "2026-12-31" }));
+    select(2);
+    paste(CODE, { "text/plain": "x\ny" });
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ checked: false, due: "2026-12-31" });
+    expect(editor.state.doc.child(0).textContent).toBe("\tx\ny");
+    editor.destroy();
+    make(list(line("\t")));
+    select(4);
+    paste(CODE, { "text/plain": "x\ny" });
+    expect(editor.state.doc.firstChild?.textContent).toBe("\tx\ny");
+    editor.destroy();
+    make(line("\t"));
+    select(2);
+    paste("<h1></h1>", {});
+    expect(editor.state.doc.textContent).toBe("\t");
+  });
+
+  it("목록에서는 항목의 단계만 이어진다", () => {
+    make(list(line("\t하나")));
+    caretAt("나");
+    enter();
+    expect(lines()).toEqual(["\t하", "나"]);
   });
 
   it("구분선을 고른 채로 누르면 아무것도 바꾸지 않고 포커스도 옮기지 않는다", () => {
