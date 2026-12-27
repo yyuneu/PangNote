@@ -3221,6 +3221,8 @@
     font-family: var(--pn-body-font);
     font-size: 15px;
     line-height: 1.7;
+    /* Tab으로 띄우는 칸이다. 글꼴과 글자 크기가 달라도 같은 자리에서 멈춘다. */
+    tab-size: 2em;
   }
 
   /* 메모별 글꼴이다. 그 글꼴이 PC에 없으면 뒤에 둔 기본 글꼴로 보인다. */
